@@ -1,0 +1,13 @@
+.DS_Store
+peaks/
+*.reapeaks
+*.rpp-bak
+*.RPP-bak
+Backups/
+Media/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
