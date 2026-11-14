@@ -66,7 +66,14 @@ Tests run inside REAPER (there is no system Lua). On macOS this launches REAPER 
 MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER -new -nosplash "$PWD/tests/Run_tests.lua"; cat tests/results.txt
 ```
 
-macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests.
+macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests. `MIX_TEST_HOLD=<seconds>` keeps the panel open longer for screenshots. The panel shows the Sources tab for the first half and Sections for the second.
+
+Things that hang a command-line run, and how the runner avoids them:
+- REAPER runs a command-line script before it finishes starting up, then replaces the current tab with the startup project. The runner waits 10 deferred frames before starting.
+- An error inside a deferred callback opens a blocking "ReaScript Error" dialog. Test callbacks and cleanup never raise; failures go into results or the console.
+- Closing an unsaved tab opens a save prompt. Scratch projects are opened from a fresh `.rpp` in `tests/tmp/` and saved in place with `Main_SaveProject` before closing. `Main_SaveProjectEx` writes a copy and leaves the project unsaved, so it doesn't prevent the prompt. The runner won't quit REAPER while any project is unsaved.
+- If REAPER is already open (the user's own session), don't launch the tests. Ask the user first.
+- If a run stalls, check REAPER's windows with the computer-use `app_list_windows` / `app_screenshot` tools, which capture only REAPER, not a full-screen screenshot.
 
 ## Architecture Overview
 
@@ -80,7 +87,9 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
 - `timeline.lua` (pure) holds the pieces every time-based diagram shares: `extent`, `scale`, `merge_spans` (split items don't show as gaps), `fit_label`, and `section_bar`, the labeled section strip with timestamps or measure numbers (`project.timebase`). Reuse it for the frequency-over-time, stereo location and dynamic contour layouts.
 - `layout_*.lua` (pure) take the `model.read` table and return a shapes doc. `layout_form.lua` draws the section bar plus one row per source, grouped by tier, and widens the chart (up to `max_plot_width`) so section names fit.
 - Checking SVG output by eye: tests write samples to `tests/tmp/*.svg`. `qlmanage -t` crops wide images to a square, so preview a copy whose `<svg>` width, height and viewBox are all set to the same square size.
-- Model tests run in a scratch project tab (action 40859), which is then saved to `tests/tmp/` (gitignored) so closing it never prompts.
+- `actions.lua` contains every edit the panel makes, each as one undo step labeled "MUS 109: …". Actions return `ok, message` for the panel's status line and never draw UI. `model.update_section` re-reads the region by number before writing, so an older copy of a section can't undo an earlier edit.
+- `ui.lua` is the ReaImGui panel, with Sources and Sections tabs. It re-reads the model only when `GetProjectStateChangeCount` changes. Text and color fields save when the edit ends (Enter, clicking away, or releasing the mouse), so each change is one undo step. `ui.select_tab` / `ui.drawn_tab` exist for tests.
+- Model, action and panel tests run in scratch project tabs (see the hang notes under Build & Test).
 
 ## Conventions & Patterns
 

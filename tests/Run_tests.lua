@@ -1,5 +1,23 @@
 -- Run in REAPER (Actions > Load ReaScript, or pass this file to REAPER on the command line).
 -- Writes tests/results.txt. If the environment variable MIX_TEST_QUIT=1 is set, REAPER quits afterward.
+
+-- When REAPER is started with this file on the command line, it runs the script before
+-- it finishes starting up, then replaces the current project tab with the startup
+-- project. Wait a few frames so the tests' own project tabs aren't swapped out mid-run.
+if not MIX_TESTS_READY then
+  local path, ticks = debug.getinfo(1, 'S').source:sub(2), 0
+  local function wait()
+    ticks = ticks + 1
+    if ticks < 10 then return reaper.defer(wait) end
+    MIX_TESTS_READY = true
+    local ok, err = pcall(dofile, path)
+    MIX_TESTS_READY = nil
+    if not ok then reaper.ShowConsoleMsg('Test runner failed: ' .. tostring(err) .. '\n') end
+  end
+  reaper.defer(wait)
+  return
+end
+
 local testdir = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local bundle = testdir .. '../'
 local setup = dofile(bundle .. 'setup_check.lua')
@@ -10,6 +28,7 @@ local svg = dofile(bundle .. 'svg.lua')
 local palette = dofile(bundle .. 'palette.lua')
 local timeline = dofile(bundle .. 'timeline.lua')
 local layout_form = dofile(bundle .. 'layout_form.lua')
+local actions = dofile(bundle .. 'actions.lua')
 local real = reaper
 local result = {}
 
@@ -386,19 +405,43 @@ end)
 
 -- ---------------------------------------------------------------- model (scratch project tab)
 
--- Runs fn(proj) in a new project tab, then saves it to tests/tmp (so closing it never
--- prompts) and closes the tab. The project that was open before is left untouched.
+-- Scratch projects are opened from a fresh file in tests/tmp, in a new tab. Having a
+-- file path lets Main_SaveProject save in place, which clears the unsaved state, so
+-- closing the tab never prompts. (Main_SaveProjectEx writes a copy and leaves the
+-- project marked unsaved.) The project that was open before is left untouched.
+local scratch_count = 0
+local function open_scratch(label)
+  scratch_count = scratch_count + 1
+  local path = ('%sscratch-%02d-%s.rpp'):format(tmpdir, scratch_count, label)
+  local f = assert(io.open(path, 'w'))
+  f:write('<REAPER_PROJECT 0.1 "7.0" 0\n>\n')
+  f:close()
+  local before = real.EnumProjects(-1)
+  real.Main_OnCommand(40859, 0) -- New project tab
+  real.Main_openProject('noprompt:' .. path)
+  local proj = real.EnumProjects(-1)
+  assert(proj ~= before, 'could not open a scratch project tab')
+  return proj, before
+end
+
+-- Never raises. Leaves the tab open (and says so) rather than risk a save prompt.
+local function close_scratch(proj, before)
+  if not real.ValidatePtr(proj, 'ReaProject*') then return 'scratch project was closed by something else' end
+  real.SelectProjectInstance(proj)
+  real.Main_SaveProject(proj, false)
+  if real.IsProjectDirty(proj) ~= 0 then return 'scratch project still unsaved after save; tab left open' end
+  real.Main_OnCommand(40860, 0) -- Close current project tab
+  if real.ValidatePtr(before, 'ReaProject*') then real.SelectProjectInstance(before) end
+  return nil
+end
+
 local function in_scratch_project(name, fn)
   test(name, function()
-    local before = real.EnumProjects(-1)
-    real.Main_OnCommand(40859, 0) -- New project tab
-    local proj = real.EnumProjects(-1)
-    assert(proj ~= before, 'could not open a scratch project tab')
+    local proj, before = open_scratch('model')
     local ok, err = pcall(fn, proj)
-    real.Main_SaveProjectEx(proj, tmpdir .. 'model-test.rpp', 0)
-    real.Main_OnCommand(40860, 0) -- Close current project tab
-    real.SelectProjectInstance(before)
+    local close_err = close_scratch(proj, before)
     if not ok then error(err, 0) end
+    if close_err then error(close_err, 0) end
   end)
 end
 
@@ -463,7 +506,8 @@ in_scratch_project('model reads sections, measures and settings', function(proj)
   local bridge = model.read(r, proj).sections[3]
   assert(bridge.name == 'Bridge' and bridge.start_measure == 9 and bridge.end_measure == 12,
     ('bridge measures %s-%s'):format(bridge.start_measure, bridge.end_measure))
-  assert(model.read(r, proj).title == nil, 'unsaved project should have no title')
+  local fallback = model.read(r, proj).title
+  assert(fallback and fallback:match('^scratch%-%d+%-model$'), 'title should fall back to the file name, got ' .. tostring(fallback))
   model.set_setting(r, proj, 'title', 'Fire')
   assert(model.read(r, proj).title == 'Fire')
   local t = r.TimeMap2_beatsToTime(proj, 0, 3) -- start of the 4th measure
@@ -474,6 +518,94 @@ in_scratch_project('model reads sections, measures and settings', function(proj)
   assert(model.read(r, proj).timebase == 'measures')
 end)
 
+-- ---------------------------------------------------------------- actions (scratch project tab)
+
+local function names(proj)
+  local out = {}
+  for _, s in ipairs(model.read(real, proj).sources) do out[#out + 1] = s.name .. '/' .. (s.tier or '-') end
+  return table.concat(out, ',')
+end
+
+local function source_named(proj, name)
+  for _, s in ipairs(model.read(real, proj).sources) do if s.name == name then return s end end
+end
+
+in_scratch_project('actions add sources as single undo steps', function(proj)
+  local r = real
+  local ok, msg = actions.add_source(r, proj, '   ')
+  assert(not ok and msg:find('name'), 'blank name should be refused')
+  assert(actions.create_root(r, proj))
+  assert(actions.add_source(r, proj, ' Vocals ', { color = '#b85450' }))
+  assert(names(proj) == 'Vocals/-', names(proj))
+  local undo_label = r.Undo_CanUndo2(proj)
+  assert(undo_label == 'MUS 109: Add source', 'undo label: ' .. tostring(undo_label))
+  r.Undo_DoUndo2(proj)
+  assert(names(proj) == '', 'undo should remove the source, got ' .. names(proj))
+  r.Undo_DoRedo2(proj)
+  assert(names(proj) == 'Vocals/-')
+end)
+
+in_scratch_project('actions rename, recolor, move between tiers and remove sources', function(proj)
+  local r = real
+  assert(actions.add_source(r, proj, 'Kick', { tier = 'Drums' }))
+  assert(actions.add_source(r, proj, 'Snare', { tier = 'Drums' }))
+  assert(actions.add_source(r, proj, 'Guitar'))
+  assert(actions.add_tier(r, proj, 'Keys'))
+  local guitar = source_named(proj, 'Guitar')
+  model.add_state(r, guitar.track, 4, 9, { pan_l = -30, pan_r = -20, freq_lo = 150, freq_hi = 5000, dynamic = 'f' })
+  model.add_state(r, guitar.track, 12, 20, { distance = 2 })
+  assert(actions.rename_source(r, proj, guitar.track, 'Guitar 1'))
+  assert(actions.set_source_color(r, proj, guitar.track, '#6c8ebf'))
+  local ok, _, moved = actions.set_source_tier(r, proj, guitar.track, 'Keys')
+  assert(ok and moved, 'move failed')
+  assert(names(proj) == 'Kick/Drums,Snare/Drums,Guitar 1/Keys', names(proj))
+  local g = source_named(proj, 'Guitar 1')
+  assert(g.color == '#6c8ebf' and #g.states == 2, 'color or spans lost in the move')
+  assert(g.states[1].attrs.pan_l == -30 and g.states[1].attrs.dynamic == 'f' and g.states[2].attrs.distance == 2,
+    'attributes lost in the move')
+  assert(depth_sum(proj) == 0, 'depths unbalanced after move: ' .. depth_sum(proj))
+  -- Moving the only source out of a tier removes the empty tier.
+  assert(actions.set_source_tier(r, proj, g.track, nil))
+  assert(names(proj) == 'Kick/Drums,Snare/Drums,Guitar 1/-', names(proj))
+  local tiers = model.read(r, proj).tiers
+  assert(#tiers == 1 and tiers[1] == 'Drums', 'empty Keys tier should be gone: ' .. table.concat(tiers, ','))
+  assert(actions.remove_source(r, proj, source_named(proj, 'Kick').track, 'Kick'))
+  assert(actions.remove_source(r, proj, source_named(proj, 'Snare').track, 'Snare'))
+  assert(names(proj) == 'Guitar 1/-' and #model.read(r, proj).tiers == 0, names(proj))
+  assert(depth_sum(proj) == 0, 'depths unbalanced after removals: ' .. depth_sum(proj))
+  r.Undo_DoUndo2(proj)
+  assert(names(proj) == 'Snare/Drums,Guitar 1/-', 'undo remove: ' .. names(proj))
+end)
+
+in_scratch_project('actions add, edit and delete sections', function(proj)
+  local r = real
+  r.GetSet_LoopTimeRange2(proj, true, false, 0, 0, false)
+  local ok, msg = actions.add_section_from_selection(r, proj, 'Intro')
+  assert(not ok and msg:find('select'), 'no time selection should be refused')
+  r.GetSet_LoopTimeRange2(proj, true, false, 0, 12, false)
+  assert(not (actions.add_section_from_selection(r, proj, '')))
+  assert(actions.add_section_from_selection(r, proj, 'Intro'))
+  r.GetSet_LoopTimeRange2(proj, true, false, 12, 40, false)
+  assert(actions.add_section_from_selection(r, proj, 'Verse 1', '#3366cc'))
+  local s = model.read(r, proj).sections
+  assert(#s == 2 and s[2].name == 'Verse 1' and s[2].start == 12 and s[2].finish == 40 and s[2].color == '#3366cc')
+  -- s[1] is deliberately reused after the rename: a stale copy must not undo the edit.
+  assert(actions.rename_section(r, proj, s[1], 'Introduction'))
+  assert(actions.set_section_color(r, proj, s[1], '#d6b656'))
+  r.GetSet_LoopTimeRange2(proj, true, false, 2, 12, false)
+  assert(actions.set_section_to_selection(r, proj, model.read(r, proj).sections[1]))
+  s = model.read(r, proj).sections
+  assert(s[1].name == 'Introduction' and s[1].color == '#d6b656' and s[1].start == 2 and s[1].finish == 12,
+    ('section 1: %s %s %s-%s'):format(s[1].name, tostring(s[1].color), s[1].start, s[1].finish))
+  actions.select_section(r, proj, s[2])
+  local a, b = r.GetSet_LoopTimeRange2(proj, false, false, 0, 0, false)
+  assert(a == 12 and b == 40 and r.GetCursorPositionEx(proj) == 12)
+  assert(actions.delete_section(r, proj, s[1]))
+  assert(#model.read(r, proj).sections == 1)
+  assert(actions.set_title(r, proj, 'Fire') and model.read(r, proj).title == 'Fire')
+  assert(actions.set_timebase(r, proj, 'measures') and model.read(r, proj).timebase == 'measures')
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
@@ -481,21 +613,70 @@ local function finish()
   f:write(table.concat(result, '\n'), '\n')
   f:close()
   real.ShowConsoleMsg(table.concat(result, '\n') .. '\n')
-  if os.getenv('MIX_TEST_QUIT') == '1' then real.Main_OnCommand(40004, 0) end -- File: Quit REAPER
+  if os.getenv('MIX_TEST_QUIT') == '1' then
+    -- Quitting with an unsaved project would stop at a save prompt; stay open instead.
+    local i, dirty = 0, false
+    while real.EnumProjects(i) do
+      if real.IsProjectDirty(real.EnumProjects(i)) ~= 0 then dirty = true end
+      i = i + 1
+    end
+    if dirty then
+      real.ShowConsoleMsg('Not quitting: a project has unsaved changes.\n')
+    else
+      real.Main_OnCommand(40004, 0) -- File: Quit REAPER
+    end
+  end
 end
 
--- Window smoke test runs across deferred frames, so results are written when it ends.
-MIX_DIAGRAMS_SMOKE = { frames = 20, done = function(rep)
+-- Window smoke test: draws the real panel against a populated scratch project across
+-- deferred frames, so results are written when it ends. MIX_TEST_HOLD=<seconds> keeps
+-- the window up longer (for screenshots).
+local smoke_proj, before = open_scratch('panel')
+model.set_setting(real, smoke_proj, 'title', 'Fire')
+for _, spec in ipairs({ { 'Vocals', nil, '#b85450' }, { 'Keys', nil, '#d6b656' }, { 'Guitar 1', nil, '#6c8ebf' },
+                        { 'Kick', 'Drums', nil }, { 'Snare', 'Drums', nil }, { 'Hi-hat', 'Drums', nil } }) do
+  local tr = model.add_source(real, smoke_proj, spec[1], { tier = spec[2], color = spec[3] })
+  model.add_state(real, tr, 20, 60, { pan_l = -10, pan_r = 10 })
+end
+for i, s in ipairs({ { 'Intro', 0, 20 }, { 'Verse 1', 20, 62 }, { 'Verse 2', 62, 91 } }) do
+  model.add_section(real, smoke_proj, s[1], s[2], s[3], i == 2 and '#3366cc' or nil)
+end
+
+-- Never raise here: an error in a deferred callback opens a blocking dialog in REAPER.
+local function close_smoke_project()
+  local err = close_scratch(smoke_proj, before)
+  if err then result[#result + 1] = 'FAIL panel test cleanup: ' .. err end
+end
+
+local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
+local total_frames = math.max(20, math.floor(hold * 30))
+local tabs_drawn = {}
+MIX_DIAGRAMS_SMOKE = { frames = total_frames,
+  -- First half on Sources, second half on Sections, so both tabs' drawing code runs.
+  on_frame = function(n, ui)
+    if n > 1 and ui.drawn_tab() then tabs_drawn[ui.drawn_tab()] = true end
+    if n == 1 then ui.select_tab('Sources') end
+    if n == math.floor(total_frames / 2) then ui.select_tab('Sections') end
+  end,
+  done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
+  if rep.ui and rep.ui.drawn_tab() then tabs_drawn[rep.ui.drawn_tab()] = true end
+  local shown = rep.ui and rep.ui.project()
+  close_smoke_project()
   local ok = rep.shown == 'window' and rep.drawn > 0
-  result[#result + 1] = (ok and 'PASS ' or 'FAIL ') .. 'with ReaImGui the window opens and draws'
-    .. (ok and (' (' .. rep.drawn .. ' frames)') or (': ' .. tostring(rep.shown)))
+  result[#result + 1] = (ok and 'PASS ' or 'FAIL ') .. 'panel draws a populated project'
+    .. (ok and (' (' .. rep.drawn .. ' frames)') or (': ' .. tostring(rep.error or rep.shown)))
+  local both = tabs_drawn.Sources and tabs_drawn.Sections
+  result[#result + 1] = (both and 'PASS ' or 'FAIL ') .. 'panel draws both the Sources and Sections tabs'
+  local sees = shown and #shown.sources == 6 and #shown.sections == 3 and shown.tiers[1] == 'Drums'
+  result[#result + 1] = (sees and 'PASS ' or 'FAIL ') .. 'panel reads the project it shows'
   result[#result + 1] = (rep.dockable and 'PASS ' or 'FAIL ') .. 'window docking is enabled'
   finish()
 end }
 local ok, err = pcall(dofile, bundle .. 'MUS109_Mix_Diagrams.lua')
 if not ok then
   MIX_DIAGRAMS_SMOKE = nil
-  result[#result + 1] = 'FAIL with ReaImGui the window opens and draws: ' .. tostring(err)
+  close_smoke_project()
+  result[#result + 1] = 'FAIL panel draws a populated project: ' .. tostring(err)
   finish()
 end

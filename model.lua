@@ -153,6 +153,70 @@ function M.add_source(r, proj, name, opts)
   return tr
 end
 
+-- ---------------------------------------------------------------- editing sources
+
+function M.track_index(r, tr) return math.floor(r.GetMediaTrackInfo_Value(tr, 'IP_TRACKNUMBER')) - 1 end
+
+function M.rename_track(r, tr, name) set_str(r, tr, 'P_NAME', name) end
+
+-- Delete a non-folder track without disturbing the folder structure: whatever folders it
+-- closed are closed by the track before it instead.
+local function remove_track(r, proj, tr)
+  local d = depth(r, tr)
+  assert(d <= 0, 'remove_track: refusing to delete a folder track')
+  local idx = M.track_index(r, tr)
+  if d < 0 and idx > 0 then
+    local prev = r.GetTrack(proj, idx - 1)
+    set_depth(r, prev, depth(r, prev) + d)
+  end
+  set_depth(r, tr, 0)
+  r.DeleteTrack(tr)
+end
+
+-- The tier name a source sits in, or nil.
+function M.tier_of(r, proj, tr)
+  local root_idx = M.root_index(r, proj)
+  if not root_idx then return nil end
+  local names = {}
+  for _, k in ipairs(M.descendants(r, proj, root_idx)) do
+    if k.depth == 1 or get_str(r, k.track, ROLE) == 'tier' then names[k.level] = get_str(r, k.track, 'P_NAME') end
+    if k.track == tr then return k.level > 1 and names[k.level - 1] or nil end
+  end
+end
+
+-- Remove a tier track once nothing is left in it.
+local function drop_tier_if_empty(r, proj, name)
+  if not name then return end
+  local _, root_idx = M.ensure_root(r, proj)
+  local tr = find_tier(r, proj, root_idx, name)
+  if tr and depth(r, tr) ~= 1 then remove_track(r, proj, tr) end
+end
+
+-- Move a source into another tier (nil = directly in ANALYSIS). REAPER can't reparent
+-- one track through the API without reshuffling folders, so this makes a new track in
+-- place, moves the items (with their attributes) over, and deletes the old one.
+-- Returns the source's new track.
+function M.set_source_tier(r, proj, tr, tier)
+  if tier == '' then tier = nil end
+  local old = M.tier_of(r, proj, tr)
+  if old == tier then return tr end
+  local new = M.add_source(r, proj, get_str(r, tr, 'P_NAME'), { tier = tier })
+  r.SetMediaTrackInfo_Value(new, 'I_CUSTOMCOLOR', r.GetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR'))
+  for i = r.CountTrackMediaItems(tr) - 1, 0, -1 do
+    r.MoveMediaItemToTrack(r.GetTrackMediaItem(tr, i), new)
+  end
+  remove_track(r, proj, tr)
+  drop_tier_if_empty(r, proj, old)
+  return new
+end
+
+-- Delete a source and its states; an emptied tier goes with it.
+function M.remove_source(r, proj, tr)
+  local old = M.tier_of(r, proj, tr)
+  remove_track(r, proj, tr)
+  drop_tier_if_empty(r, proj, old)
+end
+
 -- ---------------------------------------------------------------- states
 
 local function ext_key(name) return 'P_EXT:' .. attrs.PREFIX .. name end
@@ -204,6 +268,36 @@ end
 
 function M.add_section(r, proj, name, start, finish, color)
   return r.AddProjectMarker2(proj, true, start, finish, name, -1, M.hex_to_native(r, color))
+end
+
+-- The region with this number as it is in the project right now, or nil.
+local function current_region(r, proj, number)
+  local i = 0
+  while true do
+    local ret, is_region, start, finish, name, n, color = r.EnumProjectMarkers3(proj, i)
+    if ret == 0 then return nil end
+    if is_region and n == number then
+      return { name = name, start = start, finish = finish, color = M.native_to_hex(r, color) }
+    end
+    i = i + 1
+  end
+end
+
+-- section: a table from read_sections (only its number is trusted; the other fields are
+-- re-read so an older copy can't undo an earlier edit). changes: any of name, start,
+-- finish, color. Returns false if the section no longer exists.
+function M.update_section(r, proj, section, changes)
+  local now = current_region(r, proj, section.number)
+  if not now then return false end
+  local color = now.color
+  if changes.color ~= nil then color = changes.color end
+  r.SetProjectMarker3(proj, section.number, true, changes.start or now.start,
+    changes.finish or now.finish, changes.name or now.name, M.hex_to_native(r, color))
+  return true
+end
+
+function M.delete_section(r, proj, section)
+  r.DeleteProjectMarker(proj, section.number, true)
 end
 
 function M.read_sections(r, proj)

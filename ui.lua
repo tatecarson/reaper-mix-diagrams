@@ -1,0 +1,362 @@
+-- The ReaImGui panel. Draws the project read through model.lua and calls actions.lua
+-- for every edit. Text and color edits commit when the student finishes the edit (not
+-- on every keystroke or drag), so each change is one undo step.
+local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
+local model = dofile(here .. 'model.lua')
+local actions = dofile(here .. 'actions.lua')
+local palette = dofile(here .. 'palette.lua')
+
+local M = {}
+
+local QUICK_SECTIONS = { 'Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Solo', 'Outro' }
+local NUMBERED = { Verse = true, Chorus = true, ['Pre-Chorus'] = true }
+
+local function hex_to_int(hex) return hex and tonumber(hex:sub(2), 16) or nil end
+local function int_to_hex(n) return string.format('#%06x', n & 0xFFFFFF) end
+
+-- opts: {title, version, status} where status is the setup_check result.
+function M.new(r, ImGui, ctx, opts)
+  local ui = {}
+  local proj, project, seen_count
+  local status_text, status_ok = '', true
+  local new_source, new_source_tier, new_tier, new_section = '', nil, '', ''
+  local new_color = hex_to_int(palette.DEFAULTS[1].stroke)
+  local name_edits, color_edits, section_edits, section_colors = {}, {}, {}, {}
+  local title_edit
+  local confirm_remove
+
+  local function refresh(force)
+    local current = r.EnumProjects(-1)
+    local count = r.GetProjectStateChangeCount(current)
+    if force or current ~= proj or count ~= seen_count then
+      if current ~= proj then name_edits, color_edits, section_edits, section_colors, title_edit = {}, {}, {}, {}, nil end
+      proj, seen_count = current, count
+      project = model.read(r, proj)
+    end
+  end
+
+  local function report(ok, msg)
+    if msg and msg ~= '' then status_text, status_ok = msg, ok end
+    refresh(true)
+  end
+
+  local function fmt(t) return r.format_timestr_pos(t, '', -1) end
+
+  -- A color swatch that commits once the mouse is released.
+  local function color_swatch(id, current_hex, fallback_hex, edits, key, commit)
+    local shown = edits[key] or hex_to_int(current_hex or fallback_hex)
+    local changed, v = ImGui.ColorEdit3(ctx, id, shown, ImGui.ColorEditFlags_NoInputs | ImGui.ColorEditFlags_NoLabel)
+    if changed then edits[key] = v end
+    if edits[key] and not ImGui.IsMouseDown(ctx, ImGui.MouseButton_Left) then
+      local hex = int_to_hex(edits[key])
+      edits[key] = nil
+      if hex ~= current_hex then commit(hex) end
+    end
+  end
+
+  -- A text field that commits when the student presses Enter or clicks away.
+  local function text_field(id, current, edits, key, commit)
+    local _, v = ImGui.InputText(ctx, id, edits[key] or current)
+    if v ~= current then edits[key] = v else edits[key] = nil end
+    if ImGui.IsItemDeactivatedAfterEdit(ctx) and edits[key] then
+      local value = edits[key]
+      edits[key] = nil
+      commit(value)
+    end
+  end
+
+  -- ------------------------------------------------------------ sources tab
+
+  local function tier_combo(id, current, on_pick)
+    if ImGui.BeginCombo(ctx, id, current or 'No tier') then
+      if ImGui.Selectable(ctx, 'No tier', current == nil) then on_pick(nil) end
+      for _, t in ipairs(project.tiers) do
+        if ImGui.Selectable(ctx, t, current == t) then on_pick(t) end
+      end
+      ImGui.EndCombo(ctx)
+    end
+  end
+
+  local function draw_add_source()
+    ImGui.SetNextItemWidth(ctx, 190)
+    local enter
+    enter, new_source = ImGui.InputTextWithHint(ctx, '##newsource', 'Source name, e.g. Lead vocal', new_source,
+      ImGui.InputTextFlags_EnterReturnsTrue)
+    ImGui.SameLine(ctx)
+    ImGui.SetNextItemWidth(ctx, 120)
+    tier_combo('##newsourcetier', new_source_tier, function(t) new_source_tier = t end)
+    ImGui.SameLine(ctx)
+    local _, c = ImGui.ColorEdit3(ctx, '##newsourcecolor', new_color, ImGui.ColorEditFlags_NoInputs | ImGui.ColorEditFlags_NoLabel)
+    new_color = c
+    ImGui.SameLine(ctx)
+    if ImGui.Button(ctx, 'Add source') or enter then
+      local ok, msg = actions.add_source(r, proj, new_source, { tier = new_source_tier, color = int_to_hex(new_color) })
+      report(ok, msg)
+      if ok then
+        new_source = ''
+        local nxt = palette.DEFAULTS[(#project.sources % #palette.DEFAULTS) + 1]
+        new_color = hex_to_int(nxt.stroke)
+      end
+    end
+    ImGui.SetItemTooltip(ctx, 'Adds a track for this sound inside the ANALYSIS folder.')
+
+    ImGui.SetNextItemWidth(ctx, 190)
+    local tier_enter
+    tier_enter, new_tier = ImGui.InputTextWithHint(ctx, '##newtier', 'Tier name, e.g. Drums', new_tier,
+      ImGui.InputTextFlags_EnterReturnsTrue)
+    ImGui.SameLine(ctx)
+    if ImGui.Button(ctx, 'Add tier') or tier_enter then
+      local name = new_tier:match('^%s*(.-)%s*$')
+      local ok, msg = actions.add_tier(r, proj, name)
+      report(ok, msg)
+      -- The next source added goes into the new tier unless the student picks another.
+      if ok then new_source_tier, new_tier = name, '' end
+    end
+    ImGui.SetItemTooltip(ctx, 'A tier groups related sources, such as the parts of a drum kit.')
+  end
+
+  local function draw_source_table()
+    local flags = ImGui.TableFlags_RowBg | ImGui.TableFlags_BordersInnerH | ImGui.TableFlags_SizingStretchProp
+    if not ImGui.BeginTable(ctx, 'sources', 5, flags) then return end
+    ImGui.TableSetupColumn(ctx, '', ImGui.TableColumnFlags_WidthFixed, 24)
+    ImGui.TableSetupColumn(ctx, 'Source', ImGui.TableColumnFlags_WidthStretch, 1)
+    ImGui.TableSetupColumn(ctx, 'Tier', ImGui.TableColumnFlags_WidthFixed, 120)
+    ImGui.TableSetupColumn(ctx, 'Spans', ImGui.TableColumnFlags_WidthFixed, 44)
+    ImGui.TableSetupColumn(ctx, '', ImGui.TableColumnFlags_WidthFixed, 112)
+    ImGui.TableHeadersRow(ctx)
+    for i, src in ipairs(project.sources) do
+      ImGui.PushID(ctx, src.guid)
+      ImGui.TableNextRow(ctx)
+      ImGui.TableNextColumn(ctx)
+      local _, default_stroke = palette.for_source({}, i)
+      color_swatch('##color', src.color, default_stroke, color_edits, src.guid, function(hex)
+        report(actions.set_source_color(r, proj, src.track, hex))
+      end)
+      ImGui.TableNextColumn(ctx)
+      ImGui.SetNextItemWidth(ctx, -1)
+      text_field('##name', src.name, name_edits, src.guid, function(v)
+        report(actions.rename_source(r, proj, src.track, v))
+      end)
+      ImGui.TableNextColumn(ctx)
+      ImGui.SetNextItemWidth(ctx, -1)
+      tier_combo('##tier', src.tier, function(t)
+        if t ~= src.tier then report(actions.set_source_tier(r, proj, src.track, t)) end
+      end)
+      ImGui.TableNextColumn(ctx)
+      ImGui.AlignTextToFramePadding(ctx)
+      ImGui.Text(ctx, tostring(#src.states))
+      ImGui.TableNextColumn(ctx)
+      if ImGui.Button(ctx, 'Find') then actions.reveal_source(r, src.track) end
+      ImGui.SetItemTooltip(ctx, 'Select this track in REAPER and scroll to it.')
+      ImGui.SameLine(ctx)
+      if ImGui.Button(ctx, 'Remove') then
+        if #src.states == 0 then
+          report(actions.remove_source(r, proj, src.track, src.name))
+        else
+          confirm_remove = { track = src.track, name = src.name, spans = #src.states, open = true }
+        end
+      end
+      ImGui.PopID(ctx)
+    end
+    ImGui.EndTable(ctx)
+  end
+
+  local function draw_confirm_remove()
+    if confirm_remove and confirm_remove.open then
+      ImGui.OpenPopup(ctx, 'Remove source?')
+      confirm_remove.open = false
+    end
+    if ImGui.BeginPopupModal(ctx, 'Remove source?', nil, ImGui.WindowFlags_AlwaysAutoResize) then
+      ImGui.Text(ctx, ('Remove %s and the %d span(s) marked on it?'):format(confirm_remove.name, confirm_remove.spans))
+      ImGui.TextDisabled(ctx, 'You can undo this with Edit > Undo.')
+      if ImGui.Button(ctx, 'Remove') then
+        report(actions.remove_source(r, proj, confirm_remove.track, confirm_remove.name))
+        confirm_remove = nil
+        ImGui.CloseCurrentPopup(ctx)
+      end
+      ImGui.SameLine(ctx)
+      if ImGui.Button(ctx, 'Cancel') then
+        confirm_remove = nil
+        ImGui.CloseCurrentPopup(ctx)
+      end
+      ImGui.EndPopup(ctx)
+    end
+  end
+
+  local function draw_sources_tab()
+    if not model.root_index(r, proj) then
+      ImGui.TextWrapped(ctx, 'Sources are the sounds you hear in the recording: voices, instruments, effects. '
+        .. 'Each one gets its own track in an ANALYSIS folder.')
+      ImGui.Spacing(ctx)
+      if ImGui.Button(ctx, 'Create ANALYSIS folder') then report(actions.create_root(r, proj)) end
+      return
+    end
+    draw_add_source()
+    ImGui.Spacing(ctx)
+    if #project.sources == 0 then
+      ImGui.TextDisabled(ctx, 'No sources yet. Type a name above and click Add source.')
+    else
+      draw_source_table()
+    end
+    ImGui.Spacing(ctx)
+    ImGui.TextDisabled(ctx, 'To mark when a source plays: select its track, drag across that time, then Insert > Empty item.')
+    draw_confirm_remove()
+  end
+
+  -- ------------------------------------------------------------ sections tab
+
+  local function next_name(base)
+    if not NUMBERED[base] then return base end
+    local n = 0
+    for _, s in ipairs(project.sections) do
+      if s.name == base or s.name:match('^' .. base:gsub('%-', '%%-') .. ' %d+$') then n = n + 1 end
+    end
+    return base .. ' ' .. (n + 1)
+  end
+
+  local function draw_song_settings()
+    ImGui.SetNextItemWidth(ctx, 260)
+    local current = model.get_setting(r, proj, 'title', '')
+    local _, v = ImGui.InputTextWithHint(ctx, '##title', 'Song title, for diagram headings', title_edit or current)
+    title_edit = v ~= current and v or nil
+    if ImGui.IsItemDeactivatedAfterEdit(ctx) and title_edit then
+      report(actions.set_title(r, proj, title_edit))
+      title_edit = nil
+    end
+    ImGui.SameLine(ctx)
+    ImGui.TextDisabled(ctx, 'Label diagrams by:')
+    ImGui.SameLine(ctx)
+    if ImGui.RadioButton(ctx, 'Time', project.timebase ~= 'measures') and project.timebase == 'measures' then
+      report(actions.set_timebase(r, proj, 'time'))
+    end
+    ImGui.SameLine(ctx)
+    if ImGui.RadioButton(ctx, 'Measures', project.timebase == 'measures') and project.timebase ~= 'measures' then
+      report(actions.set_timebase(r, proj, 'measures'))
+    end
+    ImGui.SetItemTooltip(ctx, 'Uses the project tempo. Set the tempo to match the song first.')
+  end
+
+  local function draw_add_section()
+    local s, e = actions.time_selection(r, proj)
+    for i, base in ipairs(QUICK_SECTIONS) do
+      if i > 1 then ImGui.SameLine(ctx) end
+      if ImGui.SmallButton(ctx, base) then new_section = next_name(base) end
+    end
+    ImGui.SetNextItemWidth(ctx, 190)
+    local enter
+    enter, new_section = ImGui.InputTextWithHint(ctx, '##newsection', 'Section name, e.g. Verse 1', new_section,
+      ImGui.InputTextFlags_EnterReturnsTrue)
+    ImGui.SameLine(ctx)
+    ImGui.BeginDisabled(ctx, not s)
+    if ImGui.Button(ctx, 'Add from time selection') or (enter and s) then
+      local ok, msg = actions.add_section_from_selection(r, proj, new_section)
+      report(ok, msg)
+      if ok then new_section = '' end
+    end
+    ImGui.EndDisabled(ctx)
+    ImGui.SameLine(ctx)
+    if s then
+      ImGui.TextDisabled(ctx, ('%s to %s'):format(fmt(s), fmt(e)))
+    else
+      ImGui.TextDisabled(ctx, 'Drag across the timeline to select a section.')
+    end
+  end
+
+  local function draw_section_table()
+    local flags = ImGui.TableFlags_RowBg | ImGui.TableFlags_BordersInnerH | ImGui.TableFlags_SizingStretchProp
+    if not ImGui.BeginTable(ctx, 'sections', 5, flags) then return end
+    ImGui.TableSetupColumn(ctx, '', ImGui.TableColumnFlags_WidthFixed, 24)
+    ImGui.TableSetupColumn(ctx, 'Section', ImGui.TableColumnFlags_WidthStretch, 1)
+    ImGui.TableSetupColumn(ctx, 'Start', ImGui.TableColumnFlags_WidthFixed, 80)
+    ImGui.TableSetupColumn(ctx, 'Length', ImGui.TableColumnFlags_WidthFixed, 80)
+    ImGui.TableSetupColumn(ctx, '', ImGui.TableColumnFlags_WidthFixed, 196)
+    ImGui.TableHeadersRow(ctx)
+    for _, sec in ipairs(project.sections) do
+      local key = tostring(sec.number)
+      ImGui.PushID(ctx, 'section' .. key)
+      ImGui.TableNextRow(ctx)
+      ImGui.TableNextColumn(ctx)
+      color_swatch('##color', sec.color, '#cccccc', section_colors, key, function(hex)
+        report(actions.set_section_color(r, proj, sec, hex))
+      end)
+      ImGui.TableNextColumn(ctx)
+      ImGui.SetNextItemWidth(ctx, -1)
+      text_field('##name', sec.name, section_edits, key, function(v)
+        report(actions.rename_section(r, proj, sec, v))
+      end)
+      ImGui.TableNextColumn(ctx)
+      ImGui.AlignTextToFramePadding(ctx)
+      ImGui.Text(ctx, fmt(sec.start))
+      ImGui.TableNextColumn(ctx)
+      ImGui.Text(ctx, r.format_timestr_len(sec.finish - sec.start, '', sec.start, -1))
+      ImGui.TableNextColumn(ctx)
+      if ImGui.Button(ctx, 'Select') then actions.select_section(r, proj, sec) end
+      ImGui.SetItemTooltip(ctx, 'Select this section on the timeline.')
+      ImGui.SameLine(ctx)
+      if ImGui.Button(ctx, 'Use selection') then report(actions.set_section_to_selection(r, proj, sec)) end
+      ImGui.SetItemTooltip(ctx, 'Change this section to match the current time selection.')
+      ImGui.SameLine(ctx)
+      if ImGui.Button(ctx, 'Delete') then report(actions.delete_section(r, proj, sec)) end
+      ImGui.PopID(ctx)
+    end
+    ImGui.EndTable(ctx)
+  end
+
+  local function draw_sections_tab()
+    draw_song_settings()
+    ImGui.Separator(ctx)
+    draw_add_section()
+    ImGui.Spacing(ctx)
+    if #project.sections == 0 then
+      ImGui.TextDisabled(ctx, 'No sections yet. Select a range, name it, and click Add from time selection.')
+    else
+      draw_section_table()
+    end
+  end
+
+  -- ------------------------------------------------------------ window
+
+  local pending_tab, drawn_tab
+
+  -- Switch tabs from code (tests, and later "go to" links in the panel).
+  function ui.select_tab(name) pending_tab = name end
+  function ui.drawn_tab() return drawn_tab end
+
+  local function tab(label, draw)
+    local flags = pending_tab == label and ImGui.TabItemFlags_SetSelected or ImGui.TabItemFlags_None
+    if ImGui.BeginTabItem(ctx, label, nil, flags) then
+      drawn_tab = label
+      draw()
+      ImGui.EndTabItem(ctx)
+    end
+  end
+
+  function ui.frame()
+    refresh(false)
+    ImGui.SetNextWindowSize(ctx, 640, 440, ImGui.Cond_FirstUseEver)
+    local visible, open = ImGui.Begin(ctx, opts.title, true)
+    if visible then
+      if ImGui.BeginTabBar(ctx, 'tabs') then
+        tab('Sources', draw_sources_tab)
+        tab('Sections', draw_sections_tab)
+        pending_tab = nil
+        ImGui.EndTabBar(ctx)
+      end
+      ImGui.Separator(ctx)
+      if status_text ~= '' then
+        ImGui.TextColored(ctx, status_ok and 0x3A8F3AFF or 0xC0392BFF, status_text)
+      end
+      ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
+        opts.status.reaper_version, opts.status.imgui_version))
+      ImGui.End(ctx)
+    end
+    return open
+  end
+
+  -- For tests: the project table the panel is currently showing.
+  function ui.project() refresh(false); return project end
+
+  return ui
+end
+
+return M

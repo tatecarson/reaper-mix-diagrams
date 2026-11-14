@@ -27,34 +27,35 @@ if not loaded then
 end
 
 local ctx = ImGui.CreateContext(TITLE)
+local ui = dofile(dir .. 'ui.lua').new(r, ImGui, ctx, { title = TITLE, version = VERSION, status = status })
 local frames, drawn = 0, 0
 
-local function frame()
-  ImGui.SetNextWindowSize(ctx, 520, 360, ImGui.Cond_FirstUseEver)
-  local visible, open = ImGui.Begin(ctx, TITLE, true)
-  if visible then
-    drawn = drawn + 1
-    ImGui.Text(ctx, TITLE .. ' ' .. VERSION)
-    ImGui.TextDisabled(ctx, ('REAPER %s  |  ReaImGui %s'):format(status.reaper_version, status.imgui_version))
-    ImGui.Separator(ctx)
-    ImGui.TextWrapped(ctx, 'Setup check passed. Sources, sections and diagram export arrive in the next builds.')
-    ImGui.TextWrapped(ctx, 'To dock this window, right-click its title bar and choose Dock.')
-    ImGui.End(ctx)
+local function finish_smoke(err)
+  local flags = ImGui.GetConfigVar(ctx, ImGui.ConfigVar_Flags)
+  local dockable = (math.floor(flags) & ImGui.ConfigFlags_DockingEnable) ~= 0
+  if smoke.done then
+    local ok, cb_err = pcall(smoke.done, { shown = err and 'error' or 'window', error = err, frames = frames,
+                                           drawn = drawn, dockable = dockable, status = status, ui = ui })
+    if not ok then r.ShowConsoleMsg('Test callback failed: ' .. tostring(cb_err) .. '\n') end
   end
-  return open
 end
 
 local function loop()
   frames = frames + 1
-  local open = frame()
-  if smoke and frames >= smoke.frames then
-    local flags = ImGui.GetConfigVar(ctx, ImGui.ConfigVar_Flags)
-    local dockable = (math.floor(flags) & ImGui.ConfigFlags_DockingEnable) ~= 0
-    if smoke.done then
-      smoke.done({ shown = 'window', frames = frames, drawn = drawn, dockable = dockable, status = status })
-    end
-    return
+  local open = true
+  if smoke then
+    -- Tests catch drawing errors instead of letting REAPER show a blocking error dialog.
+    local ok, result = pcall(function()
+      if smoke.on_frame then smoke.on_frame(frames, ui) end
+      return ui.frame()
+    end)
+    if not ok then return finish_smoke(tostring(result)) end
+    open = result
+  else
+    open = ui.frame()
   end
+  drawn = drawn + 1
+  if smoke and frames >= smoke.frames then return finish_smoke(nil) end
   if open then r.defer(loop) end
 end
 
