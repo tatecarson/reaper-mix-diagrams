@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:35
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:51
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -7,5 +7,11 @@ PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
 PASS without ReaImGui the entry script shows install steps and opens no window
+PASS attrs coerce clamps, rounds ints and reads dynamics
+PASS attrs encode/decode round-trips
+PASS attrs normalize fills defaults, flags unset, orders ranges
+PASS model builds ANALYSIS folder with tiers and keeps other tracks out
+PASS model round-trips state attributes on items
+PASS model reads sections, measures and settings
 PASS with ReaImGui the window opens and draws (20 frames)
 PASS window docking is enabled

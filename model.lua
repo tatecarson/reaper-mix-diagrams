@@ -1,0 +1,272 @@
+-- Reads and writes the analysis stored in a REAPER project. Every function takes the
+-- reaper API table (r) and a project, so tests can run against a scratch project tab.
+--
+-- Layout in the project:
+--   Sections  = regions (name, start, finish, color).
+--   Sources   = tracks inside the ANALYSIS folder track. A folder directly inside
+--               ANALYSIS is a tier (e.g. Drums) and its tracks are that tier's sources.
+--   States    = items on a source track; each item's span is when that state holds,
+--               and its attributes live in P_EXT:mus109_* (see attrs.lua).
+local attrs = dofile(debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])') .. 'attrs.lua')
+
+local M = {}
+M.ROOT_NAME = 'ANALYSIS'
+M.EXT_SECTION = 'MUS109_MIX'
+local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
+
+-- ---------------------------------------------------------------- helpers
+
+local function depth(r, tr) return math.floor(r.GetMediaTrackInfo_Value(tr, 'I_FOLDERDEPTH')) end
+local function set_depth(r, tr, d) r.SetMediaTrackInfo_Value(tr, 'I_FOLDERDEPTH', d) end
+
+local function get_str(r, tr, key)
+  local ok, v = r.GetSetMediaTrackInfo_String(tr, key, '', false)
+  return ok and v or ''
+end
+local function set_str(r, tr, key, v) r.GetSetMediaTrackInfo_String(tr, key, v, true) end
+
+function M.native_to_hex(r, native)
+  native = math.floor(native or 0)
+  if native & 0x1000000 == 0 then return nil end
+  local red, green, blue = r.ColorFromNative(native & 0xFFFFFF)
+  return string.format('#%02x%02x%02x', red, green, blue)
+end
+
+function M.hex_to_native(r, hex)
+  if not hex then return 0 end
+  local red, green, blue = hex:match('^#?(%x%x)(%x%x)(%x%x)$')
+  if not red then return 0 end
+  return r.ColorToNative(tonumber(red, 16), tonumber(green, 16), tonumber(blue, 16)) | 0x1000000
+end
+
+function M.set_track_color(r, tr, hex)
+  r.SetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR', M.hex_to_native(r, hex))
+end
+
+-- ---------------------------------------------------------------- folder structure
+
+-- Tracks inside the folder at idx: {index, track, level, depth}, level 1 = direct child.
+function M.descendants(r, proj, idx)
+  local out = {}
+  if depth(r, r.GetTrack(proj, idx)) ~= 1 then return out end
+  local level = 1
+  for j = idx + 1, r.CountTracks(proj) - 1 do
+    local tr = r.GetTrack(proj, j)
+    local d = depth(r, tr)
+    out[#out + 1] = { index = j, track = tr, level = level, depth = d }
+    level = level + d
+    if level <= 0 then break end
+  end
+  return out
+end
+
+-- Insert a new track as the last child of the track at parent_idx. Returns track, index.
+local function insert_child(r, proj, parent_idx)
+  local parent = r.GetTrack(proj, parent_idx)
+  local parent_depth = depth(r, parent)
+  local kids = parent_depth == 1 and M.descendants(r, proj, parent_idx) or {}
+  local last = kids[#kids]
+  local at = last and last.index + 1 or parent_idx + 1
+  r.InsertTrackAtIndex(at, true)
+  local tr = r.GetTrack(proj, at)
+  if not last then
+    -- Parent had no children: it becomes a folder, and the new track closes it plus
+    -- whatever the parent used to close.
+    set_depth(r, parent, 1)
+    set_depth(r, tr, math.min(parent_depth, 0) - 1)
+  else
+    -- The previous last child stops closing this folder; the new track takes that over.
+    local extra = math.max(0, -(last.level + last.depth))
+    set_depth(r, last.track, 1 - last.level)
+    set_depth(r, tr, -1 - extra)
+  end
+  return tr, at
+end
+
+-- ---------------------------------------------------------------- root and tiers
+
+function M.root_index(r, proj)
+  local by_name
+  for i = 0, r.CountTracks(proj) - 1 do
+    local tr = r.GetTrack(proj, i)
+    if get_str(r, tr, ROLE) == 'root' then return i, tr end
+    if not by_name and get_str(r, tr, 'P_NAME'):upper() == M.ROOT_NAME then by_name = i end
+  end
+  if by_name then return by_name, r.GetTrack(proj, by_name) end
+end
+
+function M.ensure_root(r, proj)
+  local idx, tr = M.root_index(r, proj)
+  if tr then
+    if get_str(r, tr, ROLE) ~= 'root' then set_str(r, tr, ROLE, 'root') end
+    return tr, idx
+  end
+  local n = r.CountTracks(proj)
+  -- Close any folder left open at the end of the project so the root lands at top level.
+  local open = 0
+  for i = 0, n - 1 do open = open + depth(r, r.GetTrack(proj, i)) end
+  if open > 0 then
+    local last = r.GetTrack(proj, n - 1)
+    set_depth(r, last, depth(r, last) - open)
+  end
+  r.InsertTrackAtIndex(n, true)
+  tr = r.GetTrack(proj, n)
+  set_str(r, tr, 'P_NAME', M.ROOT_NAME)
+  set_str(r, tr, ROLE, 'root')
+  set_depth(r, tr, 0)
+  return tr, n
+end
+
+local function find_tier(r, proj, root_idx, name)
+  for _, k in ipairs(M.descendants(r, proj, root_idx)) do
+    if k.level == 1 and get_str(r, k.track, ROLE) == 'tier' and get_str(r, k.track, 'P_NAME') == name then
+      return k.track, k.index
+    end
+  end
+end
+
+function M.ensure_tier(r, proj, name)
+  local _, root_idx = M.ensure_root(r, proj)
+  local tr, idx = find_tier(r, proj, root_idx, name)
+  if tr then return tr, idx end
+  tr, idx = insert_child(r, proj, root_idx)
+  set_str(r, tr, 'P_NAME', name)
+  set_str(r, tr, ROLE, 'tier')
+  return tr, idx
+end
+
+-- opts: {color = '#rrggbb', tier = 'Drums'}. Returns the new track.
+function M.add_source(r, proj, name, opts)
+  opts = opts or {}
+  local parent_idx
+  if opts.tier and opts.tier ~= '' then
+    local _, idx = M.ensure_tier(r, proj, opts.tier)
+    parent_idx = idx
+  else
+    local _, idx = M.ensure_root(r, proj)
+    parent_idx = idx
+  end
+  local tr = insert_child(r, proj, parent_idx)
+  set_str(r, tr, 'P_NAME', name)
+  set_str(r, tr, ROLE, 'source')
+  if opts.color then M.set_track_color(r, tr, opts.color) end
+  return tr
+end
+
+-- ---------------------------------------------------------------- states
+
+local function ext_key(name) return 'P_EXT:' .. attrs.PREFIX .. name end
+
+-- values: {name = value}. A value of false clears that attribute.
+function M.write_attrs(r, item, values)
+  for name, v in pairs(values) do
+    if attrs.BY_NAME[name] then
+      local text = v == false and '' or attrs.encode(name, v)
+      if text then r.GetSetMediaItemInfo_String(item, ext_key(name), text, true) end
+    end
+  end
+end
+
+function M.read_state(r, item)
+  local raw = {}
+  for _, spec in ipairs(attrs.SPEC) do
+    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
+    if ok and v ~= '' then raw[spec.name] = v end
+  end
+  local values, unset = attrs.normalize(raw)
+  local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
+  local _, guid = r.GetSetMediaItemInfo_String(item, 'GUID', '', false)
+  return {
+    guid = guid, item = item, attrs = values, unset = unset,
+    start = start, finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH'),
+  }
+end
+
+function M.add_state(r, source_track, start, finish, values)
+  local item = r.AddMediaItemToTrack(source_track)
+  r.SetMediaItemInfo_Value(item, 'D_POSITION', start)
+  r.SetMediaItemInfo_Value(item, 'D_LENGTH', finish - start)
+  if values then M.write_attrs(r, item, values) end
+  r.UpdateItemInProject(item)
+  return item
+end
+
+local function read_states(r, tr)
+  local out = {}
+  for i = 0, r.CountTrackMediaItems(tr) - 1 do
+    out[#out + 1] = M.read_state(r, r.GetTrackMediaItem(tr, i))
+  end
+  table.sort(out, function(a, b) return a.start < b.start end)
+  return out
+end
+
+-- ---------------------------------------------------------------- sections
+
+function M.add_section(r, proj, name, start, finish, color)
+  return r.AddProjectMarker2(proj, true, start, finish, name, -1, M.hex_to_native(r, color))
+end
+
+function M.read_sections(r, proj)
+  local out, i = {}, 0
+  while true do
+    local ret, is_region, start, finish, name, number, color = r.EnumProjectMarkers3(proj, i)
+    if ret == 0 then break end
+    if is_region then
+      out[#out + 1] = { name = name, start = start, finish = finish, number = number,
+                        color = M.native_to_hex(r, color) }
+    end
+    i = i + 1
+  end
+  table.sort(out, function(a, b) return a.start < b.start end)
+  return out
+end
+
+-- ---------------------------------------------------------------- time and settings
+
+-- 1-based measure and beat at time t, from the project's tempo map.
+function M.measure_at(r, proj, t)
+  local beat, measure = r.TimeMap2_timeToBeats(proj, t)
+  return measure + 1, beat + 1
+end
+
+function M.get_setting(r, proj, key, default)
+  local ok, v = r.GetProjExtState(proj, M.EXT_SECTION, key)
+  if ok > 0 and v ~= '' then return v end
+  return default
+end
+
+function M.set_setting(r, proj, key, value)
+  r.SetProjExtState(proj, M.EXT_SECTION, key, tostring(value))
+end
+
+-- ---------------------------------------------------------------- whole project
+
+-- Plain tables for layouts: {sections, sources, tiers, timebase}.
+-- Each source: {guid, name, color, tier, index, track, states}.
+function M.read(r, proj)
+  local project = {
+    sections = M.read_sections(r, proj),
+    sources = {}, tiers = {},
+    timebase = M.get_setting(r, proj, 'timebase', 'time'),
+  }
+  local root_idx = M.root_index(r, proj)
+  if not root_idx then return project end
+  local folder_names = {}
+  for _, k in ipairs(M.descendants(r, proj, root_idx)) do
+    local name = get_str(r, k.track, 'P_NAME')
+    if k.depth == 1 or get_str(r, k.track, ROLE) == 'tier' then
+      folder_names[k.level] = name
+      if k.level == 1 then project.tiers[#project.tiers + 1] = name end
+    else
+      project.sources[#project.sources + 1] = {
+        guid = r.GetTrackGUID(k.track), name = name, track = k.track, index = k.index,
+        color = M.native_to_hex(r, r.GetMediaTrackInfo_Value(k.track, 'I_CUSTOMCOLOR')),
+        tier = k.level > 1 and folder_names[k.level - 1] or nil,
+        states = read_states(r, k.track),
+      }
+    end
+  end
+  return project
+end
+
+return M

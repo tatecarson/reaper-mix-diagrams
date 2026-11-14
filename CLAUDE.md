@@ -72,6 +72,10 @@ macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open aft
 
 See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check.lua` (pure, takes the `reaper` table, checks REAPER 7+ and ReaImGui 0.10+), then loads ReaImGui with the pinned 0.10 API (`require 'imgui' '0.10'`). Modules load from the script's own folder with `dofile`. Tests fake missing or old installs by wrapping the real `reaper` table, and set the `MIX_DIAGRAMS_SMOKE` global to run the window for N frames and report back.
 
+- `attrs.lua` (pure) defines the state attributes students record: `pan_l`/`pan_r` in degrees (negative = left, ±45 max), `distance` 1 (near) to 5 (far), `freq_lo`/`freq_hi` in Hz, `density` 1–5, and `dynamic` pp–ff. It also handles coercion, defaults, encode/decode, and `normalize`, which returns the values plus an `unset` set so diagrams can tell which values are only defaults.
+- `model.lua` maps the project to plain tables. Regions are sections. Tracks in the `ANALYSIS` folder are sources, and a folder directly inside it is a tier. Items on a source track are states, with attributes in `P_EXT:mus109_*`. Tracks carry a `P_EXT:mus109_role` of root, tier or source. `model.read(r, proj)` returns `{sections, sources, tiers, timebase}`. Writers (`add_source`, `add_state`, `add_section`, `write_attrs`) keep folder depths balanced. Callers own undo blocks.
+- Model tests run in a scratch project tab (action 40859), which is then saved to `tests/tmp/` (gitignored) so closing it never prompts.
+
 ## Conventions & Patterns
 
 _Add your project-specific conventions here_
