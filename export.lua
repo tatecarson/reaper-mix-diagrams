@@ -1,0 +1,106 @@
+-- Writes diagram docs to files in a "Diagrams" folder next to the project file, so the
+-- figures travel with the .rpp students hand in. Each doc is written in every format in
+-- M.FORMATS (SVG now; draw.io joins when drawio.lua exists).
+local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
+local svg = dofile(here .. 'svg.lua')
+
+local M = {}
+
+M.FOLDER = 'Diagrams'
+M.FORMATS = { { ext = 'svg', render = svg.render } }
+M.MAX_NAME = 60
+
+local RESERVED = { CON = true, PRN = true, AUX = true, NUL = true }
+for i = 1, 9 do RESERVED['COM' .. i] = true; RESERVED['LPT' .. i] = true end
+
+-- A file name that is safe on Windows and macOS: no <>:"/\|?* or control characters,
+-- no leading or trailing dots or spaces, not a reserved device name, at most MAX_NAME
+-- characters (cut on a UTF-8 character boundary).
+function M.safe_name(s)
+  s = tostring(s or ''):gsub('[%c<>:"/\\|%?%*]', ' ')
+  s = s:gsub('%s+', ' '):gsub('^[%s%.]+', ''):gsub('[%s%.]+$', '')
+  local chars = {}
+  for ch in s:gmatch(utf8.charpattern) do
+    if #chars == M.MAX_NAME then break end
+    chars[#chars + 1] = ch
+  end
+  s = table.concat(chars):gsub('[%s%.]+$', '')
+  if s == '' then s = 'untitled' end
+  if RESERVED[(s:match('^[^%.]+') or s):upper()] then s = s .. '_' end
+  return s
+end
+
+function M.is_windows(r) return (r.GetOS() or ''):match('^Win') ~= nil end
+function M.sep(r) return M.is_windows(r) and '\\' or '/' end
+
+-- The folder holding the project file, or nil if the project has never been saved.
+function M.project_dir(r, proj)
+  local i = 0
+  while true do
+    local p, path = r.EnumProjects(i)
+    if not p then return nil end
+    if p == proj then
+      if not path or path == '' then return nil end
+      return path:match('^(.*)[/\\]')
+    end
+    i = i + 1
+  end
+end
+
+-- Returns the Diagrams folder (created if needed), or nil and a message for the student.
+function M.diagram_dir(r, proj)
+  local base = M.project_dir(r, proj)
+  if not base then
+    return nil, 'Save the project first. Diagrams are saved next to it, in a Diagrams folder.'
+  end
+  local dir = base .. M.sep(r) .. M.FOLDER
+  r.RecursiveCreateDirectory(dir, 0)
+  return dir
+end
+
+-- Delete files this tool wrote earlier for one diagram kind (names starting with
+-- prefix, in a format we write), so a renamed or deleted section leaves no stale figure.
+function M.clear(r, dir, prefix)
+  local doomed, i = {}, 0
+  -- EnumerateFiles caches each folder's listing; index -1 forces a fresh read, or files
+  -- written since the last call (by the previous export) would be missed.
+  r.EnumerateFiles(dir, -1)
+  while true do
+    local name = r.EnumerateFiles(dir, i)
+    if not name then break end
+    for _, f in ipairs(M.FORMATS) do
+      if name:sub(1, #prefix) == prefix and name:sub(-(#f.ext + 1)) == '.' .. f.ext then doomed[#doomed + 1] = name end
+    end
+    i = i + 1
+  end
+  for _, name in ipairs(doomed) do os.remove(dir .. M.sep(r) .. name) end
+  return #doomed
+end
+
+-- Write one doc in every format. base is a file name without extension (already safe).
+-- Returns the list of paths written, or nil and an error.
+function M.write_doc(r, dir, base, doc)
+  local written = {}
+  for _, f in ipairs(M.FORMATS) do
+    local path = dir .. M.sep(r) .. base .. '.' .. f.ext
+    local ok, text = pcall(f.render, doc)
+    if not ok then return nil, tostring(text) end
+    local file, err = io.open(path, 'wb')
+    if not file then return nil, err end
+    file:write(text)
+    file:close()
+    written[#written + 1] = path
+  end
+  return written
+end
+
+-- Show the folder in Finder or File Explorer without waiting for it.
+function M.open_folder(r, dir)
+  if M.is_windows(r) then
+    r.ExecProcess('explorer "' .. dir:gsub('/', '\\') .. '"', -1)
+  else
+    r.ExecProcess('/usr/bin/open "' .. dir .. '"', -1)
+  end
+end
+
+return M

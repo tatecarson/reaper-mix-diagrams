@@ -310,6 +310,16 @@ function M.new(r, ImGui, ctx, env)
     },
     frequency = {
       used_in = 'Used in the frequency spectrum diagrams.',
+      export = function()
+        local tiers = model.get_setting(r, proj, 'freq_panels', 'single') == 'tiers'
+        env.export_row('Export frequency figures',
+          'Saves one frequency spectrum per section as SVGs in a Diagrams folder next to this project.',
+          function() return actions.export_frequency(r, proj, { panels = tiers and 'tiers' or 'single' }) end)
+        ImGui.SameLine(ctx)
+        local changed, v = ImGui.Checkbox(ctx, 'One panel per tier', tiers)
+        if changed then model.set_setting(r, proj, 'freq_panels', v and 'tiers' or 'single') end
+        ImGui.SetItemTooltip(ctx, 'Draw each tier (for example, Drums) in its own panel beside the other sources.')
+      end,
       rows = function()
         label('Frequency', 'The range where most of the sound\'s energy sits.')
         freq_row()
@@ -332,6 +342,10 @@ function M.new(r, ImGui, ctx, env)
     proj = current_proj
     local spec = KINDS[kind]
     ImGui.TextDisabled(ctx, spec.used_in)
+    if spec.export then
+      spec.export()
+      ImGui.Separator(ctx)
+    end
     if #project.sources == 0 then
       ImGui.TextWrapped(ctx, 'Add sources on the Sources tab first. Then mark when each one plays and describe what you hear.')
       return

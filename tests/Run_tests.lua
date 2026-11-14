@@ -31,6 +31,7 @@ local layout_form = dofile(bundle .. 'layout_form.lua')
 local actions = dofile(bundle .. 'actions.lua')
 local geom = dofile(bundle .. 'editor_geom.lua')
 local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
+local export = dofile(bundle .. 'export.lua')
 local real = reaper
 local result = {}
 
@@ -537,6 +538,28 @@ test('freq snapshot builds one figure per section and handles empty projects', f
   assert(shapes.validate(empty) and #empty.missing == 0)
 end)
 
+-- ---------------------------------------------------------------- export (pure parts)
+
+test('export makes file names safe on Windows and macOS', function()
+  assert(export.safe_name('Verse 1') == 'Verse 1')
+  assert(export.safe_name('Pre-Chorus: "big"?') == 'Pre-Chorus big', export.safe_name('Pre-Chorus: "big"?'))
+  assert(export.safe_name('a/b\\c|d*e<f>g') == 'a b c d e f g')
+  assert(export.safe_name('CON') == 'CON_' and export.safe_name('lpt1') == 'lpt1_' and export.safe_name('Console') == 'Console')
+  assert(export.safe_name(' ...') == 'untitled' and export.safe_name(nil) == 'untitled')
+  assert(export.safe_name('Intro.') == 'Intro', 'no trailing dot')
+  local long = export.safe_name(string.rep('Café ', 30))
+  assert(utf8.len(long) and utf8.len(long) <= export.MAX_NAME, 'cut on a character boundary')
+end)
+
+test('export asks for a saved project first', function()
+  local unsaved = {}
+  local fake = setmetatable({ EnumProjects = function(i) if i == 0 then return unsaved, '' end end },
+    { __index = real })
+  assert(export.project_dir(fake, unsaved) == nil)
+  local dir, msg = export.diagram_dir(fake, unsaved)
+  assert(dir == nil and msg:find('Save the project first', 1, true))
+end)
+
 -- ---------------------------------------------------------------- span editor geometry (pure)
 
 local function near(a, b, eps) return math.abs(a - b) < (eps or 1e-6) end
@@ -815,6 +838,53 @@ in_scratch_project('actions mark, split and set values on spans', function(proj)
   assert(actions.set_span_values(r, proj, { right }, { dynamic = false }))
   assert(model.read_state(r, right).unset.dynamic and model.read_state(r, item).attrs.dynamic == 'f')
   assert(#source_named(proj, 'Vocals').states == 2)
+end)
+
+local function file_text(path)
+  local f = io.open(path, 'rb')
+  if not f then return nil end
+  local t = f:read('a')
+  f:close()
+  return t
+end
+
+in_scratch_project('actions export the form chart and one frequency figure per section', function(proj)
+  local r = real
+  local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
+  r.RecursiveCreateDirectory(dir, 0)
+  -- Files the tool didn't write must survive a re-export.
+  for _, name in ipairs({ 'notes.txt', 'My own figure.svg' }) do
+    local f = assert(io.open(dir .. export.sep(r) .. name, 'w')); f:write('keep'); f:close()
+  end
+  local vocals = model.add_source(r, proj, 'Vocals')
+  local bass = model.add_source(r, proj, 'Bass')
+  local pad = model.add_source(r, proj, 'Pad')
+  model.add_state(r, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000 })
+  model.add_state(r, bass, 10, 40, { freq_lo = 40, freq_hi = 200 })
+  model.add_state(r, pad, 20, 40) -- plays in Verse 1 with no range
+  model.add_section(r, proj, 'Intro', 0, 20)
+  model.add_section(r, proj, 'Verse 1: big', 20, 40)
+
+  local ok, msg, info = actions.export_form(r, proj)
+  assert(ok, msg)
+  assert(#info.files == 1 and info.files[1]:sub(-14) == 'Form chart.svg', info.files[1])
+  assert((file_text(info.files[1]) or ''):sub(1, 5) == '<?xml', 'form chart file missing or not SVG')
+
+  ok, msg, info = actions.export_frequency(r, proj, { panels = 'single' })
+  assert(ok, msg)
+  assert(#info.files == 2, 'expected 2 figures, got ' .. #info.files)
+  local sep = export.sep(r)
+  local first, second = dir .. sep .. 'Frequency spectrum 01 Intro.svg', dir .. sep .. 'Frequency spectrum 02 Verse 1 big.svg'
+  assert(file_text(first) and file_text(second), 'figure files not where expected')
+  assert(file_text(second):find('>Bass<', 1, true) and file_text(second):find('Pad', 1, true), 'Verse 1 figure content')
+  assert(#info.missing == 1 and info.missing[1] == 'Pad' and msg:find('Pad (Verse 1: big)', 1, true), msg)
+
+  -- Rename a section and re-export: the stale figure goes, others' files stay.
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Chorus' })
+  assert(actions.export_frequency(r, proj, { panels = 'tiers' }))
+  assert(not file_text(second), 'stale figure for the old section name should be removed')
+  assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg'))
+  assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
 end)
 
 local function finish()

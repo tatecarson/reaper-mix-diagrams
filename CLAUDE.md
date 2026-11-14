@@ -95,6 +95,11 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
   - Sources that play but have no range are listed under the chart and returned in `doc.missing`.
   - `build_all` makes one figure per section.
   - Density shows as a second label line when it fits.
+- `export.lua` writes docs into a `Diagrams` folder next to the saved `.rpp`. If the project is unsaved, it tells the student to save first. Each doc is written in every format in `export.FORMATS`; SVG only for now, and draw.io should be added there. Other details:
+  - `safe_name` makes file names safe on Windows.
+  - `clear(dir, prefix)` removes the tool's earlier files of one kind before re-exporting, so renamed sections leave no stale figures. Call `EnumerateFiles(dir, -1)` first, because REAPER caches folder listings.
+  - `open_folder` uses `ExecProcess(..., -1)`, which needs no SWS.
+- Export actions are `actions.export_form` / `export_frequency`, returning `ok, msg, {dir, files, missing}`. They are not undo steps. Export buttons sit on the tab that holds a diagram's values (form chart on Sections, frequency figures on Frequency). "Open Diagrams folder" is in the window footer on every tab whenever the project is saved, and creates the folder if needed. The frequency "One panel per tier" choice is the project setting `freq_panels`.
 - Checking SVG output by eye: tests write samples to `tests/tmp/*.svg`. `qlmanage -t` crops wide images to a square, so preview a copy whose `<svg>` width, height and viewBox are all set to the same square size.
 - `actions.lua` contains every edit the panel makes, each as one undo step labeled "MUS 109: …". Actions return `ok, message` for the panel's status line and never draw UI. `model.update_section` re-reads the region by number before writing, so an older copy of a section can't undo an earlier edit.
 - `ui.lua` is the ReaImGui panel, with Sources and Sections tabs. It re-reads the model only when `GetProjectStateChangeCount` changes. Text and color fields save when the edit ends (Enter, clicking away, or releasing the mouse), so each change is one undo step. `ui.select_tab` / `ui.drawn_tab` exist for tests.

@@ -3,6 +3,9 @@
 -- ok (boolean) and a short message for the status line.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
+local export = dofile(here .. 'export.lua')
+local layout_form = dofile(here .. 'layout_form.lua')
+local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
 
 local M = {}
 
@@ -194,6 +197,52 @@ function M.select_section(r, proj, section)
   r.GetSet_LoopTimeRange2(proj, true, false, section.start, section.finish, false)
   r.SetEditCurPos2(proj, section.start, true, false)
   return true, ''
+end
+
+-- ---------------------------------------------------------------- export
+-- Exports don't change the project, so they aren't undo steps. Each returns
+-- ok, message, info where info = {dir, files, missing}.
+
+M.FORM_FILE = 'Form chart'
+M.FREQ_PREFIX = 'Frequency spectrum'
+
+function M.export_form(r, proj)
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then return false, err end
+  local project = model.read(r, proj)
+  export.clear(r, dir, M.FORM_FILE)
+  local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project))
+  if not files then return false, 'Could not save the form chart: ' .. tostring(werr) end
+  return true, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE), { dir = dir, files = files, missing = {} }
+end
+
+-- One figure per section. opts.panels: 'single' or 'tiers'.
+function M.export_frequency(r, proj, opts)
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then return false, err end
+  local project = model.read(r, proj)
+  local figures = layout_freq.build_all(project, { panels = opts and opts.panels or 'single' })
+  export.clear(r, dir, M.FREQ_PREFIX)
+  local files, missing, where = {}, {}, {}
+  for i, fig in ipairs(figures) do
+    local base = fig.section
+      and ('%s %02d %s'):format(M.FREQ_PREFIX, i, export.safe_name(fig.section.name))
+      or (M.FREQ_PREFIX .. ' - whole song')
+    local written, werr = export.write_doc(r, dir, base, fig.doc)
+    if not written then return false, 'Could not save ' .. base .. ': ' .. tostring(werr) end
+    for _, path in ipairs(written) do files[#files + 1] = path end
+    for _, name in ipairs(fig.doc.missing or {}) do
+      if not where[name] then where[name] = {}; missing[#missing + 1] = name end
+      where[name][#where[name] + 1] = fig.section and fig.section.name or 'whole song'
+    end
+  end
+  local msg = ('Saved %d frequency spectrum figure%s to the Diagrams folder.'):format(#figures, #figures == 1 and '' or 's')
+  if #missing > 0 then
+    local parts = {}
+    for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
+    msg = msg .. ' No frequency range set yet for: ' .. table.concat(parts, '; ') .. '.'
+  end
+  return true, msg, { dir = dir, files = files, missing = missing }
 end
 
 -- ---------------------------------------------------------------- settings

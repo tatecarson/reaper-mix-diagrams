@@ -6,6 +6,7 @@ local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
 local palette = dofile(here .. 'palette.lua')
 local ui_spans = dofile(here .. 'ui_spans.lua')
+local export = dofile(here .. 'export.lua')
 
 local M = {}
 
@@ -42,6 +43,27 @@ function M.new(r, ImGui, ctx, opts)
   end
 
   local function fmt(t) return r.format_timestr_pos(t, '', -1) end
+
+  -- An export button. run() returns ok, message, info ({dir, files, missing}).
+  -- Opening the folder lives in the window footer, since the folder belongs to the project.
+  local function export_row(label, tooltip, run)
+    if ImGui.Button(ctx, label) then report(run()) end
+    if tooltip then ImGui.SetItemTooltip(ctx, tooltip) end
+  end
+
+  -- Footer: open the project's Diagrams folder from any tab, creating it if needed.
+  local function draw_folder_button()
+    if not export.project_dir(r, proj) then
+      ImGui.TextDisabled(ctx, 'Save the project to export diagrams.')
+      return
+    end
+    if ImGui.SmallButton(ctx, 'Open Diagrams folder') then
+      local dir, err = export.diagram_dir(r, proj)
+      if dir then export.open_folder(r, dir) else report(false, err) end
+    end
+    ImGui.SetItemTooltip(ctx, 'Exported figures are saved here, next to the project file.')
+    ImGui.SameLine(ctx)
+  end
 
   -- A color swatch that commits once the mouse is released.
   local function color_swatch(id, current_hex, fallback_hex, edits, key, commit)
@@ -311,6 +333,8 @@ function M.new(r, ImGui, ctx, opts)
 
   local function draw_sections_tab()
     draw_song_settings()
+    export_row('Export form chart', 'Saves the form chart as an SVG in a Diagrams folder next to this project.',
+      function() return actions.export_form(r, proj) end)
     ImGui.Separator(ctx)
     draw_add_section()
     ImGui.Spacing(ctx)
@@ -324,7 +348,7 @@ function M.new(r, ImGui, ctx, opts)
   -- ------------------------------------------------------------ window
 
   local pending_tab, drawn_tab
-  local spans_tab = ui_spans.new(r, ImGui, ctx, { report = report })
+  local spans_tab = ui_spans.new(r, ImGui, ctx, { report = report, export_row = export_row })
 
   -- Switch tabs from code (tests, and later "go to" links in the panel).
   function ui.select_tab(name) pending_tab = name end
@@ -361,8 +385,12 @@ function M.new(r, ImGui, ctx, opts)
       end
       ImGui.Separator(ctx)
       if status_text ~= '' then
+        -- Wrap: export messages can list several sources with missing values.
+        ImGui.PushTextWrapPos(ctx, 0)
         ImGui.TextColored(ctx, status_ok and 0x3A8F3AFF or 0xC0392BFF, status_text)
+        ImGui.PopTextWrapPos(ctx)
       end
+      draw_folder_button()
       ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
         opts.status.reaper_version, opts.status.imgui_version))
       ImGui.End(ctx)
