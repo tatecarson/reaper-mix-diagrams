@@ -7,6 +7,9 @@ local attrs = dofile(bundle .. 'attrs.lua')
 local model = dofile(bundle .. 'model.lua')
 local shapes = dofile(bundle .. 'shapes.lua')
 local svg = dofile(bundle .. 'svg.lua')
+local palette = dofile(bundle .. 'palette.lua')
+local timeline = dofile(bundle .. 'timeline.lua')
+local layout_form = dofile(bundle .. 'layout_form.lua')
 local real = reaper
 local result = {}
 
@@ -232,6 +235,155 @@ test('svg writes a sample frequency spectrum figure', function()
   f:close()
 end)
 
+-- ---------------------------------------------------------------- timeline, palette, form chart (pure)
+
+test('timeline formats times', function()
+  assert(timeline.fmt_time(0) == '0:00' and timeline.fmt_time(62.4) == '1:02')
+  assert(timeline.fmt_time(59.6) == '1:00' and timeline.fmt_time(3725) == '1:02:05')
+end)
+
+test('timeline merges split states into presence spans', function()
+  local m = timeline.merge_spans({ { start = 10, finish = 20 }, { start = 0, finish = 10 }, { start = 20.02, finish = 25 },
+                                   { start = 30, finish = 40 } })
+  assert(#m == 2 and m[1].start == 0 and m[1].finish == 25 and m[2].start == 30, 'got ' .. #m .. ' spans')
+  assert(#timeline.merge_spans({}) == 0 and timeline.extent({ sections = {}, sources = {} }) == nil)
+end)
+
+test('timeline fits labels by shrinking, then truncating', function()
+  local t, size = timeline.fit_label('Verse', 200, 12, 8)
+  assert(t == 'Verse' and size == 12)
+  t, size = timeline.fit_label('Verse 1', shapes.text_width('Verse 1', 10), 12, 8)
+  assert(t == 'Verse 1' and size <= 10)
+  t, size = timeline.fit_label('Instrumental Break', 40, 12, 8)
+  assert(size == 8 and t:sub(-3) == '…' and shapes.text_width(t, 8) <= 40, t)
+  assert(timeline.fit_label('Outro', 2, 12, 8) == '')
+end)
+
+test('palette tints track colors and cycles defaults', function()
+  local fill, stroke = palette.for_source({ color = '#cc3333' }, 1)
+  assert(fill == palette.mix('#cc3333', '#ffffff', 0.7) and stroke == palette.mix('#cc3333', '#000000', 0.15))
+  assert(palette.mix('#000000', '#ffffff', 0.5) == '#808080')
+  assert(palette.for_source({}, 8) == palette.for_source({}, 1) and palette.for_source({}, 2) ~= palette.for_source({}, 1))
+end)
+
+-- "Fire" as described in the course's Waxahatchee analysis: verses only, instruments added verse by verse.
+local function fire_project(timebase)
+  local sections = {}
+  local marks = { { 'Intro', 0, 20 }, { 'Verse 1', 20, 62 }, { 'Verse 2', 62, 91 }, { 'Verse 3', 91, 112 },
+                  { 'Verse 4', 112, 140 }, { 'Outro', 140, 170 } }
+  for i, m in ipairs(marks) do
+    sections[i] = { name = m[1], start = m[2], finish = m[3], start_measure = math.floor(m[2] / 2) + 1,
+                    end_measure = math.floor(m[3] / 2) }
+  end
+  local function src(name, tier, spans, color)
+    local states = {}
+    for _, s in ipairs(spans) do states[#states + 1] = { start = s[1], finish = s[2] } end
+    return { name = name, tier = tier, color = color, states = states }
+  end
+  return {
+    title = 'Fire', timebase = timebase or 'time', sections = sections, tiers = { 'Drums' },
+    sources = {
+      src('Keys', nil, { { 0, 62 }, { 62, 170 } }),            -- split for an attribute change
+      src('String Synth', nil, { { 4, 170 } }),
+      src('Low Synth', nil, { { 8, 170 } }),
+      src('Guitar 1', nil, { { 26, 170 } }, '#3366cc'),
+      src('Guitar 2', nil, { { 26, 170 } }, '#3366cc'),
+      src('Vocals', nil, { { 62, 165 } }),
+      src('Vocals DT', nil, { { 91, 165 } }),
+      src('Vocals BG', nil, { { 140, 165 } }),
+      src('Bass', nil, { { 62, 140 } }),
+      src('Kick', 'Drums', { { 20, 160 } }),
+      src('Snare', 'Drums', { { 30, 160 } }),
+      src('Hi-hat', 'Drums', { { 30, 112 }, { 118, 160 } }),
+      src('Toms', 'Drums', { { 112, 140 } }),
+    },
+  }
+end
+
+local function find_all(doc, pred)
+  local out = {}
+  for _, s in ipairs(doc.shapes) do if pred(s) then out[#out + 1] = s end end
+  return out
+end
+
+local function has_text(doc, text) return #find_all(doc, function(s) return s.kind == 'text' and s.text == text end) > 0 end
+
+-- Every section rect's label (if any) must fit inside it.
+local function section_labels_fit(doc)
+  for _, r in ipairs(find_all(doc, function(s) return s.kind == 'rect' and (s.id or ''):match('^section:') end)) do
+    for _, t in ipairs(find_all(doc, function(s)
+      return s.kind == 'text' and math.abs(s.x - (r.x + r.w / 2)) < 0.01 and math.abs(s.y - (r.y + r.h / 2)) < 0.01 end)) do
+      if shapes.text_width(t.text, t.size) > r.w - 6 + 1e-6 then return false, t.text end
+    end
+  end
+  return true
+end
+
+local function write_svg(doc, name)
+  local f = assert(io.open(tmpdir .. name, 'w'))
+  f:write(svg.render(doc))
+  f:close()
+end
+
+test('form chart draws sections, merged source spans and tier headings', function()
+  local doc = layout_form.build(fire_project())
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Form: Fire' and has_text(doc, 'Form: Fire'))
+  local secs = find_all(doc, function(s) return s.kind == 'rect' and (s.id or ''):match('^section:') end)
+  assert(#secs == 6, 'sections: ' .. #secs)
+  local left, right = secs[1].x, secs[6].x + secs[6].w
+  local function bars(name) return find_all(doc, function(s) return s.id == 'source:' .. name end) end
+  assert(#bars('Keys') == 1, 'split Keys states should merge into one bar')
+  assert(#bars('Hi-hat') == 2, 'a real gap should stay a gap')
+  for _, b in ipairs(find_all(doc, function(s) return (s.id or ''):match('^source:') end)) do
+    assert(b.x >= left - 0.01 and b.x + b.w <= right + 0.01, 'bar outside the plot: ' .. b.id)
+  end
+  assert(has_text(doc, 'Drums') and has_text(doc, 'Sections') and has_text(doc, 'Toms'))
+  assert(has_text(doc, '0:00') and has_text(doc, '1:02') and has_text(doc, '2:50'))
+  assert(section_labels_fit(doc))
+  -- Labels are painted after every bar, so no bar covers a name.
+  local last_bar, first_label = 0, math.huge
+  for i, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then last_bar = i end
+    if s.kind == 'text' and s.text == 'Keys' then first_label = math.min(first_label, i) end
+  end
+  assert(first_label > last_bar, 'labels must come after bars')
+  write_svg(doc, 'form.svg')
+end)
+
+test('form chart labels measures when the project timebase is measures', function()
+  local doc = layout_form.build(fire_project('measures'))
+  assert(has_text(doc, 'm. 1') and has_text(doc, 'm. 11') and has_text(doc, 'm. 86') and not has_text(doc, '1:02'))
+  write_svg(doc, 'form-measures.svg')
+end)
+
+test('form chart widens for short sections and fits or trims their labels', function()
+  local p = fire_project()
+  table.insert(p.sections, 4, { name = 'Pre-Chorus', start = 89, finish = 91 })
+  p.sections[3].finish = 89
+  local doc = layout_form.build(p)
+  assert(doc.width > 900, 'expected a wider chart, got ' .. doc.width)
+  assert(section_labels_fit(doc))
+  p.sections[4].finish, p.sections[5].start = 89.3, 89.3 -- very short: hits the width cap
+  doc = layout_form.build(p)
+  assert(doc.width <= 1800 + 400, 'width cap ignored: ' .. doc.width)
+  local ok, label = section_labels_fit(doc)
+  assert(ok, 'label overflows: ' .. tostring(label))
+end)
+
+test('form chart handles empty and section-less projects', function()
+  local doc = layout_form.build({ sections = {}, sources = {}, tiers = {} })
+  assert(shapes.validate(doc) and has_text(doc, 'Form'))
+  local p = fire_project()
+  p.sections = {}
+  doc = layout_form.build(p)
+  assert(shapes.validate(doc) and not has_text(doc, 'Sections') and #find_all(doc, function(s) return s.id == 'source:Keys' end) == 1)
+  p = fire_project()
+  p.sources = {}
+  doc = layout_form.build(p)
+  assert(shapes.validate(doc) and has_text(doc, 'No sources yet: add tracks to the ANALYSIS folder.'))
+end)
+
 -- ---------------------------------------------------------------- model (scratch project tab)
 
 -- Runs fn(proj) in a new project tab, then saves it to tests/tmp (so closing it never
@@ -307,6 +459,13 @@ in_scratch_project('model reads sections, measures and settings', function(proj)
   local s = model.read(r, proj).sections
   assert(#s == 2 and s[1].name == 'Intro' and s[2].name == 'Verse 1')
   assert(s[2].start == 10 and s[2].finish == 20 and s[2].color == '#3366cc' and s[1].color == nil)
+  model.add_section(r, proj, 'Bridge', r.TimeMap2_beatsToTime(proj, 0, 8), r.TimeMap2_beatsToTime(proj, 0, 12))
+  local bridge = model.read(r, proj).sections[3]
+  assert(bridge.name == 'Bridge' and bridge.start_measure == 9 and bridge.end_measure == 12,
+    ('bridge measures %s-%s'):format(bridge.start_measure, bridge.end_measure))
+  assert(model.read(r, proj).title == nil, 'unsaved project should have no title')
+  model.set_setting(r, proj, 'title', 'Fire')
+  assert(model.read(r, proj).title == 'Fire')
   local t = r.TimeMap2_beatsToTime(proj, 0, 3) -- start of the 4th measure
   local measure, beat = model.measure_at(r, proj, t)
   assert(measure == 4 and math.abs(beat - 1) < 1e-6, ('measure %s beat %s'):format(measure, beat))

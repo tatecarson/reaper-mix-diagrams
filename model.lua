@@ -212,8 +212,14 @@ function M.read_sections(r, proj)
     local ret, is_region, start, finish, name, number, color = r.EnumProjectMarkers3(proj, i)
     if ret == 0 then break end
     if is_region then
+      -- end_measure is the last measure inside the section: a section ending exactly on a
+      -- barline doesn't count the next measure.
+      local start_measure = M.measure_at(r, proj, start)
+      local end_measure, end_beat = M.measure_at(r, proj, finish)
+      if end_beat < 1.001 and end_measure > start_measure then end_measure = end_measure - 1 end
       out[#out + 1] = { name = name, start = start, finish = finish, number = number,
-                        color = M.native_to_hex(r, color) }
+                        color = M.native_to_hex(r, color),
+                        start_measure = start_measure, end_measure = end_measure }
     end
     i = i + 1
   end
@@ -241,10 +247,21 @@ end
 
 -- ---------------------------------------------------------------- whole project
 
--- Plain tables for layouts: {sections, sources, tiers, timebase}.
+-- Song title for diagram headings: the 'title' setting, else the project file name.
+function M.title(r, proj)
+  local t = M.get_setting(r, proj, 'title', nil)
+  if t then return t end
+  local name = r.GetProjectName(proj, '')
+  name = name and name:gsub('%.[Rr][Pp][Pp]$', '') or ''
+  return name ~= '' and name or nil
+end
+
+-- Plain tables for layouts: {title, sections, sources, tiers, timebase}.
+-- Each section: {name, start, finish, color, number, start_measure, end_measure}.
 -- Each source: {guid, name, color, tier, index, track, states}.
 function M.read(r, proj)
   local project = {
+    title = M.title(r, proj),
     sections = M.read_sections(r, proj),
     sources = {}, tiers = {},
     timebase = M.get_setting(r, proj, 'timebase', 'time'),

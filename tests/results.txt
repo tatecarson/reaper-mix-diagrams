@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:57
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 13:01
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -20,6 +20,14 @@ PASS svg never fills polylines
 PASS shapes.validate names the first bad shape
 PASS shapes.text_width estimates are ordered and scale with size
 PASS svg writes a sample frequency spectrum figure
+PASS timeline formats times
+PASS timeline merges split states into presence spans
+PASS timeline fits labels by shrinking, then truncating
+PASS palette tints track colors and cycles defaults
+PASS form chart draws sections, merged source spans and tier headings
+PASS form chart labels measures when the project timebase is measures
+PASS form chart widens for short sections and fits or trims their labels
+PASS form chart handles empty and section-less projects
 PASS model builds ANALYSIS folder with tiers and keeps other tracks out
 PASS model round-trips state attributes on items
 PASS model reads sections, measures and settings

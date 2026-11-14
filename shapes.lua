@@ -47,7 +47,7 @@ local function finite(n) return type(n) == 'number' and n == n and n ~= math.hug
 M.CHAR_WIDTH = { narrow = 0.3, normal = 0.56, wide = 0.85 }
 function M.text_width(text, size, weight)
   local w = 0
-  for ch in tostring(text):gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+  for ch in tostring(text):gmatch(utf8.charpattern) do
     if ch:match('^[iljtfr%.,:;|!\'%s%-]$') then w = w + M.CHAR_WIDTH.narrow
     elseif ch:match('^[mwMW@%%]$') then w = w + M.CHAR_WIDTH.wide
     else w = w + M.CHAR_WIDTH.normal end
