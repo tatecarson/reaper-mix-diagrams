@@ -97,6 +97,53 @@ function M.reveal_source(r, tr)
   return true, ''
 end
 
+-- ---------------------------------------------------------------- spans (states)
+
+local function select_only(r, proj, item)
+  r.SelectAllMediaItems(proj, false)
+  r.SetMediaItemSelected(item, true)
+end
+
+-- Mark when a source plays: an empty item over the time selection. Returns ok, msg, item.
+function M.mark_span(r, proj, source_track, source_name)
+  if not source_track then return false, 'Pick a source first.' end
+  local s, e = M.time_selection(r, proj)
+  if not s then return false, 'Drag across the timeline to select when the source plays.' end
+  local item
+  local ok, msg = edit(r, proj, 'Mark span', function()
+    item = model.add_state(r, source_track, s, e)
+    select_only(r, proj, item)
+    return ('Marked %s. Now set its values below.'):format(source_name or 'the span')
+  end)
+  return ok, msg, item
+end
+
+-- Split a span at time t to mark a change partway through. The new right-hand span
+-- keeps the same values and becomes the selection. Returns ok, msg, right_item.
+function M.split_span(r, proj, item, t)
+  local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
+  local finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH')
+  if t <= start or t >= finish then return false, 'Put the edit cursor inside the span where the change happens.' end
+  local right
+  local ok, msg = edit(r, proj, 'Split span', function()
+    right = model.split_state(r, item, t)
+    if not right then error('REAPER could not split the item') end
+    select_only(r, proj, right)
+    return 'Split. The span after the cursor is selected; change only what is different.'
+  end)
+  return ok, msg, right
+end
+
+-- values: {name = value | false}; false clears that value. Applies to every item.
+function M.set_span_values(r, proj, items, values)
+  if #items == 0 then return false, 'Select a span first.' end
+  return edit(r, proj, 'Set span values', function()
+    for _, item in ipairs(items) do model.write_attrs(r, item, values) end
+    r.UpdateArrange()
+    return #items == 1 and 'Saved.' or ('Saved to %d spans.'):format(#items)
+  end)
+end
+
 -- ---------------------------------------------------------------- sections
 
 function M.add_section_from_selection(r, proj, name, color)

@@ -27,7 +27,9 @@ if not loaded then
 end
 
 local ctx = ImGui.CreateContext(TITLE)
-local ui = dofile(dir .. 'ui.lua').new(r, ImGui, ctx, { title = TITLE, version = VERSION, status = status })
+local ui = dofile(dir .. 'ui.lua').new(r, ImGui, ctx, { title = TITLE, version = VERSION, status = status,
+  -- Tests use a fixed size so screenshots show whole tabs regardless of a remembered size.
+  test_size = smoke and { 680, 780 } or nil })
 local frames, drawn = 0, 0
 
 local function finish_smoke(err)

@@ -66,7 +66,9 @@ Tests run inside REAPER (there is no system Lua). On macOS this launches REAPER 
 MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER -new -nosplash "$PWD/tests/Run_tests.lua"; cat tests/results.txt
 ```
 
-macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests. `MIX_TEST_HOLD=<seconds>` keeps the panel open longer for screenshots. The panel shows the Sources tab for the first half and Sections for the second.
+macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests. `MIX_TEST_HOLD=<seconds>` keeps the panel open longer for screenshots. The window test spends an equal share of the run on each tab. Add `MIX_TEST_TAB=Space` (or another tab name) to visit every tab in the first frames and then stay on that one. In test mode the panel always opens at 680×780, so screenshots show whole tabs.
+
+Checking the panel by eye: computer-use `app_list_windows` + `app_screenshot` on REAPER capture the "MUS 109 Mix Diagrams" window. ImGui canvases don't receive background clicks, drags or scrolls (`app_drag` / `app_scroll` move the pointer but nothing registers), so drag interactions need a manual check in a REAPER that is the front app.
 
 Things that hang a command-line run, and how the runner avoids them:
 - REAPER runs a command-line script before it finishes starting up, then replaces the current tab with the startup project. The runner waits 10 deferred frames before starting.
@@ -89,6 +91,13 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
 - Checking SVG output by eye: tests write samples to `tests/tmp/*.svg`. `qlmanage -t` crops wide images to a square, so preview a copy whose `<svg>` width, height and viewBox are all set to the same square size.
 - `actions.lua` contains every edit the panel makes, each as one undo step labeled "MUS 109: …". Actions return `ok, message` for the panel's status line and never draw UI. `model.update_section` re-reads the region by number before writing, so an older copy of a section can't undo an earlier edit.
 - `ui.lua` is the ReaImGui panel, with Sources and Sections tabs. It re-reads the model only when `GetProjectStateChangeCount` changes. Text and color fields save when the edit ends (Enter, clicking away, or releasing the mouse), so each change is one undo step. `ui.select_tab` / `ui.drawn_tab` exist for tests.
+- `ui_spans.lua` draws the Space, Frequency and Loudness tabs. Each shows only the values one kind of diagram uses, at most two, because students make one diagram at a time (Tate's direction, 2026-11-14):
+  - Space: stereo arc + distance, for the holistic environment and stereo location graph.
+  - Frequency: log frequency band + density, for the frequency spectrum diagrams.
+  - Loudness: dynamic level.
+  Every tab starts with the same row for marking a span from the time selection or splitting the selected span at the edit cursor (the right part keeps its values). Edits apply to every selected span. The arc and band are ImGui draw-list canvases over an `InvisibleButton`; a drag previews live and saves on release. Tab order: Sections, Sources, Space, Frequency, Loudness. A diagram's export and preview should go on its own tab.
+- Text boxes that add things (source, tier, section names) must not use `InputTextFlags_EnterReturnsTrue`. With it, ImGui keeps the typed text inside the widget until Enter, so the Add button saw an empty name. Use `name_entry` in `ui.lua`; a test guards this.
+- `editor_geom.lua` (pure) holds the arc and frequency math, snapping (whole degrees, 2-significant-figure Hz, minimum 2° width, a click on the band = third octave), and the readout labels.
 - Model, action and panel tests run in scratch project tabs (see the hang notes under Build & Test).
 
 ## Conventions & Patterns

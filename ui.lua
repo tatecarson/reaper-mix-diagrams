@@ -5,6 +5,7 @@ local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
 local palette = dofile(here .. 'palette.lua')
+local ui_spans = dofile(here .. 'ui_spans.lua')
 
 local M = {}
 
@@ -65,6 +66,18 @@ function M.new(r, ImGui, ctx, opts)
     end
   end
 
+  -- A text box for a new name. Returns the text and whether Enter was just pressed.
+  -- Don't use InputTextFlags_EnterReturnsTrue here: with it, ImGui keeps the typed text
+  -- inside the widget and only hands it back on Enter, so clicking a button next to the
+  -- box would see an empty string.
+  local function name_entry(id, hint, value, width)
+    ImGui.SetNextItemWidth(ctx, width)
+    local _, v = ImGui.InputTextWithHint(ctx, id, hint, value)
+    local enter = ImGui.IsItemDeactivated(ctx)
+      and (ImGui.IsKeyPressed(ctx, ImGui.Key_Enter) or ImGui.IsKeyPressed(ctx, ImGui.Key_KeypadEnter))
+    return v, enter
+  end
+
   -- ------------------------------------------------------------ sources tab
 
   local function tier_combo(id, current, on_pick)
@@ -78,10 +91,8 @@ function M.new(r, ImGui, ctx, opts)
   end
 
   local function draw_add_source()
-    ImGui.SetNextItemWidth(ctx, 190)
     local enter
-    enter, new_source = ImGui.InputTextWithHint(ctx, '##newsource', 'Source name, e.g. Lead vocal', new_source,
-      ImGui.InputTextFlags_EnterReturnsTrue)
+    new_source, enter = name_entry('##newsource', 'Source name, e.g. Lead vocal', new_source, 190)
     ImGui.SameLine(ctx)
     ImGui.SetNextItemWidth(ctx, 120)
     tier_combo('##newsourcetier', new_source_tier, function(t) new_source_tier = t end)
@@ -100,10 +111,8 @@ function M.new(r, ImGui, ctx, opts)
     end
     ImGui.SetItemTooltip(ctx, 'Adds a track for this sound inside the ANALYSIS folder.')
 
-    ImGui.SetNextItemWidth(ctx, 190)
     local tier_enter
-    tier_enter, new_tier = ImGui.InputTextWithHint(ctx, '##newtier', 'Tier name, e.g. Drums', new_tier,
-      ImGui.InputTextFlags_EnterReturnsTrue)
+    new_tier, tier_enter = name_entry('##newtier', 'Tier name, e.g. Drums', new_tier, 190)
     ImGui.SameLine(ctx)
     if ImGui.Button(ctx, 'Add tier') or tier_enter then
       local name = new_tier:match('^%s*(.-)%s*$')
@@ -242,10 +251,8 @@ function M.new(r, ImGui, ctx, opts)
       if i > 1 then ImGui.SameLine(ctx) end
       if ImGui.SmallButton(ctx, base) then new_section = next_name(base) end
     end
-    ImGui.SetNextItemWidth(ctx, 190)
     local enter
-    enter, new_section = ImGui.InputTextWithHint(ctx, '##newsection', 'Section name, e.g. Verse 1', new_section,
-      ImGui.InputTextFlags_EnterReturnsTrue)
+    new_section, enter = name_entry('##newsection', 'Section name, e.g. Verse 1', new_section, 190)
     ImGui.SameLine(ctx)
     ImGui.BeginDisabled(ctx, not s)
     if ImGui.Button(ctx, 'Add from time selection') or (enter and s) then
@@ -317,6 +324,7 @@ function M.new(r, ImGui, ctx, opts)
   -- ------------------------------------------------------------ window
 
   local pending_tab, drawn_tab
+  local spans_tab = ui_spans.new(r, ImGui, ctx, { report = report })
 
   -- Switch tabs from code (tests, and later "go to" links in the panel).
   function ui.select_tab(name) pending_tab = name end
@@ -333,12 +341,21 @@ function M.new(r, ImGui, ctx, opts)
 
   function ui.frame()
     refresh(false)
-    ImGui.SetNextWindowSize(ctx, 640, 440, ImGui.Cond_FirstUseEver)
+    if opts.test_size then
+      ImGui.SetNextWindowSize(ctx, opts.test_size[1], opts.test_size[2], ImGui.Cond_Always)
+    else
+      ImGui.SetNextWindowSize(ctx, 680, 640, ImGui.Cond_FirstUseEver)
+    end
     local visible, open = ImGui.Begin(ctx, opts.title, true)
     if visible then
       if ImGui.BeginTabBar(ctx, 'tabs') then
-        tab('Sources', draw_sources_tab)
+        -- In the order a student works: sections, then sources, then what each one does.
         tab('Sections', draw_sections_tab)
+        tab('Sources', draw_sources_tab)
+        -- One tab per kind of diagram, each with only the values that diagram uses.
+        tab('Space', function() spans_tab.draw('space', proj, project) end)
+        tab('Frequency', function() spans_tab.draw('frequency', proj, project) end)
+        tab('Loudness', function() spans_tab.draw('loudness', proj, project) end)
         pending_tab = nil
         ImGui.EndTabBar(ctx)
       end

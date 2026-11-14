@@ -29,6 +29,7 @@ local palette = dofile(bundle .. 'palette.lua')
 local timeline = dofile(bundle .. 'timeline.lua')
 local layout_form = dofile(bundle .. 'layout_form.lua')
 local actions = dofile(bundle .. 'actions.lua')
+local geom = dofile(bundle .. 'editor_geom.lua')
 local real = reaper
 local result = {}
 
@@ -86,6 +87,19 @@ test('check reports old REAPER first', function()
 end)
 
 test('entry script parses', function() assert(loadfile(bundle .. 'MUS109_Mix_Diagrams.lua')) end)
+
+-- Tests can't type into the panel, so guard the one way typing broke: with
+-- InputTextFlags_EnterReturnsTrue, ImGui only hands back typed text on Enter, and the
+-- Add buttons saw an empty name.
+test('panel text boxes never use EnterReturnsTrue', function()
+  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua' }) do
+    local n = 0
+    for line in io.lines(bundle .. file) do
+      if not line:match('^%s*%-%-') and line:find('EnterReturnsTrue', 1, true) then n = n + 1 end
+    end
+    assert(n == 0, file .. ' uses EnterReturnsTrue in code')
+  end
+end)
 
 test('without ReaImGui the entry script shows install steps and opens no window', function()
   local shown, report
@@ -403,6 +417,47 @@ test('form chart handles empty and section-less projects', function()
   assert(shapes.validate(doc) and has_text(doc, 'No sources yet: add tracks to the ANALYSIS folder.'))
 end)
 
+-- ---------------------------------------------------------------- span editor geometry (pure)
+
+local function near(a, b, eps) return math.abs(a - b) < (eps or 1e-6) end
+
+test('editor arc maps angles both ways', function()
+  local x, y = geom.arc_point(100, 100, 50, 0)
+  assert(near(x, 100) and near(y, 50), 'straight ahead should be up')
+  x, y = geom.arc_point(100, 100, 50, 30)
+  assert(x > 100 and y < 100, '30 degrees should be up and right')
+  assert(near(geom.angle_at(100, 100, 100, 40), 0))
+  assert(near(geom.angle_at(100, 100, 60, 60), -45) and near(geom.angle_at(100, 100, 130, 70), 45))
+  assert(geom.angle_at(100, 100, 0, 150) == -45 and geom.angle_at(100, 100, 300, 101) == 45, 'below the listener clamps to the edges')
+  assert(near(geom.imgui_angle(0), -math.pi / 2))
+end)
+
+test('editor stereo ranges snap and keep a minimum width', function()
+  local lo, hi = geom.pan_range(10.4, -20.2)
+  assert(lo == -20 and hi == 10, ('%s %s'):format(lo, hi))
+  lo, hi = geom.pan_range(5, 5)
+  assert(lo == 4 and hi == 6)
+  lo, hi = geom.pan_range(45, 45)
+  assert(lo == 43 and hi == 45)
+  assert(geom.fmt_angle(-20) == '20° L' and geom.fmt_angle(0) == 'C' and geom.fmt_angle(12.6) == '13° R')
+  assert(geom.fmt_pan(-30, 30) == '30° L to 30° R (60° wide)' and geom.fmt_pan(4, 6) == 'point image at 5° R')
+end)
+
+test('editor frequency axis is logarithmic and snaps to round numbers', function()
+  assert(near(geom.freq_x(20, 0, 300), 0) and near(geom.freq_x(20000, 0, 300), 300))
+  assert(near(geom.freq_x(math.sqrt(20 * 20000), 0, 300), 150), 'geometric middle should sit at the center')
+  assert(near(geom.freq_at(geom.freq_x(440, 10, 390), 10, 390), 440, 1e-6))
+  assert(geom.nice_freq(187) == 190 and geom.nice_freq(1234) == 1200 and geom.nice_freq(47.3) == 47)
+  assert(geom.nice_freq(5) == 20 and geom.nice_freq(25000) == 20000)
+  local lo, hi = geom.freq_range(5000, 100)
+  assert(lo == 100 and hi == 5000)
+  lo, hi = geom.freq_range(1000, 1000)
+  assert(lo == 890 and hi == 1100, ('click range %s-%s'):format(lo, hi))
+  assert(geom.fmt_freq(1300) == '1.3 kHz' and geom.fmt_freq(20000) == '20 kHz' and geom.fmt_freq(190) == '190 Hz')
+  assert(geom.band_span(150, 4000) == 'Low to High' and geom.band_span(300, 1000) == 'Mid')
+  assert(geom.rgba('#b85450', 1) == 0xb85450ff and geom.rgba('#000000', 0) == 0)
+end)
+
 -- ---------------------------------------------------------------- model (scratch project tab)
 
 -- Scratch projects are opened from a fresh file in tests/tmp, in a new tab. Having a
@@ -606,6 +661,42 @@ in_scratch_project('actions add, edit and delete sections', function(proj)
   assert(actions.set_timebase(r, proj, 'measures') and model.read(r, proj).timebase == 'measures')
 end)
 
+in_scratch_project('actions mark, split and set values on spans', function(proj)
+  local r = real
+  assert(actions.add_source(r, proj, 'Vocals'))
+  assert(actions.add_source(r, proj, 'Keys'))
+  local vocals, keys = source_named(proj, 'Vocals'), source_named(proj, 'Keys')
+  r.GetSet_LoopTimeRange2(proj, true, false, 0, 0, false)
+  assert(not actions.mark_span(r, proj, vocals.track, 'Vocals'), 'no time selection should be refused')
+  r.GetSet_LoopTimeRange2(proj, true, false, 10, 30, false)
+  local ok, _, item = actions.mark_span(r, proj, vocals.track, 'Vocals')
+  assert(ok and item and r.CountSelectedMediaItems(proj) == 1 and r.GetSelectedMediaItem(proj, 0) == item)
+  local st = model.read_state(r, item)
+  assert(st.start == 10 and st.finish == 30 and st.unset.pan_l and st.unset.dynamic, 'a new span starts with nothing set')
+  r.GetSet_LoopTimeRange2(proj, true, false, 5, 25, false)
+  local _, _, keys_item = actions.mark_span(r, proj, keys.track, 'Keys')
+  assert(actions.set_span_values(r, proj, { item, keys_item }, { pan_l = -20, pan_r = 10, dynamic = 'f' }))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Set span values')
+  for _, it in ipairs({ item, keys_item }) do
+    local s = model.read_state(r, it)
+    assert(s.attrs.pan_l == -20 and s.attrs.pan_r == 10 and s.attrs.dynamic == 'f' and s.unset.freq_lo)
+  end
+  assert(actions.set_span_values(r, proj, { item }, { freq_lo = 200, freq_hi = 5000, density = 4 }))
+  assert(not actions.split_span(r, proj, item, 40), 'cursor outside the span should be refused')
+  local split_ok, _, right = actions.split_span(r, proj, item, 18)
+  assert(split_ok and right, 'split failed')
+  local left_state, right_state = model.read_state(r, item), model.read_state(r, right)
+  assert(left_state.finish == 18 and right_state.start == 18 and right_state.finish == 30)
+  for _, k in ipairs({ 'pan_l', 'pan_r', 'dynamic', 'freq_lo', 'freq_hi', 'density' }) do
+    assert(right_state.attrs[k] == left_state.attrs[k] and not right_state.unset[k], 'split lost ' .. k)
+  end
+  assert(right_state.unset.distance, 'values that were unset should stay unset')
+  assert(r.CountSelectedMediaItems(proj) == 1 and r.GetSelectedMediaItem(proj, 0) == right, 'right part should be selected')
+  assert(actions.set_span_values(r, proj, { right }, { dynamic = false }))
+  assert(model.read_state(r, right).unset.dynamic and model.read_state(r, item).attrs.dynamic == 'f')
+  assert(#source_named(proj, 'Vocals').states == 2)
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
@@ -636,7 +727,15 @@ model.set_setting(real, smoke_proj, 'title', 'Fire')
 for _, spec in ipairs({ { 'Vocals', nil, '#b85450' }, { 'Keys', nil, '#d6b656' }, { 'Guitar 1', nil, '#6c8ebf' },
                         { 'Kick', 'Drums', nil }, { 'Snare', 'Drums', nil }, { 'Hi-hat', 'Drums', nil } }) do
   local tr = model.add_source(real, smoke_proj, spec[1], { tier = spec[2], color = spec[3] })
-  model.add_state(real, tr, 20, 60, { pan_l = -10, pan_r = 10 })
+  local item = model.add_state(real, tr, 20, 60, { pan_l = -10, pan_r = 10 })
+  if spec[1] == 'Vocals' then
+    -- The Space, Frequency and Loudness tabs draw their controls for the selection: a
+    -- part-set span shows both set values (stereo, frequency, dynamic) and 'not set'
+    -- ones (distance, density).
+    model.write_attrs(real, item, { pan_l = -18, pan_r = 6, freq_lo = 180, freq_hi = 4200, dynamic = 'mf' })
+    real.SelectAllMediaItems(smoke_proj, false)
+    real.SetMediaItemSelected(item, true)
+  end
 end
 for i, s in ipairs({ { 'Intro', 0, 20 }, { 'Verse 1', 20, 62 }, { 'Verse 2', 62, 91 } }) do
   model.add_section(real, smoke_proj, s[1], s[2], s[3], i == 2 and '#3366cc' or nil)
@@ -651,12 +750,21 @@ end
 local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
 local total_frames = math.max(20, math.floor(hold * 30))
 local tabs_drawn = {}
+local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness' }
 MIX_DIAGRAMS_SMOKE = { frames = total_frames,
-  -- First half on Sources, second half on Sections, so both tabs' drawing code runs.
+  -- An equal share of the run on each tab, so every tab's drawing code runs.
   on_frame = function(n, ui)
     if n > 1 and ui.drawn_tab() then tabs_drawn[ui.drawn_tab()] = true end
-    if n == 1 then ui.select_tab('Sources') end
-    if n == math.floor(total_frames / 2) then ui.select_tab('Sections') end
+    -- MIX_TEST_TAB=<name> (screenshot mode): visit every tab in the first frames, then
+    -- stay on the named tab for the rest of the hold.
+    local stay = os.getenv('MIX_TEST_TAB')
+    local plan = {}
+    for i, name in ipairs(PANEL_TABS) do
+      local at = stay and (2 * i - 1) or math.max(1, math.floor((i - 1) * total_frames / #PANEL_TABS))
+      plan[at] = name
+    end
+    if stay then plan[2 * #PANEL_TABS + 1] = stay end
+    if plan[n] then ui.select_tab(plan[n]) end
   end,
   done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
@@ -666,8 +774,10 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames,
   local ok = rep.shown == 'window' and rep.drawn > 0
   result[#result + 1] = (ok and 'PASS ' or 'FAIL ') .. 'panel draws a populated project'
     .. (ok and (' (' .. rep.drawn .. ' frames)') or (': ' .. tostring(rep.error or rep.shown)))
-  local both = tabs_drawn.Sources and tabs_drawn.Sections
-  result[#result + 1] = (both and 'PASS ' or 'FAIL ') .. 'panel draws both the Sources and Sections tabs'
+  local missing = {}
+  for _, t in ipairs(PANEL_TABS) do if not tabs_drawn[t] then missing[#missing + 1] = t end end
+  result[#result + 1] = (#missing == 0 and 'PASS ' or 'FAIL ') .. 'panel draws every tab ('
+    .. table.concat(PANEL_TABS, ', ') .. ')' .. (#missing == 0 and '' or (': never drew ' .. table.concat(missing, ', ')))
   local sees = shown and #shown.sources == 6 and #shown.sections == 3 and shown.tiers[1] == 'Drums'
   result[#result + 1] = (sees and 'PASS ' or 'FAIL ') .. 'panel reads the project it shows'
   result[#result + 1] = (rep.dockable and 'PASS ' or 'FAIL ') .. 'window docking is enabled'

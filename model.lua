@@ -255,6 +255,26 @@ function M.add_state(r, source_track, start, finish, values)
   return item
 end
 
+-- Split a state at time t (strictly inside it). The right-hand part keeps the left
+-- part's attributes, so a student only edits what changed. Returns the right item.
+function M.split_state(r, item, t)
+  local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
+  local finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH')
+  if t <= start + 1e-6 or t >= finish - 1e-6 then return nil end
+  local saved = {}
+  for _, spec in ipairs(attrs.SPEC) do
+    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
+    if ok and v ~= '' then saved[spec.name] = v end
+  end
+  local right = r.SplitMediaItem(item, t)
+  if not right then return nil end
+  for name, text in pairs(saved) do
+    local ok, v = r.GetSetMediaItemInfo_String(right, ext_key(name), '', false)
+    if not ok or v ~= text then r.GetSetMediaItemInfo_String(right, ext_key(name), text, true) end
+  end
+  return right
+end
+
 local function read_states(r, tr)
   local out = {}
   for i = 0, r.CountTrackMediaItems(tr) - 1 do
