@@ -1,0 +1,78 @@
+# MUS 109 Mix Diagrams: plan
+
+A REAPER script for MUS 109 (Musicianship II). Students annotate a finished stereo recording while listening, and the tool exports the Moylan-style diagrams the course asks for. The analysis is stored in the `.rpp`, so the REAPER file students submit with the final paper contains everything needed to regenerate their figures.
+
+## Decisions so far (2026-11-14)
+
+- **Input:** finished stereo mixes (WAV/FLAC), analyzed by ear. The tool records what students hear and doesn't read track pan/EQ settings.
+- **Export:** SVG for Word, `.drawio` for editing in draw.io, and an `index.html` page with PNG downloads (Google Docs can't import SVG).
+- **v1 diagrams:** form/arrangement chart, frequency spectrum (snapshot and over time), holistic environment, stereo location graph.
+- **Later:** dynamic contour with RDL (plus optional measured LUFS overlay), pitch area graph (Fig 7.5), and an instructor mode that regenerates diagrams from a submitted `.rpp`.
+- **UI toolkit: ReaImGui** (chosen 2026-11-14). Exported diagrams are the same with any UI toolkit. ReaImGui gives the panel real text fields, dropdowns, tables, tooltips, docking and HiDPI text without hand-rolling widgets, as ADR Cue's `adr_text.lua` had to.
+  - Pin a ReaImGui API version with `dofile(reaper.GetResourcePath() .. '/Scripts/ReaTeam Extensions/API/imgui.lua')('0.9.3')`, or call `ImGui_*` functions directly with a version check. Latest release seen: v0.9.3.3. Confirm on [GitHub releases](https://github.com/cfillion/reaimgui/releases/latest) when building.
+  - Install: ReaPack, then ReaImGui from the default ReaTeam Extensions repo. Fallback: the release ZIP includes the per-platform ReaImGui binary (LGPL-3.0, so redistribution is allowed with license and source link) plus steps to copy it into `UserPlugins/` and restart REAPER.
+  - Startup guard: if `reaper.ImGui_GetBuiltinPath` / `ImGui_CreateContext` is missing, show a `reaper.MB` explaining how to install ReaImGui and exit cleanly.
+  - Custom canvases (stereo arc, frequency axis, diagram preview) use the ImGui draw list and `InvisibleButton` for drag handling.
+
+## Course references
+
+Course site: `~/course_websites/s-26-mus-109-musicianship-II/content/`
+
+- `lectures/week-15/waxahatchee-fire/figures/`: holistic environment, loudness graph and frequency spectrum, drawn by hand in draw.io. These are the visual targets.
+- `lectures/week-6/moylan-6/InYourEyesAnalysis.drawio.png`: frequency spectrum over measures, with a key.
+- `lectures/week-9/space-2/f8.4.png`, `f8.5.png`: stereo location axis in degrees and the two-tier stereo imaging graph.
+- `lectures/week-12/loudness/dynamic-contour-graph.png`: program dynamic contour with RDL.
+- `lectures/week-7/7-moylan-recording-analysis/fig7.5.png`: pitch area graph.
+- `assignments/final-paper.md`: requires at least 4 diagrams in at least 3 types (frequency plot, holistic sound stage, stereo image graph, loudness graph), plus the REAPER file.
+
+## Data model (REAPER-native)
+
+| Concept | REAPER object | Notes |
+|---|---|---|
+| Section (form) | Project region | Name = label ("Verse 1"). Tempo map, if set, gives measure numbers. |
+| Sound source | Track in an `ANALYSIS` folder | Track name = source, track color = diagram color. Optional subfolder = tier/group (Drums, Vox). |
+| Source state over time | Empty item on the source track | Item span = when the source sounds. Split the item to mark a change. |
+| State attributes | Item `P_EXT:mus109_*` | `pan_l`, `pan_r` (degrees, -45..45 as in Fig 8.4), `distance` (1 front to 5 rear), `freq_lo`, `freq_hi` (Hz), `density` (1–5), `dynamic` (pp–ff). |
+| Dynamic contour (later) | Envelope on a `DYNAMIC CONTOUR` track | pp–ff scale. RDL stored in project ext state. |
+
+## Panel
+
+- Source list (add, rename, recolor). Button to create a section from the time selection.
+- Editor for the selected item: drag a box on a stereo-field arc for position and width, drag a band on a log frequency axis (Low/Mid/High at 200 Hz and 1.3 kHz, matching the In Your Eyes example), click rows to set distance and density.
+- Button to carry states into the next section, which copies items forward.
+- Live preview of the chosen diagram at the edit cursor or the current section.
+
+## Diagrams
+
+1. **Form/arrangement:** section bar with timestamps or measures, plus a source × section presence grid.
+2. **Frequency spectrum, snapshot:** one column per section or two panels as in Waxahatchee Fig 3, with Low/Mid/High axis and Hz labels.
+3. **Frequency spectrum, over time:** sources as boxes across time or measures, with a key (In Your Eyes).
+4. **Holistic environment:** trapezoid stage with a listener figure, x = stereo position and width, y = distance (Waxahatchee Fig 2). One per section.
+5. **Stereo location graph:** L/C/R (and degrees) over time, optional tiers, section labels underneath (Fig 8.5).
+
+## Code layout (mirrors reaper-adr-cue)
+
+```
+MUS109_Mix_Diagrams.lua   entry point, ReaImGui guard, defer loop
+ui.lua                    ReaImGui panel: source list, item editor, preview
+model.lua                 read/write regions, tracks, items, P_EXT -> plain tables
+layout_*.lua              one pure module per diagram: model -> shape list
+svg.lua                   shape list -> SVG text
+drawio.lua                shape list -> .drawio XML
+report.lua                index.html with SVG->PNG download
+tests/Run_tests.lua       pure-module tests, run inside REAPER
+```
+
+Layouts emit a neutral shape list (rect, line, text, polygon). Each output format renders that list, so SVG and draw.io always match.
+
+## Milestones
+
+- **P1, before the semester:** model, panel, form chart, both frequency spectrum diagrams, SVG and draw.io export.
+- **P2, before the week 8 space lectures:** holistic environment, stereo location graph, HTML/PNG report.
+- **P3, by week 12 (loudness):** dynamic contour, RDL, optional measured short-term LUFS overlay.
+- **P4:** pitch area graph and instructor regeneration mode.
+
+## Open questions
+
+- Whether lab machines can have ReaPack installed, or need the bundled binary instead.
+- Default distance scale: 5 rows, or free vertical placement as in the Waxahatchee drawing.
