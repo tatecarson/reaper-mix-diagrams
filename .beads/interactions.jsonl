@@ -1,0 +1,1 @@
+{"id":"int-ca11a29544d76746fc52b5b7dca3944a","kind":"field_change","created_at":"2026-11-14T15:32:40.635513Z","actor":"Tate Carson","issue_id":"mix-87s.2","extra":{"field":"status","new_value":"closed","old_value":"open","reason":"Students use their own PCs; they install ReaPack + ReaImGui themselves, with a bundled-binary fallback."}}

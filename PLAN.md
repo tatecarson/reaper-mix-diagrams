@@ -10,8 +10,11 @@ A REAPER script for MUS 109 (Musicianship II). Students annotate a finished ster
 - **Later:** dynamic contour with RDL (plus optional measured LUFS overlay), pitch area graph (Fig 7.5), and an instructor mode that regenerates diagrams from a submitted `.rpp`.
 - **UI toolkit: ReaImGui** (chosen 2026-11-14). Exported diagrams are the same with any UI toolkit. ReaImGui gives the panel real text fields, dropdowns, tables, tooltips, docking and HiDPI text without hand-rolling widgets, as ADR Cue's `adr_text.lua` had to.
   - Pin a ReaImGui API version with `dofile(reaper.GetResourcePath() .. '/Scripts/ReaTeam Extensions/API/imgui.lua')('0.9.3')`, or call `ImGui_*` functions directly with a version check. Latest release seen: v0.9.3.3. Confirm on [GitHub releases](https://github.com/cfillion/reaimgui/releases/latest) when building.
-  - Install: ReaPack, then ReaImGui from the default ReaTeam Extensions repo. Fallback: the release ZIP includes the per-platform ReaImGui binary (LGPL-3.0, so redistribution is allowed with license and source link) plus steps to copy it into `UserPlugins/` and restart REAPER.
-  - Startup guard: if `reaper.ImGui_GetBuiltinPath` / `ImGui_CreateContext` is missing, show a `reaper.MB` explaining how to install ReaImGui and exit cleanly.
+  - Install: students use their own PCs, on macOS and Windows (decided 2026-11-14), and install ReaPack and then ReaImGui from the default ReaTeam Extensions repo themselves. Fallback: the release ZIP includes per-platform ReaImGui binaries (LGPL-3.0, so redistribution is allowed with license and source link) plus steps to copy them into `UserPlugins/` and restart REAPER. Cover macOS Gatekeeper and Apple Silicon vs Intel.
+  - Startup guard: check for a minimum REAPER version (7.x) and for ReaImGui. If `ImGui_CreateContext` is missing, show a `reaper.MB` with install steps and the detected versions, then exit cleanly.
+  - A week-1 "Check setup" action reports OS, REAPER and ReaImGui versions so install problems surface before the first diagram assignment.
+  - Windows needs its own test pass before release (paths, export folder, HiDPI).
+  - Later: publish as a ReaPack repository so students get mid-semester fixes without re-downloading. Requires a public repo.
   - Custom canvases (stereo arc, frequency axis, diagram preview) use the ImGui draw list and `InvisibleButton` for drag handling.
 
 ## Course references
@@ -74,5 +77,4 @@ Layouts emit a neutral shape list (rect, line, text, polygon). Each output forma
 
 ## Open questions
 
-- Whether lab machines can have ReaPack installed, or need the bundled binary instead.
 - Default distance scale: 5 rows, or free vertical placement as in the Waxahatchee drawing.
