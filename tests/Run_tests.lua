@@ -5,6 +5,8 @@ local bundle = testdir .. '../'
 local setup = dofile(bundle .. 'setup_check.lua')
 local attrs = dofile(bundle .. 'attrs.lua')
 local model = dofile(bundle .. 'model.lua')
+local shapes = dofile(bundle .. 'shapes.lua')
+local svg = dofile(bundle .. 'svg.lua')
 local real = reaper
 local result = {}
 
@@ -100,10 +102,137 @@ test('attrs normalize fills defaults, flags unset, orders ranges', function()
   assert(unset.distance and unset.density and unset.dynamic and not unset.freq_lo and not unset.pan_l)
 end)
 
--- ---------------------------------------------------------------- model (scratch project tab)
-
 local tmpdir = testdir .. 'tmp/'
 real.RecursiveCreateDirectory(tmpdir, 0)
+
+-- ---------------------------------------------------------------- shapes + svg (pure)
+
+test('svg renders a known shape list exactly', function()
+  local got = svg.render({ width = 200, height = 100, title = 'T & <test>', background = '#ffffff', shapes = {
+    { kind = 'rect', x = 10, y = 10, w = 50.5, h = 20, fill = '#cc3333', fill_opacity = 0.4,
+      stroke = '#000000', id = 'source:Vocals' },
+    { kind = 'line', x1 = 0, y1 = 50, x2 = 200, y2 = 50, dash = { 4, 3 } },
+    { kind = 'text', x = 100, y = 90, text = 'Verse 1', size = 10, anchor = 'middle' },
+  } })
+  local want = table.concat({
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100" font-family="Helvetica, Arial, sans-serif">',
+    '<title>T &amp; &lt;test&gt;</title>',
+    '<rect x="0" y="0" width="200" height="100" fill="#ffffff"/>',
+    '<rect id="source:Vocals" x="10" y="10" width="50.5" height="20" fill="#cc3333" fill-opacity="0.4" stroke="#000000"/>',
+    '<line x1="0" y1="50" x2="200" y2="50" fill="none" stroke="#000000" stroke-dasharray="4 3"/>',
+    '<text x="100" y="90" font-size="10" fill="#000000" text-anchor="middle">Verse 1</text>',
+    '</svg>', '' }, '\n')
+  assert(got == want, '\n--- got:\n' .. got .. '--- want:\n' .. want)
+end)
+
+test('svg formats numbers compactly', function()
+  assert(svg.num(12) == '12' and svg.num(-0.001) == '0' and svg.num(1 / 3) == '0.33' and svg.num(2.50) == '2.5')
+end)
+
+test('svg escapes text and attribute values', function()
+  local out = svg.render({ width = 10, height = 10, shapes = {
+    { kind = 'text', x = 0, y = 0, text = 'Vocals "DT" & <BG>', id = 'a"b' } } })
+  assert(out:find('>Vocals &quot;DT&quot; &amp; &lt;BG&gt;</text>', 1, true), out)
+  assert(out:find('id="a&quot;b"', 1, true), out)
+end)
+
+test('svg centers multi-line text blocks', function()
+  local out = svg.render({ width = 100, height = 100, shapes = {
+    { kind = 'text', x = 50, y = 50, text = 'Open\nHigh hat', size = 10, anchor = 'middle', baseline = 'middle' } } })
+  -- baseline shift +3.5, minus half of one extra 12px line
+  assert(out:find('<text x="50" y="47.5" font-size="10" fill="#000000" text-anchor="middle">'
+    .. '<tspan x="50">Open</tspan><tspan x="50" dy="12">High hat</tspan></text>', 1, true), out)
+end)
+
+test('svg patterns get one def each and sit over a plain fill', function()
+  local out = svg.render({ width = 100, height = 100, shapes = {
+    { kind = 'rect', x = 0, y = 0, w = 10, h = 10, fill = '#f4cccc', stroke = '#b85450', pattern = 'dots' },
+    { kind = 'rect', x = 20, y = 0, w = 10, h = 10, fill = '#ffffff', stroke = '#B85450', pattern = 'dots' },
+    { kind = 'polygon', points = { 0, 0, 10, 0, 5, 8 }, fill = '#dae8fc', pattern = 'hatch' },
+  } })
+  local _, defs = out:gsub('<pattern ', '')
+  assert(defs == 2, 'expected 2 pattern defs, got ' .. defs)
+  assert(out:find('<rect x="0" y="0" width="10" height="10" fill="#f4cccc" stroke="#b85450"/>'
+    .. '<rect x="0" y="0" width="10" height="10" fill="url(#pat-dots-b85450)" stroke="none"/>', 1, true), out)
+  assert(out:find('fill="url(#pat-hatch-000000)"', 1, true), out) -- no stroke: black, not invisible
+end)
+
+test('svg draws a text halo underneath without duplicating the id', function()
+  local out = svg.render({ width = 50, height = 20, shapes = {
+    { kind = 'text', x = 5, y = 15, text = 'Vocals', halo = '#ffffff', id = 'label:Vocals' } } })
+  assert(out:find('<text stroke="#ffffff" stroke-width="3" stroke-linejoin="round" x="5" y="15" font-size="12" fill="#ffffff">Vocals</text>'
+    .. '<text id="label:Vocals" x="5" y="15" font-size="12" fill="#000000">Vocals</text>', 1, true), out)
+  local _, ids = out:gsub('id="label:Vocals"', '')
+  assert(ids == 1)
+end)
+
+test('svg never fills polylines', function()
+  local out = svg.render({ width = 10, height = 10, shapes = {
+    { kind = 'polyline', points = { 0, 0, 5, 5, 10, 0 }, fill = '#ff0000', stroke_width = 2 } } })
+  assert(out:find('<polyline points="0,0 5,5 10,0" fill="none" stroke="#000000" stroke-width="2"/>', 1, true), out)
+end)
+
+test('shapes.validate names the first bad shape', function()
+  local function bad(list) return select(2, shapes.validate({ width = 10, height = 10, shapes = list })) end
+  local ok_shape = { kind = 'line', x1 = 0, y1 = 0, x2 = 1, y2 = 1 }
+  assert(bad({ ok_shape, { kind = 'blob' } }):find('shape 2 %(blob%)'))
+  assert(bad({ { kind = 'rect', x = 0, y = 0 / 0, w = 1, h = 1 } }):find('y must be a number'))
+  assert(bad({ { kind = 'rect', x = 0, y = 0, w = 1, h = 1, fill = 'red' } }):find('bad fill color'))
+  assert(bad({ { kind = 'polygon', points = { 0, 0, 1 } } }):find('x,y pairs'))
+  assert(bad({ { kind = 'text', x = 0, y = 0 } }):find('text must be a string'))
+  assert(not shapes.validate({ width = 0, height = 10, shapes = {} }))
+  local ok, err = pcall(svg.render, { width = 10, height = 10, shapes = { { kind = 'blob' } } })
+  assert(not ok and tostring(err):find('svg.render: shape 1'))
+end)
+
+-- A small frequency-spectrum figure in the style of the Waxahatchee example, written to
+-- tests/tmp/sample.svg for checking by eye (xmllint, a browser, or Word).
+test('shapes.text_width estimates are ordered and scale with size', function()
+  assert(shapes.text_width('iiii', 12) < shapes.text_width('aaaa', 12))
+  assert(shapes.text_width('aaaa', 12) < shapes.text_width('MMMM', 12))
+  assert(math.abs(shapes.text_width('Keys', 24) - 2 * shapes.text_width('Keys', 12)) < 1e-9)
+  assert(shapes.block_width('Mid\n200 Hz-1.3 kHz', 11) == shapes.text_width('200 Hz-1.3 kHz', 11))
+  assert(shapes.text_width('Bass', 12, 'bold') > shapes.text_width('Bass', 12))
+end)
+
+test('svg writes a sample frequency spectrum figure', function()
+  local s, labels = {}, {}
+  local function add(t) s[#s + 1] = t end
+  local bands = { { 'High', '1.3-20 kHz', 120 }, { 'Mid', '200 Hz-1.3 kHz', 245 }, { 'Low', '20-200 Hz', 360 } }
+  local gutter = 0
+  for _, b in ipairs(bands) do gutter = math.max(gutter, shapes.block_width(b[1] .. '\n' .. b[2], 11)) end
+  local axis = math.ceil(gutter) + 24
+  local right = axis + 480
+  add({ kind = 'text', x = (axis + right) / 2, y = 24, text = 'Frequency Spectrum: Verse 2 (1:02-1:31)',
+        size = 16, anchor = 'middle', weight = 'bold' })
+  add({ kind = 'line', x1 = axis, y1 = 50, x2 = axis, y2 = 420 })
+  add({ kind = 'line', x1 = axis, y1 = 420, x2 = right, y2 = 420 })
+  for _, b in ipairs(bands) do
+    add({ kind = 'text', x = axis - 10, y = b[3], text = b[1] .. '\n' .. b[2], size = 11, anchor = 'end', baseline = 'middle' })
+  end
+  for _, y in ipairs({ 180, 310 }) do add({ kind = 'line', x1 = axis - 8, y1 = y, x2 = right, y2 = y, stroke = '#999999', dash = { 2, 4 } }) end
+  -- Boxes first, labels last, so overlapping boxes never cover a name.
+  local function box(name, y, h, fill, stroke, extra)
+    local r = { kind = 'rect', x = axis + 30, y = y, w = 420, h = h, fill = fill, stroke = stroke, id = 'source:' .. name }
+    for k, v in pairs(extra or {}) do r[k] = v end
+    add(r)
+    labels[#labels + 1] = { kind = 'text', x = axis + 240, y = y + h / 2, text = name, size = 12, anchor = 'middle', baseline = 'middle' }
+  end
+  box('String Synth', 70, 100, '#fff2cc', '#d6b656')
+  box('Vocals', 150, 140, '#f8cecc', '#b85450', { fill_opacity = 0.6, pattern = 'dots' })
+  box('Keys', 200, 60, '#fff2cc', '#d6b656')
+  box('Guitar 1', 262, 22, '#dae8fc', '#6c8ebf')
+  box('Guitar 2', 286, 22, '#dae8fc', '#6c8ebf')
+  box('Bass', 340, 50, '#e1d5e7', '#9673a6')
+  labels[2].y, labels[2].halo = 160, '#ffffff' -- Vocals: the visible band above Keys, over dots
+  for _, t in ipairs(labels) do add(t) end
+  local f = assert(io.open(tmpdir .. 'sample.svg', 'w'))
+  f:write(svg.render({ width = right + 20, height = 440, title = 'Frequency Spectrum', background = '#ffffff', shapes = s }))
+  f:close()
+end)
+
+-- ---------------------------------------------------------------- model (scratch project tab)
 
 -- Runs fn(proj) in a new project tab, then saves it to tests/tmp (so closing it never
 -- prompts) and closes the tab. The project that was open before is left untouched.

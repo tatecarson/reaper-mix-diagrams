@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:51
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:57
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -10,6 +10,16 @@ PASS without ReaImGui the entry script shows install steps and opens no window
 PASS attrs coerce clamps, rounds ints and reads dynamics
 PASS attrs encode/decode round-trips
 PASS attrs normalize fills defaults, flags unset, orders ranges
+PASS svg renders a known shape list exactly
+PASS svg formats numbers compactly
+PASS svg escapes text and attribute values
+PASS svg centers multi-line text blocks
+PASS svg patterns get one def each and sit over a plain fill
+PASS svg draws a text halo underneath without duplicating the id
+PASS svg never fills polylines
+PASS shapes.validate names the first bad shape
+PASS shapes.text_width estimates are ordered and scale with size
+PASS svg writes a sample frequency spectrum figure
 PASS model builds ANALYSIS folder with tiers and keeps other tracks out
 PASS model round-trips state attributes on items
 PASS model reads sections, measures and settings
