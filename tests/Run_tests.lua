@@ -30,6 +30,7 @@ local timeline = dofile(bundle .. 'timeline.lua')
 local layout_form = dofile(bundle .. 'layout_form.lua')
 local actions = dofile(bundle .. 'actions.lua')
 local geom = dofile(bundle .. 'editor_geom.lua')
+local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
 local real = reaper
 local result = {}
 
@@ -415,6 +416,125 @@ test('form chart handles empty and section-less projects', function()
   p.sources = {}
   doc = layout_form.build(p)
   assert(shapes.validate(doc) and has_text(doc, 'No sources yet: add tracks to the ANALYSIS folder.'))
+end)
+
+-- ---------------------------------------------------------------- frequency snapshot (pure)
+
+-- "Fire" with frequency values, loosely after the Waxahatchee frequency figure.
+local function freq_project(timebase)
+  local p = fire_project(timebase)
+  local values = {
+    ['Keys'] = { { freq_lo = 300, freq_hi = 1200 } },
+    ['String Synth'] = { { freq_lo = 1300, freq_hi = 12000, density = 2 } },
+    ['Low Synth'] = { {} }, -- plays, but no range set yet
+    ['Guitar 1'] = { { freq_lo = 250, freq_hi = 2500 } },
+    ['Guitar 2'] = { { freq_lo = 250, freq_hi = 2500 } },
+    ['Vocals'] = { { freq_lo = 250, freq_hi = 5000, density = 4 } },
+    ['Vocals DT'] = { { freq_lo = 250, freq_hi = 5000 } },
+    ['Vocals BG'] = { { freq_lo = 300, freq_hi = 4000 } }, -- outro only: not in Verse 2
+    ['Bass'] = { { freq_lo = 40, freq_hi = 200 } },
+    ['Kick'] = { { freq_lo = 40, freq_hi = 120 } },
+    ['Snare'] = { { freq_lo = 150, freq_hi = 1000 } },
+    ['Hi-hat'] = { { freq_lo = 5000, freq_hi = 16000 }, { freq_lo = 5000, freq_hi = 16000 } },
+    ['Toms'] = { { freq_lo = 80, freq_hi = 400 } },
+  }
+  for _, src in ipairs(p.sources) do
+    for i, st in ipairs(src.states) do
+      local raw = (values[src.name] or {})[i] or (values[src.name] or {})[1] or {}
+      st.attrs, st.unset = attrs.normalize(raw)
+    end
+  end
+  return p
+end
+
+local function boxes_of(doc)
+  local out = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then out[s.id:sub(8)] = s end
+  end
+  return out
+end
+
+test('freq snapshot picks the state that covers most of a section', function()
+  local states = { { start = 0, finish = 10, v = 'a' }, { start = 10, finish = 40, v = 'b' }, { start = 50, finish = 60, v = 'c' } }
+  assert(layout_freq.state_in(states, 5, 30).v == 'b')
+  assert(layout_freq.state_in(states, 0, 12).v == 'a')
+  assert(layout_freq.state_in(states, 41, 49) == nil and layout_freq.state_in({}, 0, 1) == nil)
+end)
+
+test('freq snapshot packs non-overlapping ranges into shared lanes', function()
+  local e = { { lo = 100, hi = 200 }, { lo = 200, hi = 400 }, { lo = 150, hi = 300 }, { lo = 500, hi = 900 } }
+  assert(layout_freq.assign_lanes(e) == 2)
+  assert(e[1].lane == e[2].lane, 'touching ranges should share a lane')
+  assert(e[3].lane ~= e[1].lane, 'overlapping ranges need separate lanes')
+  assert(layout_freq.assign_lanes({}) == 0)
+end)
+
+test('freq snapshot draws one section with lanes, a log axis and a missing note', function()
+  local doc = layout_freq.build(freq_project(), { section = 3 })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Frequency Spectrum: Verse 2 (1:02-1:31)', doc.title)
+  local b = boxes_of(doc)
+  for _, name in ipairs({ 'Keys', 'String Synth', 'Guitar 1', 'Guitar 2', 'Vocals', 'Bass', 'Kick', 'Snare', 'Hi-hat' }) do
+    assert(b[name], 'missing box for ' .. name)
+  end
+  assert(not b['Vocals BG'] and not b['Low Synth'] and not b['Toms'], 'only sources sounding in Verse 2 with a range')
+  assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth')
+  assert(has_text(doc, 'No frequency range set for: Low Synth'))
+  assert(b['String Synth'].y < b['Keys'].y and b['Keys'].y < b['Bass'].y, 'higher frequencies should sit higher')
+  -- Octaves take equal height on a log axis.
+  local function y_mid(f) return geom.freq_x(f, 0, 1) end
+  assert(math.abs((y_mid(200) - y_mid(100)) - (y_mid(2000) - y_mid(1000))) < 1e-9)
+  -- Boxes whose ranges overlap must not overlap on the page.
+  local names = {}
+  for n in pairs(b) do names[#names + 1] = n end
+  for i = 1, #names do
+    for j = i + 1, #names do
+      local p, q = b[names[i]], b[names[j]]
+      local y_overlap = math.min(p.y + p.h, q.y + q.h) - math.max(p.y, q.y)
+      local x_overlap = math.min(p.x + p.w, q.x + q.w) - math.max(p.x, q.x)
+      assert(not (y_overlap > 0.5 and x_overlap > 0.5), names[i] .. ' covers ' .. names[j])
+    end
+  end
+  assert(has_text(doc, 'High\n1.3-20 kHz') and has_text(doc, '1k') and has_text(doc, 'Fire'))
+  assert(b['Guitar 1'].x < b['Guitar 2'].x, 'same ranges keep the ANALYSIS folder order')
+  -- Every label (each line) fits inside its box.
+  for _, s in ipairs(doc.shapes) do
+    if s.kind == 'text' and s.halo then
+      local box
+      for _, r in pairs(b) do
+        if math.abs(s.x - (r.x + r.w / 2)) < 0.01 and s.y >= r.y - 0.01 and s.y <= r.y + r.h + 0.01 then box = r end
+      end
+      assert(box, 'label without a box: ' .. s.text)
+      assert(shapes.block_width(s.text, s.size) <= box.w - 6 + 1e-6, 'label overflows its box: ' .. s.text)
+    end
+  end
+  write_svg(doc, 'freq-verse2.svg')
+end)
+
+test('freq snapshot labels measures and splits panels by tier', function()
+  local doc = layout_freq.build(freq_project('measures'), { section = 3, panels = 'tiers' })
+  assert(doc.title == 'Frequency Spectrum: Verse 2, mm. 32-45 (1:02-1:31)', doc.title)
+  assert(has_text(doc, 'Drums'), 'tier panel heading')
+  local b = boxes_of(doc)
+  for _, drum in ipairs({ 'Kick', 'Snare', 'Hi-hat' }) do
+    for _, other in ipairs({ 'Keys', 'Vocals', 'Bass' }) do
+      assert(b[drum].x > b[other].x + b[other].w, drum .. ' should be in the Drums panel, right of ' .. other)
+    end
+  end
+  write_svg(doc, 'freq-tiers.svg')
+end)
+
+test('freq snapshot builds one figure per section and handles empty projects', function()
+  local all = layout_freq.build_all(freq_project())
+  assert(#all == 6 and all[1].section.name == 'Intro' and all[6].doc.title:find('Outro', 1, true))
+  for _, f in ipairs(all) do assert(shapes.validate(f.doc)) end
+  local p = freq_project()
+  p.sections = {}
+  local whole = layout_freq.build(p)
+  assert(whole.title == 'Frequency Spectrum: Whole song' and shapes.validate(whole))
+  local empty = layout_freq.build({ sections = {}, sources = {}, tiers = {} })
+  assert(shapes.validate(empty) and #empty.missing == 0)
 end)
 
 -- ---------------------------------------------------------------- span editor geometry (pure)

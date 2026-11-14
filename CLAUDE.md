@@ -88,6 +88,13 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
 - `palette.lua` (pure) provides the course figures' draw.io pastel fill/stroke pairs for sources without a track color, tints track colors (light fill, darker outline), and colors sections.
 - `timeline.lua` (pure) holds the pieces every time-based diagram shares: `extent`, `scale`, `merge_spans` (split items don't show as gaps), `fit_label`, and `section_bar`, the labeled section strip with timestamps or measure numbers (`project.timebase`). Reuse it for the frequency-over-time, stereo location and dynamic contour layouts.
 - `layout_*.lua` (pure) take the `model.read` table and return a shapes doc. `layout_form.lua` draws the section bar plus one row per source, grouped by tier, and widens the chart (up to `max_plot_width`) so section names fit.
+- `layout_freq_snapshot.lua` draws one section's frequency spectrum on a log axis (high at the top, Low/Mid/High band labels with Hz on the left, ticks on the right):
+  - Each source uses the state that covers most of the section (`state_in`).
+  - Overlapping ranges get separate lanes and non-overlapping ones share, with the fewest lanes possible (`assign_lanes`); ties keep folder order.
+  - `panels = 'tiers'` gives one panel per tier.
+  - Sources that play but have no range are listed under the chart and returned in `doc.missing`.
+  - `build_all` makes one figure per section.
+  - Density shows as a second label line when it fits.
 - Checking SVG output by eye: tests write samples to `tests/tmp/*.svg`. `qlmanage -t` crops wide images to a square, so preview a copy whose `<svg>` width, height and viewBox are all set to the same square size.
 - `actions.lua` contains every edit the panel makes, each as one undo step labeled "MUS 109: …". Actions return `ok, message` for the panel's status line and never draw UI. `model.update_section` re-reads the region by number before writing, so an older copy of a section can't undo an earlier edit.
 - `ui.lua` is the ReaImGui panel, with Sources and Sections tabs. It re-reads the model only when `GetProjectStateChangeCount` changes. Text and color fields save when the edit ends (Enter, clicking away, or releasing the mouse), so each change is one undo step. `ui.select_tab` / `ui.drawn_tab` exist for tests.

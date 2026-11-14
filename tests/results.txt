@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 15:49
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 16:18
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -29,6 +29,11 @@ PASS form chart draws sections, merged source spans and tier headings
 PASS form chart labels measures when the project timebase is measures
 PASS form chart widens for short sections and fits or trims their labels
 PASS form chart handles empty and section-less projects
+PASS freq snapshot picks the state that covers most of a section
+PASS freq snapshot packs non-overlapping ranges into shared lanes
+PASS freq snapshot draws one section with lanes, a log axis and a missing note
+PASS freq snapshot labels measures and splits panels by tier
+PASS freq snapshot builds one figure per section and handles empty projects
 PASS editor arc maps angles both ways
 PASS editor stereo ranges snap and keep a minimum width
 PASS editor frequency axis is logarithmic and snaps to round numbers
@@ -39,7 +44,7 @@ PASS actions add sources as single undo steps
 PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
-PASS panel draws a populated project (750 frames)
+PASS panel draws a populated project (20 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
 PASS panel reads the project it shows
 PASS window docking is enabled
