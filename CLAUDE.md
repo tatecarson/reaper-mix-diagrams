@@ -60,17 +60,17 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
+Tests run inside REAPER (there is no system Lua). On macOS this launches REAPER with a new empty project, runs `tests/Run_tests.lua`, writes `tests/results.txt`, and quits REAPER. Make sure REAPER isn't already open, and run it in the background because it takes a few seconds:
 
 ```bash
-# Example:
-# npm install
-# npm test
+MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER -new -nosplash "$PWD/tests/Run_tests.lua"; cat tests/results.txt
 ```
+
+macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests.
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check.lua` (pure, takes the `reaper` table, checks REAPER 7+ and ReaImGui 0.10+), then loads ReaImGui with the pinned 0.10 API (`require 'imgui' '0.10'`). Modules load from the script's own folder with `dofile`. Tests fake missing or old installs by wrapping the real `reaper` table, and set the `MIX_DIAGRAMS_SMOKE` global to run the window for N frames and report back.
 
 ## Conventions & Patterns
 

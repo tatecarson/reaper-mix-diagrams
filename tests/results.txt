@@ -1,0 +1,11 @@
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 11:35
+PASS parse_version handles REAPER and ReaImGui strings
+PASS at_least compares numerically, not as text
+PASS check passes on this REAPER
+PASS check reports missing ReaImGui
+PASS check reports old ReaImGui
+PASS check reports old REAPER first
+PASS entry script parses
+PASS without ReaImGui the entry script shows install steps and opens no window
+PASS with ReaImGui the window opens and draws (20 frames)
+PASS window docking is enabled
