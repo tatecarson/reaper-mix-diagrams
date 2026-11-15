@@ -799,6 +799,258 @@ test('drawio form chart keeps row labels separate and merges section names', fun
   write_file('freq-verse2.drawio', drawio.render(layout_freq.build(freq_project(), { section = 3 })))
 end)
 
+-- ---------------------------------------------------------------- stereo location over time (pure)
+
+local layout_stereo_time = dofile(bundle .. 'layout_stereo_time.lua')
+
+-- "Fire" with stereo locations (degrees, negative = left) and barlines every 2 s.
+local function stereo_project(timebase)
+  local p = fire_project(timebase)
+  local values = {
+    ['Keys'] = { { pan_l = -45, pan_r = -20 }, { pan_l = -45, pan_r = -20 } }, -- split, same place
+    ['String Synth'] = { { pan_l = -40, pan_r = 40 } },
+    ['Low Synth'] = { {} }, -- plays, but no stereo location set yet
+    ['Guitar 1'] = { { pan_l = -32, pan_r = -24 } },
+    ['Guitar 2'] = { { pan_l = 24, pan_r = 32 } },
+    ['Vocals DT'] = { { pan_l = -8, pan_r = 8 } },
+    ['Vocals BG'] = { { pan_l = -20, pan_r = 20 } },
+    ['Bass'] = { { pan_l = 0, pan_r = 0 } }, -- a point source
+    ['Kick'] = { { pan_l = -2, pan_r = 2 } },
+    ['Snare'] = { { pan_l = -6, pan_r = 4 } },
+    ['Hi-hat'] = { { pan_l = 10, pan_r = 20 }, { pan_l = 10, pan_r = 20 } },
+    ['Toms'] = { { pan_l = -25, pan_r = 25 } },
+  }
+  for _, src in ipairs(p.sources) do
+    if src.name == 'Vocals' then
+      -- The vocal widens partway through Verse 2.
+      src.states = { st(62, 75, { pan_l = -3, pan_r = 3 }), st(75, 165, { pan_l = -8, pan_r = 8 }) }
+    else
+      for i, state in ipairs(src.states) do
+        state.attrs, state.unset = attrs.normalize((values[src.name] or {})[i] or {})
+      end
+    end
+  end
+  for _, s in ipairs(p.sections) do
+    s.barlines = {}
+    for m = s.start_measure, s.end_measure + 1 do
+      local t = (m - 1) * 2
+      if t >= s.start and t <= s.finish then s.barlines[#s.barlines + 1] = { measure = m, time = t } end
+    end
+  end
+  return p
+end
+
+local function source_rects(doc)
+  local rects = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local n = s.id:sub(8)
+      rects[n] = rects[n] or {}
+      table.insert(rects[n], s)
+    end
+  end
+  for _, list in pairs(rects) do table.sort(list, function(a, b) return a.x < b.x end) end
+  return rects
+end
+
+local function look_key(s) return tostring(s.pattern) .. '/' .. tostring(s.dash and table.concat(s.dash, ' ')) end
+
+-- Box labels (the haloed texts) sit inside a box and never overlap each other.
+local function box_labels_ok(doc)
+  local labels = {}
+  for _, s in ipairs(doc.shapes) do if s.kind == 'text' and s.halo then labels[#labels + 1] = s end end
+  for i, a in ipairs(labels) do
+    local inside = false
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^source:') and a.x >= s.x and a.x + shapes.text_width(a.text, a.size) <= s.x + s.w
+        and a.y >= s.y and a.y + a.size <= s.y + s.h then inside = true end
+    end
+    if not inside then return false, 'label outside every box: ' .. a.text end
+    for j = i + 1, #labels do
+      local b = labels[j]
+      local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
+      if a.x < b.x + wb and b.x < a.x + wa and a.y < b.y + b.size + 3 and b.y < a.y + a.size + 3 then
+        return false, ('labels overlap: %s / %s'):format(a.text, b.text)
+      end
+    end
+  end
+  return true, #labels
+end
+
+test('stereo over time merges touching spans in the same place and clips to the window', function()
+  local states = { st(0, 10, { pan_l = -10, pan_r = 0 }), st(10, 20, { pan_l = -10, pan_r = 0 }),
+                   st(20, 30, { pan_l = -10, pan_r = 15 }), st(30, 40, { freq_lo = 100 }) }
+  local b, sounds = layout_stereo_time.blocks(states, 5, 35)
+  assert(sounds and #b == 2, 'blocks: ' .. #b)
+  assert(b[1].start == 5 and b[1].finish == 20 and b[1].l == -10 and b[1].r == 0 and b[2].start == 20 and b[2].r == 15)
+  b, sounds = layout_stereo_time.blocks(states, 50, 60)
+  assert(#b == 0 and not sounds)
+  b, sounds = layout_stereo_time.blocks(states, 31, 35)
+  assert(#b == 0 and sounds, 'a span with no stereo location still counts as sounding')
+end)
+
+test('stereo over time puts left at the top and labels L / C / R and degrees', function()
+  local y_of = layout_stereo_time.y_mapper(100, 280)
+  assert(y_of(-45) == 100 + layout_stereo_time.PAD and y_of(45) == 280 - layout_stereo_time.PAD)
+  assert(y_of(0) == 190 and y_of(-30) < y_of(0) and y_of(60) == y_of(45))
+  assert(layout_stereo_time.tick_label(-30) == 'L' and layout_stereo_time.tick_label(0) == 'C'
+    and layout_stereo_time.tick_label(30) == 'R' and layout_stereo_time.tick_label(-20) == '20°')
+end)
+
+test('stereo over time draws bands across the section with a key, section bar and missing note', function()
+  local doc = layout_stereo_time.build(stereo_project(), { section = 3 })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Stereo Location: Verse 2 (1:02-1:31)', doc.title)
+  local rects = source_rects(doc)
+  assert(#rects['Vocals'] == 2, 'the vocal widening makes two bands')
+  local v1, v2 = rects['Vocals'][1], rects['Vocals'][2]
+  assert(math.abs(v1.x + v1.w - v2.x) < 0.01, 'second vocal band starts where the first ends')
+  assert(v2.h > v1.h and math.abs((v1.y + v1.h / 2) - (v2.y + v2.h / 2)) < 0.01, 'wider, still centered')
+  assert(#rects['Keys'] == 1 and not rects['Toms'] and not rects['Low Synth'] and not rects['Vocals BG'])
+  assert(rects['Guitar 1'][1].y + rects['Guitar 1'][1].h < rects['Guitar 2'][1].y, 'left guitar above right guitar')
+  assert(rects['Bass'][1].h >= 5 - 1e-6, 'a point source still shows')
+  local keys = rects['Keys'][1]
+  for _, list in pairs(rects) do
+    for _, r in ipairs(list) do
+      assert(r.x >= keys.x - 0.01 and r.x + r.w <= keys.x + keys.w + 0.01, 'band outside the section')
+      assert(r.fill_opacity and r.fill_opacity < 1, 'bands are see-through')
+    end
+  end
+  local last_area = math.huge
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      assert(s.w * s.h <= last_area + 1e-6, 'bands should be drawn biggest first')
+      last_area = s.w * s.h
+    end
+  end
+  for _, name in ipairs({ 'L', 'C', 'R', '45°', '20°', '10°', 'Key', 'Vocals', 'Keys', 'Time', '1:05', 'Sections', '1:02' }) do
+    assert(has_text(doc, name), 'missing text ' .. name)
+  end
+  -- The section bar sits under the plot, as wide as the section.
+  local bar = find_all(doc, function(s) return s.id == 'section:Verse 2' end)[1]
+  assert(bar and bar.y > keys.y + keys.h and math.abs(bar.x - keys.x) < 0.01 and math.abs(bar.w - keys.w) < 0.01)
+  assert(section_labels_fit(doc))
+  assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth' and has_text(doc, 'No stereo location set for: Low Synth'))
+  assert(box_labels_ok(doc))
+  write_svg(doc, 'stereo-verse2.svg')
+  write_file('stereo-verse2.drawio', drawio.render(doc))
+
+  local m = layout_stereo_time.build(stereo_project('measures'), { section = 3 })
+  assert(has_text(m, 'Measures') and has_text(m, '32') and has_text(m, 'm. 32') and m.title:find('mm. 32-45', 1, true))
+  write_svg(m, 'stereo-measures.svg')
+  assert(#layout_stereo_time.build_all(stereo_project()) == 6)
+  assert(shapes.validate(layout_stereo_time.build({ sections = {}, sources = {}, tiers = {} })))
+  local quiet = layout_stereo_time.build({ sections = { { name = 'Intro', start = 0, finish = 10 } }, sources = {}, tiers = {} })
+  assert(shapes.validate(quiet) and #quiet.missing == 0)
+end)
+
+test('stereo over time tells sources apart without color and labels bands without collisions', function()
+  local doc = layout_stereo_time.build(stereo_project(), { section = 4 })
+  local look_of = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local name = s.id:sub(8)
+      assert(look_of[name] == nil or look_of[name] == look_key(s), name .. ' bands disagree on their look')
+      look_of[name] = look_key(s)
+    end
+  end
+  local swatches = 0
+  for i, s in ipairs(doc.shapes) do
+    local prev = doc.shapes[i - 1]
+    if s.kind == 'text' and look_of[s.text] and prev and prev.kind == 'rect' and not prev.id and prev.w == 24 then
+      assert(look_key(prev) == look_of[s.text], 'key swatch for ' .. s.text .. ' does not match its bands')
+      swatches = swatches + 1
+    end
+  end
+  assert(swatches >= 8, 'key swatches: ' .. swatches)
+  local ok, n = box_labels_ok(doc)
+  assert(ok, n)
+  assert(n >= 4, 'expected several band labels, got ' .. tostring(n))
+  assert(has_text(doc, 'Vocals, Vocals DT'), 'identical vocal bands should share one label')
+  write_svg(doc, 'stereo-verse3.svg')
+
+  local p = stereo_project()
+  for _, s in ipairs(p.sources) do
+    if s.name ~= 'Vocals' and s.name ~= 'Bass' then s.hide_stereo_time = true end
+  end
+  local picked = layout_stereo_time.build(p, { section = 3 })
+  local rects = source_rects(picked)
+  assert(rects.Vocals and rects.Bass and not rects.Keys and not has_text(picked, 'Keys') and #picked.missing == 0)
+end)
+
+test('stereo over time can stack one panel per tier', function()
+  local p = stereo_project('measures')
+  local doc = layout_stereo_time.build(p, { section = 4, panels = 'tiers' })
+  assert(shapes.validate(doc))
+  assert(has_text(doc, 'Drums') and has_text(doc, 'Other sources'), 'tier headings')
+  assert(#find_all(doc, function(s) return s.kind == 'text' and s.text == 'L' end) == 2, 'an L / C / R axis per tier')
+  local rects = source_rects(doc)
+  local lowest_untiered = 0
+  for name, list in pairs(rects) do
+    if name ~= 'Kick' and name ~= 'Snare' and name ~= 'Hi-hat' and name ~= 'Toms' then
+      for _, r in ipairs(list) do lowest_untiered = math.max(lowest_untiered, r.y + r.h) end
+    end
+  end
+  for _, name in ipairs({ 'Kick', 'Snare', 'Hi-hat' }) do
+    assert(rects[name][1].y > lowest_untiered, name .. ' should sit in the Drums panel below')
+  end
+  local single = layout_stereo_time.build(p, { section = 4 })
+  assert(doc.height > single.height and not has_text(single, 'Drums'))
+  write_svg(doc, 'stereo-tiers.svg')
+  write_file('stereo-tiers.drawio', drawio.render(doc))
+  -- No tier folders: one panel, no headings.
+  p.tiers = {}
+  for _, s in ipairs(p.sources) do s.tier = nil end
+  assert(not has_text(layout_stereo_time.build(p, { section = 4, panels = 'tiers' }), 'Other sources'))
+end)
+
+test('stereo over time covers a run of sections or the whole song', function()
+  local p = stereo_project('measures')
+  local function sections_and_dividers(doc)
+    local strip, dashed = {}, 0
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^section:') then strip[#strip + 1] = s.id:sub(9) end
+      if s.kind == 'line' and s.dash and s.x1 == s.x2 then dashed = dashed + 1 end
+    end
+    return strip, dashed
+  end
+  local one = layout_stereo_time.build(p, { section = 3 })
+  local strip, base_dashed = sections_and_dividers(one)
+  assert(#strip == 1 and strip[1] == 'Verse 2' and base_dashed == 0)
+
+  local run = layout_stereo_time.build(p, { from = 2, to = 3 })
+  assert(shapes.validate(run))
+  local first = p.sections[2]
+  assert(run.title:find('Stereo Location: ' .. first.name .. ' to Verse 2, mm. ', 1, true), run.title)
+  local dashed
+  strip, dashed = sections_and_dividers(run)
+  assert(#strip == 2 and strip[1] == first.name and strip[2] == 'Verse 2', table.concat(strip, ', '))
+  assert(dashed == 1, 'one dashed line at the section boundary')
+  assert(#source_rects(run)['Keys'] == 1, 'the split Keys item stays one band across the boundary')
+  assert(section_labels_fit(run))
+
+  local song = layout_stereo_time.build(p, { whole = true })
+  assert(shapes.validate(song))
+  assert(song.title == 'Stereo Location: Whole song', song.title)
+  strip = sections_and_dividers(song)
+  assert(#strip == #p.sections and song.width > run.width, 'whole song: every section, wider figure')
+  assert(#source_rects(song)['Hi-hat'] == 2, 'the Hi-hat gap shows')
+  assert(box_labels_ok(song))
+  write_svg(song, 'stereo-whole-song.svg')
+  write_svg(run, 'stereo-run.svg')
+  write_file('stereo-whole-song.drawio', drawio.render(song))
+
+  local figs = layout_stereo_time.build_all(p, { cover = 'range', from = 2, to = 3 })
+  assert(#figs == 1 and figs[1].label == first.name .. ' to Verse 2' and not figs[1].section)
+  figs = layout_stereo_time.build_all(p, { cover = 'range', from = 3, to = 3 })
+  assert(#figs == 1 and figs[1].label == 'Verse 2' and figs[1].doc.title:find('Location: Verse 2, mm. ', 1, true))
+  figs = layout_stereo_time.build_all(p, { cover = 'song', panels = 'tiers' })
+  assert(#figs == 1 and figs[1].label == 'whole song' and has_text(figs[1].doc, 'Drums'))
+  write_svg(figs[1].doc, 'stereo-whole-song-tiers.svg')
+  figs = layout_stereo_time.build_all(p)
+  assert(#figs == #p.sections and figs[2].section == p.sections[2], 'default is one figure per section')
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
