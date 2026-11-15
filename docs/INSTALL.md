@@ -34,19 +34,10 @@ The file has to match REAPER, not just your computer. These match unless you wen
 
 1. Go to [reapack.com](https://reapack.com/) and download the file for your computer from the table above. On a Mac it's under **macOS**; on Windows it's under **Windows**.
 2. In REAPER, choose **Options > Show REAPER resource path in explorer/finder...**. A Finder or File Explorer window opens on REAPER's resource folder.
-
-   > **Screenshot needed (macOS and Windows):** REAPER's Options menu open, with "Show REAPER resource path in explorer/finder..." highlighted.
-
 3. In that folder, open the **UserPlugins** folder.
 4. Move the file you downloaded into **UserPlugins**. Put it directly inside UserPlugins, not in a folder within it, and don't rename it.
-
-   > **Screenshot needed (macOS and Windows):** the UserPlugins folder with the ReaPack file inside it.
-
 5. Quit REAPER and open it again.
 6. When REAPER opens, ReaPack shows its **Manage repositories** window. The list already includes **ReaTeam Extensions**, which is where ReaImGui comes from. Click **OK**.
-
-   > **Screenshot needed (macOS and Windows):** ReaPack's first-launch Manage repositories window, with ReaTeam Extensions visible in the list.
-
 7. Check that REAPER now has an **Extensions > ReaPack** menu. If it does, ReaPack is installed.
 
 ### On a Mac, if ReaPack doesn't appear
@@ -56,8 +47,6 @@ Macs block files downloaded from the internet until you approve them. ReaPack's 
 1. Open REAPER once with ReaPack in UserPlugins (you did this in step 5). If macOS shows a warning that it can't open `reaper_reapack-arm64.dylib` (or the x86_64 file), close the warning.
 2. Open **System Settings > Privacy & Security** and scroll down. You should see a note about the ReaPack file with an **Open Anyway** button (on older macOS, it's **System Preferences > Security & Privacy** and the button says **Allow Anyway**).
 3. Click it, confirm with your password if asked, and restart REAPER. If REAPER asks again whether to open the file, choose **Open**.
-
-> **Screenshot needed (macOS):** the macOS warning that appears when REAPER first loads the ReaPack file, and the Privacy & Security page with the Open Anyway button. Take both on a Mac that hasn't run ReaPack before. The exact wording depends on the macOS version, so note which version the screenshot comes from.
 
 If you're comfortable with Terminal, this does the same thing as Open Anyway. It removes the "downloaded from the internet" mark from the file. Quit REAPER first, then run (use `x86_64` instead of `arm64` on an Intel Mac):
 
@@ -72,9 +61,6 @@ You only do this for ReaPack. Files that ReaPack downloads for you, including Re
 1. In REAPER, choose **Extensions > ReaPack > Browse packages...**.
 2. In the **Filter** box at the top, type `ReaImGui`.
 3. Find the package named **ReaImGui: ReaScript binding for Dear ImGui**, from the **ReaTeam Extensions** repository. Right-click it and choose **Install** followed by a version number (for example, Install v0.10.0.5).
-
-   > **Screenshot needed (macOS and Windows):** the Browse packages window filtered to "ReaImGui", with the right-click menu open on the ReaImGui package and "Install" highlighted.
-
 4. Click **Apply** at the bottom right. ReaPack downloads ReaImGui.
 5. ReaPack shows a notice: "One or more native REAPER extensions were installed. These newly installed files won't be loaded until REAPER is restarted." Click **OK**, then close the Browse packages window.
 
@@ -88,15 +74,8 @@ Quit REAPER and open it again. ReaImGui only loads when REAPER starts.
 2. Move that whole folder somewhere it will stay. A good place is the **Scripts** folder inside REAPER's resource folder (**Options > Show REAPER resource path in explorer/finder...**, then open **Scripts**). Keep all the `.lua` files together in one folder. The tool needs every one of them, and it looks for them next to `MUS109_Mix_Diagrams.lua`.
 3. In REAPER, choose **Actions > Show action list...**.
 4. Click **New action...** at the bottom of the action list and choose **Load ReaScript...**.
-
-   > **Screenshot needed (macOS and Windows):** the action list with the New action... menu open and "Load ReaScript..." highlighted.
-
 5. Go to the folder from step 2, select `MUS109_Mix_Diagrams.lua`, and click **Open**. The tool now appears in the action list as **Script: MUS109_Mix_Diagrams.lua**.
 6. Select it and click **Run** (or **Run/close**, which also closes the action list). The MUS 109 Mix Diagrams panel opens.
-
-   > **Screenshot needed (macOS and Windows):** the action list showing "Script: MUS109_Mix_Diagrams.lua" selected, with the Run button visible.
-
-   > **Screenshot needed (macOS and Windows):** the MUS 109 Mix Diagrams panel open in an empty project.
 
 You only load the script once. Next time, open **Actions > Show action list...**, type `MUS109` in the **Filter** box, and run it from there. You can also give it a keyboard shortcut or toolbar button, like any other action.
 
