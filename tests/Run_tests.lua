@@ -749,6 +749,217 @@ test('freq over time covers a run of sections or the whole song', function()
   assert(#layout_freq_time.build_all(p) == #p.sections, 'default is one figure per section')
 end)
 
+-- ---------------------------------------------------------------- holistic environment (pure)
+
+local layout_holistic = dofile(bundle .. 'layout_holistic.lua')
+
+-- "Fire" with stereo positions and distances, loosely after the Waxahatchee sound stage.
+local function space_project(timebase)
+  local p = fire_project(timebase)
+  local values = {
+    ['String Synth'] = { pan_l = -40, pan_r = 40, distance = 5 },
+    ['Bass'] = { pan_l = -8, pan_r = 8, distance = 5 },       -- in front of the synth's span: its own lane
+    ['Keys'] = { pan_l = -20, pan_r = 25, distance = 4 },
+    ['Hi-hat'] = { pan_l = -6, pan_r = -3, distance = 4 },    -- name wider than its box
+    ['Toms'] = { pan_l = -40, pan_r = 40, distance = 3 },
+    ['Guitar 1'] = { pan_l = -40, pan_r = -30, distance = 3 },
+    ['Guitar 2'] = { pan_l = 30, pan_r = 40, distance = 3 },  -- shares Guitar 1's lane
+    ['Kick'] = { pan_l = -2, pan_r = 2, distance = 2 },
+    ['Snare'] = { pan_l = 3, pan_r = 6, distance = 2 },       -- names would collide with Kick's
+    ['Vocals BG'] = { pan_l = -5, pan_r = 5, distance = 2 },
+    ['Vocals DT'] = { pan_l = -15, pan_r = 15, distance = 1 },
+    ['Vocals'] = { pan_l = -6, pan_r = 6, distance = 1 },
+    ['Low Synth'] = {},                                       -- plays, but nothing set yet
+  }
+  for _, src in ipairs(p.sources) do
+    for _, s in ipairs(src.states) do s.attrs, s.unset = attrs.normalize(values[src.name] or {}) end
+  end
+  return p
+end
+
+-- Rough bounding box of a text shape, using the same width estimate the layouts use.
+local function text_box(t)
+  local w = shapes.text_width(t.text, t.size)
+  local x = t.anchor == 'middle' and t.x - w / 2 or (t.anchor == 'end' and t.x - w or t.x)
+  local shift = ({ middle = 0.35, top = 0.8, bottom = -0.22 })[t.baseline or 'alphabetic'] or 0
+  local base = t.y + shift * t.size
+  return { x = x, y = base - 0.75 * t.size, w = w, h = t.size }
+end
+
+local function overlaps(a, b, eps)
+  eps = eps or 0.5
+  return a.x < b.x + b.w - eps and b.x < a.x + a.w - eps and a.y < b.y + b.h - eps and b.y < a.y + a.h - eps
+end
+
+-- The stage's walls: {back, front, left, right} lines, found by their solid ink stroke.
+local function stage_walls(doc)
+  local walls = find_all(doc, function(s) return s.kind == 'line' and s.stroke == palette.INK and not s.dash end)
+  local out, flat = {}, {}
+  for _, l in ipairs(walls) do
+    if l.y1 == l.y2 and math.abs(l.x2 - l.x1) > 100 then flat[#flat + 1] = l -- not the listener's arms
+    elseif l.x1 ~= l.x2 and l.y1 ~= l.y2 then
+      if l.x1 < doc.width / 2 then out.left = l else out.right = l end
+    end
+  end
+  table.sort(flat, function(a, b) return a.y1 < b.y1 end)
+  out.back, out.front = flat[1], flat[2]
+  return out
+end
+
+local function wall_x(l, y) return l.x1 + (l.x2 - l.x1) * (y - l.y1) / (l.y2 - l.y1) end
+
+test('holistic stage places sources by distance and stereo position', function()
+  local doc = layout_holistic.build(space_project(), { section = 3 })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Holistic Environment: Verse 2 (1:02-1:31)', doc.title)
+  local b = boxes_of(doc)
+  for _, n in ipairs({ 'String Synth', 'Bass', 'Keys', 'Hi-hat', 'Guitar 1', 'Guitar 2', 'Kick', 'Snare', 'Vocals' }) do
+    assert(b[n], 'no box for ' .. n)
+    assert(has_text(doc, n), 'no label for ' .. n)
+  end
+  assert(not b['Toms'] and not b['Vocals DT'] and not b['Vocals BG'] and not b['Low Synth'], 'only what plays in Verse 2')
+  -- Back (5) at the top, front (1) at the bottom.
+  assert(b['String Synth'].y < b['Keys'].y and b['Keys'].y < b['Guitar 1'].y and b['Guitar 1'].y < b['Kick'].y
+    and b['Kick'].y < b['Vocals'].y, 'rows run from far at the top to near at the bottom')
+  -- Overlapping images at one distance stack; images that clear each other share a lane.
+  assert(b['Bass'].y ~= b['String Synth'].y and b['Hi-hat'].y ~= b['Keys'].y, 'overlaps stack')
+  assert(b['Guitar 1'].y == b['Guitar 2'].y, 'the two guitars share a lane')
+  assert(b['Kick'].y ~= b['Snare'].y, 'Kick and Snare names would collide, so they stack')
+  -- Mirror-image pans sit symmetrically about the center line.
+  local cx = doc.width / 2
+  assert(math.abs((cx - b['Guitar 1'].x) - (b['Guitar 2'].x + b['Guitar 2'].w - cx)) < 0.01, 'guitars mirror')
+  assert(b['String Synth'].w > b['Keys'].w and b['Keys'].w > b['Bass'].w, 'wider images make wider boxes')
+  assert(b['Hi-hat'].w >= layout_holistic.DEFAULTS.min_box_w - 1e-6)
+  -- Nothing overlaps: no two boxes, no label over another source's box or another label.
+  local rects, names = {}, {}
+  for n, r in pairs(b) do rects[#rects + 1] = { name = n, r = r } end
+  for _, t in ipairs(find_all(doc, function(s) return s.kind == 'text' and b[s.text] end)) do
+    names[#names + 1] = { name = t.text, r = text_box(t), t = t }
+  end
+  for i, a in ipairs(rects) do
+    for j = i + 1, #rects do assert(not overlaps(a.r, rects[j].r), a.name .. ' overlaps ' .. rects[j].name) end
+    for _, l in ipairs(names) do
+      if l.name ~= a.name then assert(not overlaps(a.r, l.r), l.name .. ' label covers ' .. a.name) end
+    end
+  end
+  for i, a in ipairs(names) do
+    for j = i + 1, #names do assert(not overlaps(a.r, names[j].r), a.name .. ' label hits ' .. names[j].name) end
+    -- A name that fits stays in its box with no halo; one beside it gets the floor's color.
+    local r = b[a.name]
+    local inside = a.r.w + 8 <= r.w + 1e-6 -- the layout keeps 4 px either side
+    assert(inside == (a.t.halo == nil), a.name .. ': halo only on names outside their box')
+    if not inside then assert(not overlaps(a.r, r), a.name .. ' is set beside its box, not over it') end
+  end
+  -- Names beside a box go away from the center line; a box across the center puts it right.
+  local function label_of(n) return find_all(doc, function(s) return s.kind == 'text' and s.text == n end)[1] end
+  assert(label_of('Hi-hat').anchor == 'end' and label_of('Hi-hat').x <= b['Hi-hat'].x, 'Hi-hat name left of its box')
+  assert(label_of('Kick').anchor == 'start' and label_of('Kick').x >= b['Kick'].x + b['Kick'].w, 'Kick name right')
+  assert(label_of('Vocals').anchor == 'middle' and label_of('Vocals').halo == nil, 'a fitting name stays inside')
+  -- Labels come after every box and line.
+  local last_shape, first_label = 0, math.huge
+  for i, s in ipairs(doc.shapes) do
+    if s.kind ~= 'text' then last_shape = i end
+    if s.kind == 'text' and b[s.text] then first_label = math.min(first_label, i) end
+  end
+  assert(first_label > last_shape, 'source names are drawn last')
+  -- Listener dot below the stage, centered, with the dotted center line running from it.
+  local head = find_all(doc, function(s) return s.id == 'listener' end)[1]
+  local walls = stage_walls(doc)
+  assert(head and head.kind == 'circle' and math.abs(head.cx - cx) < 0.01 and head.cy > walls.front.y1, 'listener')
+  assert(has_text(doc, 'Listener'))
+  local center = find_all(doc, function(s) return s.kind == 'line' and s.dash and s.x1 == cx and s.x2 == cx end)
+  assert(#center == 1 and center[1].y1 == head.cy and center[1].y2 == walls.back.y1, 'center line: listener to back wall')
+  -- Speaker guides run from the 30-degree points of the front edge to those of the back wall.
+  local guides = find_all(doc, function(s) return s.kind == 'line' and s.stroke == palette.GUIDE end)
+  assert(#guides == 2, 'two speaker guides')
+  for _, g in ipairs(guides) do
+    local function u(x, l) return (x - cx) / ((l.x2 - l.x1) / 2) end
+    assert(math.abs(math.abs(u(g.x1, walls.front)) - 30 / 45) < 1e-6 and math.abs(math.abs(u(g.x2, walls.back)) - 30 / 45) < 1e-6)
+    assert(g.y1 == walls.front.y1 and g.y2 == walls.back.y1)
+  end
+  assert(walls.back.x2 - walls.back.x1 > walls.front.x2 - walls.front.x1, 'stage widens toward the back')
+  for _, d in ipairs({ '1 Close', '3 Middle', '5 Far', '45° L', '30° L', '30° R', '45° R' }) do assert(has_text(doc, d), d) end
+  -- The floor is banded by distance; a row with stacked lanes is a taller band.
+  local band = {}
+  for _, s in ipairs(find_all(doc, function(s) return s.kind == 'polygon' end)) do band[s.id] = s.points[6] - s.points[2] end
+  assert(band['distance:1'] and band['distance:3'] and band['distance:5'] and not band['distance:2'], 'odd rows banded')
+  assert(band['distance:5'] > band['distance:3'], 'two lanes make a taller band')
+  -- Low Synth plays here with nothing set: listed under both notes, not drawn.
+  assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth')
+  assert(has_text(doc, 'No stereo position set for: Low Synth') and has_text(doc, 'No distance set for: Low Synth'))
+  write_svg(doc, 'holistic-verse2.svg')
+  write_file('holistic-verse2.drawio', drawio.render(doc))
+end)
+
+test('holistic stage scales stereo position by the stage width at each depth', function()
+  local function src(name, d)
+    local values, unset = attrs.normalize({ pan_l = -45, pan_r = 45, distance = d })
+    return { name = name, states = { { start = 0, finish = 10, attrs = values, unset = unset } } }
+  end
+  local doc = layout_holistic.build({ sources = { src('Far', 5), src('Middle', 3), src('Near', 1) } })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Holistic Environment: Whole song', 'no sections: the whole song')
+  local b, walls = boxes_of(doc), stage_walls(doc)
+  assert(walls.left and walls.right and walls.back and walls.front, 'four walls')
+  for _, n in ipairs({ 'Far', 'Middle', 'Near' }) do
+    local r = b[n]
+    local y = r.y + r.h
+    assert(math.abs(r.x - wall_x(walls.left, y)) < 0.01 and math.abs(r.x + r.w - wall_x(walls.right, y)) < 0.01,
+      n .. ': a +/-45 image meets both walls at its bottom edge')
+    assert(r.x >= wall_x(walls.left, r.y) - 0.01, n .. ': and stays inside the stage at its top edge')
+  end
+  assert(b['Far'].w > b['Middle'].w and b['Middle'].w > b['Near'].w, 'the stage widens toward the back')
+  assert(#doc.missing == 0 and not has_text(doc, 'No distance set for: '))
+end)
+
+test('holistic stage notes sources missing only one value, and builds one figure per section', function()
+  local p = space_project('measures')
+  for _, s in ipairs(p.sources) do
+    if s.name == 'Vocals' then s.states[1].attrs, s.states[1].unset = attrs.normalize({ pan_l = -6, pan_r = 6 }) end
+    if s.name == 'Kick' then s.states[1].attrs, s.states[1].unset = attrs.normalize({ distance = 2 }) end
+  end
+  local doc = layout_holistic.build(p, { section = 3 })
+  assert(doc.title == 'Holistic Environment: Verse 2, mm. 32-45 (1:02-1:31)', doc.title)
+  local b = boxes_of(doc)
+  assert(not b['Vocals'] and not b['Kick'] and b['Snare'])
+  assert(#doc.missing == 3 and doc.missing[1] == 'Low Synth' and doc.missing[2] == 'Vocals' and doc.missing[3] == 'Kick',
+    'missing in folder order: ' .. table.concat(doc.missing, ', '))
+  assert(has_text(doc, 'No stereo position set for: Low Synth, Kick'))
+  assert(has_text(doc, 'No distance set for: Low Synth, Vocals'))
+
+  local figs = layout_holistic.build_all(space_project())
+  assert(#figs == #p.sections and figs[5].section.name == 'Verse 4')
+  local v4 = boxes_of(figs[5].doc)
+  assert(v4['Toms'] and v4['Vocals DT'] and v4['Guitar 1'] and v4['Toms'].y ~= v4['Guitar 1'].y, 'Verse 4 adds toms')
+  for _, f in ipairs(figs) do assert(shapes.validate(f.doc), f.section.name) end
+  write_svg(figs[5].doc, 'holistic-verse4.svg')
+  write_svg(figs[6].doc, 'holistic-outro.svg')
+
+  local empty = layout_holistic.build({ sources = {} })
+  assert(shapes.validate(empty) and #empty.missing == 0 and has_text(empty, 'Add sections and sources to draw the sound stage.'))
+  local quiet = layout_holistic.build({ sections = { { name = 'Gap', start = 500, finish = 510 } }, sources = space_project().sources })
+  assert(has_text(quiet, 'No source plays in this section yet. Mark spans on the Space tab.'))
+end)
+
+test('holistic stage keeps a long name inside the front edge and in draw.io', function()
+  local values, unset = attrs.normalize({ pan_l = 40, pan_r = 44, distance = 1 })
+  local name = 'A very long source name ' .. string.rep('that keeps going ', 8)
+  local doc = layout_holistic.build({ sources = { { name = name, states = { { start = 0, finish = 5, attrs = values,
+    unset = unset } } } } })
+  assert(shapes.validate(doc))
+  local walls = stage_walls(doc)
+  local label = find_all(doc, function(s) return s.kind == 'text' and s.text:sub(1, 6) == 'A very' end)[1]
+  assert(label and label.text ~= name and label.text:sub(-3) == '…', 'long name is shortened')
+  local box = text_box(label)
+  assert(box.x >= wall_x(walls.left, label.y) and box.x + box.w <= wall_x(walls.right, label.y), 'label inside the stage')
+  -- In draw.io a fitting name becomes its box's text; one beside it stays its own cell.
+  local xml = drawio.render(layout_holistic.build(space_project(), { section = 3 }))
+  assert(xml:find('value="String Synth"', 1, true) and xml:find('id="c', 1, true))
+  local cells = 0
+  for _ in xml:gmatch('value="Hi%-hat" style="text;') do cells = cells + 1 end
+  assert(cells == 1, 'Hi-hat sits beside its narrow box, so it stays a text cell')
+end)
+
 -- ---------------------------------------------------------------- draw.io (pure)
 
 test('drawio merges a centered label into its box and draws dashed lines', function()
