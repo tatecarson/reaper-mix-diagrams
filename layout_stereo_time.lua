@@ -163,7 +163,9 @@ local function gutter()
     local major = M.MAJOR[d]
     w = math.max(w, major and shapes.text_width(major, 12, 'bold') or shapes.text_width(M.tick_label(d), 9))
   end
-  w = math.max(w, shapes.text_width('Measures', 10), shapes.text_width('Sections', 11, 'bold'))
+  -- The time caption sits left of the first time label, which is centered on the axis.
+  w = math.max(w, shapes.text_width('Measures', 10) + shapes.text_width('0:00', 10) / 2,
+    shapes.text_width('Sections', 11, 'bold'))
   return math.ceil(w) + 16
 end
 
@@ -321,7 +323,13 @@ function M.build(project, opts)
             color = palette.MUTED })
     end
   end
-  add({ kind = 'text', x = x0 - 9, y = bottom + 8, text = caption, size = 10, anchor = 'end', baseline = 'top' })
+  -- Keep the caption clear of a time label centered on the axis itself.
+  local gap = 9
+  local tk1 = ticks[1]
+  if tk1 and tk1.label and x_of(tk1.t) - x0 < shapes.text_width(tk1.label, 10) / 2 + 4 then
+    gap = math.max(gap, shapes.text_width(tk1.label, 10) / 2 - (x_of(tk1.t) - x0) + 6)
+  end
+  add({ kind = 'text', x = x0 - gap, y = bottom + 8, text = caption, size = 10, anchor = 'end', baseline = 'top' })
 
   -- Section names underneath, with boundary times or measures (Fig 8.5).
   local below = bottom + 28

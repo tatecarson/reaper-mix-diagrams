@@ -242,7 +242,11 @@ function M.build_all(project, opts, build)
   end
   local out = {}
   for i = 1, math.max(#(project.sections or {}), 1) do
-    out[#out + 1] = { section = project.sections and project.sections[i], doc = build(project, with({ section = i })) }
+    -- The panel always passes its saved From/To; one figure per section must ignore them,
+    -- because span prefers from/to over section.
+    local o = with({ section = i })
+    o.from, o.to, o.whole = nil, nil, nil
+    out[#out + 1] = { section = project.sections and project.sections[i], doc = build(project, o) }
   end
   return out
 end

@@ -761,6 +761,10 @@ test('freq over time covers a run of sections or the whole song', function()
   figs = layout_freq_time.build_all(p, { cover = 'song' })
   assert(#figs == 1 and figs[1].label == 'whole song')
   assert(#layout_freq_time.build_all(p) == #p.sections, 'default is one figure per section')
+  -- The panel passes its saved From/To even for Each section; each figure must still
+  -- cover only its own section.
+  figs = layout_freq_time.build_all(p, { cover = 'sections', from = 1, to = 2 })
+  assert(#figs == #p.sections and figs[3].doc.title:find('Over Time: Verse 2, mm. ', 1, true), figs[3].doc.title)
 end)
 
 -- ---------------------------------------------------------------- draw.io (pure)
@@ -1106,6 +1110,19 @@ test('stereo over time covers a run of sections or the whole song', function()
   assert(#strip == #p.sections and song.width > run.width, 'whole song: every section, wider figure')
   assert(#source_rects(song)['Hi-hat'] == 2, 'the Hi-hat gap shows')
   assert(box_labels_ok(song))
+  -- The Time / Measures caption ends before the first time label, even one on the axis.
+  for _, d in ipairs({ song, layout_stereo_time.build(stereo_project('time'), { whole = true }) }) do
+    local cap = find_all(d, function(t) return t.kind == 'text' and (t.text == 'Time' or t.text == 'Measures') end)[1]
+    local first_label
+    for _, t in ipairs(d.shapes) do
+      if t.kind == 'text' and t.anchor == 'middle' and t.baseline == 'top' and math.abs(t.y - cap.y) < 0.01 then
+        if not first_label or t.x < first_label.x then first_label = t end
+      end
+    end
+    assert(first_label and cap.x <= first_label.x - shapes.text_width(first_label.text, 10) / 2 - 2,
+      ('%s caption runs into the first label %s'):format(cap.text, first_label and first_label.text or '?'))
+    assert(cap.x - shapes.text_width(cap.text, 10) >= 0, 'the caption stays on the page')
+  end
   write_svg(song, 'stereo-whole-song.svg')
   write_svg(run, 'stereo-run.svg')
   write_file('stereo-whole-song.drawio', drawio.render(song))
@@ -1119,6 +1136,9 @@ test('stereo over time covers a run of sections or the whole song', function()
   write_svg(figs[1].doc, 'stereo-whole-song-tiers.svg')
   figs = layout_stereo_time.build_all(p)
   assert(#figs == #p.sections and figs[2].section == p.sections[2], 'default is one figure per section')
+  figs = layout_stereo_time.build_all(p, { cover = 'sections', from = 1, to = 2 })
+  assert(figs[3].doc.title:find('Location: Verse 2, mm. ', 1, true) and figs[1].doc.title ~= figs[3].doc.title,
+    'each section gets its own figure even with a saved From/To')
 end)
 
 test('stereo over time slants a band where the image moves', function()
