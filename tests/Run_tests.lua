@@ -105,6 +105,23 @@ test('panel text boxes never use EnterReturnsTrue', function()
   end
 end)
 
+-- Tests can't click the panel either. BeginDisabled treats nil as a missing argument,
+-- which defaults to true, so `a and b` (nil when a is unset) disabled the "Moves during
+-- this span" checkbox for good. Every argument must be an expression that is always a
+-- boolean: `not x`, a comparison, or a literal.
+test('panel BeginDisabled calls always pass a boolean', function()
+  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua' }) do
+    for line in io.lines(bundle .. file) do
+      local arg = not line:match('^%s*%-%-') and line:match('BeginDisabled%(ctx,%s*([^%)]*)%)')
+      if arg then
+        local boolean = arg:match('^not ') or arg:match('[=~<>]=') or arg:match('[<>]')
+          or arg == 'true' or arg == 'false'
+        assert(boolean, ('%s: BeginDisabled(ctx, %s) may pass nil'):format(file, arg))
+      end
+    end
+  end
+end)
+
 test('without ReaImGui the entry script shows install steps and opens no window', function()
   local shown, report
   _G.reaper = fake({ MB = function(msg) shown = msg; return 1 end,
@@ -140,6 +157,20 @@ test('attrs normalize fills defaults, flags unset, orders ranges', function()
   assert(v.freq_lo == 100 and v.freq_hi == 5000 and v.pan_l == -20 and v.pan_r == 20)
   assert(v.distance == 3 and v.density == 3 and v.dynamic == 'mf')
   assert(unset.distance and unset.density and unset.dynamic and not unset.freq_lo and not unset.pan_l)
+end)
+
+test('attrs record a gradual pan as an end position', function()
+  local v, unset = attrs.normalize({ pan_l = 10, pan_r = 30 })
+  assert(unset.pan_l_end and unset.pan_r_end and not attrs.moves(v, unset), 'no end position: the image stays put')
+  local l, r = attrs.pan_at(v, unset, 0.5)
+  assert(l == 10 and r == 30)
+  v, unset = attrs.normalize({ pan_l = 10, pan_r = 30, pan_l_end = -10, pan_r_end = -40 })
+  assert(attrs.moves(v, unset) and v.pan_l_end == -40 and v.pan_r_end == -10, 'end edges are put in order too')
+  l, r = attrs.pan_at(v, unset, 0.25)
+  assert(l == 10 + (-40 - 10) * 0.25 and r == 30 + (-10 - 30) * 0.25)
+  v, unset = attrs.normalize({ pan_l_end = -10, pan_r_end = 0 })
+  assert(not attrs.moves(v, unset), 'an end position alone (no start) is not a move')
+  assert(attrs.decode('pan_l_end', attrs.encode('pan_l_end', -12.5)) == -12.5)
 end)
 
 local tmpdir = testdir .. 'tmp/'
@@ -747,6 +778,10 @@ test('freq over time covers a run of sections or the whole song', function()
   figs = layout_freq_time.build_all(p, { cover = 'song' })
   assert(#figs == 1 and figs[1].label == 'whole song')
   assert(#layout_freq_time.build_all(p) == #p.sections, 'default is one figure per section')
+  -- The panel passes its saved From/To even for Each section; each figure must still
+  -- cover only its own section.
+  figs = layout_freq_time.build_all(p, { cover = 'sections', from = 1, to = 2 })
+  assert(#figs == #p.sections and figs[3].doc.title:find('Over Time: Verse 2, mm. ', 1, true), figs[3].doc.title)
 end)
 
 -- ---------------------------------------------------------------- holistic environment (pure)
@@ -1010,6 +1045,367 @@ test('drawio form chart keeps row labels separate and merges section names', fun
   write_file('freq-verse2.drawio', drawio.render(layout_freq.build(freq_project(), { section = 3 })))
 end)
 
+-- ---------------------------------------------------------------- stereo location over time (pure)
+
+local layout_stereo_time = dofile(bundle .. 'layout_stereo_time.lua')
+local figure = dofile(bundle .. 'figure.lua')
+
+-- "Fire" with stereo locations (degrees, negative = left) and barlines every 2 s.
+local function stereo_project(timebase)
+  local p = fire_project(timebase)
+  local values = {
+    ['Keys'] = { { pan_l = -45, pan_r = -20 }, { pan_l = -45, pan_r = -20 } }, -- split, same place
+    ['String Synth'] = { { pan_l = -40, pan_r = 40 } },
+    ['Low Synth'] = { {} }, -- plays, but no stereo location set yet
+    ['Guitar 1'] = { { pan_l = -32, pan_r = -24 } },
+    ['Guitar 2'] = { { pan_l = 24, pan_r = 32 } },
+    ['Vocals DT'] = { { pan_l = -8, pan_r = 8 } },
+    ['Vocals BG'] = { { pan_l = -20, pan_r = 20 } },
+    ['Bass'] = { { pan_l = 0, pan_r = 0 } }, -- a point source
+    ['Kick'] = { { pan_l = -2, pan_r = 2 } },
+    ['Snare'] = { { pan_l = -6, pan_r = 4 } },
+    ['Hi-hat'] = { { pan_l = 10, pan_r = 20 }, { pan_l = 10, pan_r = 20 } },
+    ['Toms'] = { { pan_l = -25, pan_r = 25 } },
+  }
+  for _, src in ipairs(p.sources) do
+    if src.name == 'Vocals' then
+      -- The vocal widens partway through Verse 2.
+      src.states = { st(62, 75, { pan_l = -3, pan_r = 3 }), st(75, 165, { pan_l = -8, pan_r = 8 }) }
+    else
+      for i, state in ipairs(src.states) do
+        state.attrs, state.unset = attrs.normalize((values[src.name] or {})[i] or {})
+      end
+    end
+  end
+  for _, s in ipairs(p.sections) do
+    s.barlines = {}
+    for m = s.start_measure, s.end_measure + 1 do
+      local t = (m - 1) * 2
+      if t >= s.start and t <= s.finish then s.barlines[#s.barlines + 1] = { measure = m, time = t } end
+    end
+  end
+  return p
+end
+
+-- A shape's bounding box and area (rects and polygons).
+local function bbox(s)
+  if s.kind == 'rect' then return s.x, s.y, s.w, s.h, s.w * s.h end
+  local x0, y0, x1, y1, area = math.huge, math.huge, -math.huge, -math.huge, 0
+  local pts = s.points
+  for i = 1, #pts, 2 do
+    x0, x1, y0, y1 = math.min(x0, pts[i]), math.max(x1, pts[i]), math.min(y0, pts[i + 1]), math.max(y1, pts[i + 1])
+    local j = i + 2 > #pts and 1 or i + 2
+    area = area + pts[i] * pts[j + 1] - pts[j] * pts[i + 1]
+  end
+  return x0, y0, x1 - x0, y1 - y0, math.abs(area) / 2
+end
+
+-- Each source's band shapes of one kind ('rect' or 'polygon'), left to right.
+local function source_shapes(doc, kind)
+  local out = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') and s.kind == kind then
+      local n = s.id:sub(8)
+      out[n] = out[n] or {}
+      table.insert(out[n], s)
+    end
+  end
+  for _, list in pairs(out) do table.sort(list, function(a, b) return bbox(a) < bbox(b) end) end
+  return out
+end
+
+local function source_rects(doc)
+  local rects = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') and s.kind == 'rect' then
+      local n = s.id:sub(8)
+      rects[n] = rects[n] or {}
+      table.insert(rects[n], s)
+    end
+  end
+  for _, list in pairs(rects) do table.sort(list, function(a, b) return a.x < b.x end) end
+  return rects
+end
+
+local function look_key(s) return tostring(s.pattern) .. '/' .. tostring(s.dash and table.concat(s.dash, ' ')) end
+
+-- Box labels (the haloed texts) sit inside a box and never overlap each other.
+local function box_labels_ok(doc)
+  local labels = {}
+  for _, s in ipairs(doc.shapes) do if s.kind == 'text' and s.halo then labels[#labels + 1] = s end end
+  for i, a in ipairs(labels) do
+    local inside = false
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^source:') then
+        local x, y, w, h = bbox(s)
+        if a.x >= x and a.x + shapes.text_width(a.text, a.size) <= x + w and a.y >= y and a.y + a.size <= y + h then
+          inside = true
+        end
+      end
+    end
+    if not inside then return false, 'label outside every box: ' .. a.text end
+    for j = i + 1, #labels do
+      local b = labels[j]
+      local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
+      if a.x < b.x + wb and b.x < a.x + wa and a.y < b.y + b.size + 3 and b.y < a.y + a.size + 3 then
+        return false, ('labels overlap: %s / %s'):format(a.text, b.text)
+      end
+    end
+  end
+  return true, #labels
+end
+
+test('shared figure parts: section shading keeps song position, notes wrap, figures cover runs', function()
+  local p = fire_project()
+  local bar = timeline.section_bar({ sections = { p.sections[2], p.sections[3] } },
+    { x_of = function(t) return t end, y = 0, first_index = 2 })
+  local fills = {}
+  for _, s in ipairs(bar) do if s.kind == 'rect' then fills[#fills + 1] = s.fill end end
+  assert(fills[1] == palette.for_section(p.sections[2], 2) and fills[2] == palette.for_section(p.sections[3], 3))
+  local out = {}
+  local y = figure.missing_note(function(s) out[#out + 1] = s end, 'Not set for: ',
+    { 'Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo' }, 0, 10, 120)
+  assert(#out >= 2 and y == 10 + 15 * #out and out[1].text:find('^Not set for: '), 'note should wrap')
+  assert(figure.missing_note(function() error('nothing to add') end, 'x', {}, 0, 7, 100) == 7)
+  local t0, t1, secs, heading = timeline.span(p, { from = 2, to = 3 })
+  assert(t0 == 20 and t1 == 91 and #secs == 2 and secs[1].index == 2 and heading == 'Verse 1 to Verse 2 (0:20-1:31)')
+  assert(select(4, layout_freq_time.span(p, { from = 2, to = 3 })) == heading, 'old name still works')
+  assert(layout_freq.section_heading(p, p.sections[3]) == timeline.section_heading(p, p.sections[3]))
+end)
+
+test('stereo over time merges touching spans in the same place and clips to the window', function()
+  local states = { st(0, 10, { pan_l = -10, pan_r = 0 }), st(10, 20, { pan_l = -10, pan_r = 0 }),
+                   st(20, 30, { pan_l = -10, pan_r = 15 }), st(30, 40, { freq_lo = 100 }) }
+  local b, sounds = layout_stereo_time.blocks(states, 5, 35)
+  assert(sounds and #b == 2, 'blocks: ' .. #b)
+  assert(b[1].start == 5 and b[1].finish == 20 and b[1].l == -10 and b[1].r == 0 and b[2].start == 20 and b[2].r == 15)
+  b, sounds = layout_stereo_time.blocks(states, 50, 60)
+  assert(#b == 0 and not sounds)
+  b, sounds = layout_stereo_time.blocks(states, 31, 35)
+  assert(#b == 0 and sounds, 'a span with no stereo location still counts as sounding')
+end)
+
+test('stereo over time puts left at the top and labels L / C / R and degrees', function()
+  local y_of = layout_stereo_time.y_mapper(100, 280)
+  assert(y_of(-45) == 100 + layout_stereo_time.PAD and y_of(45) == 280 - layout_stereo_time.PAD)
+  assert(y_of(0) == 190 and y_of(-30) < y_of(0) and y_of(60) == y_of(45))
+  assert(layout_stereo_time.tick_label(-30) == 'L' and layout_stereo_time.tick_label(0) == 'C'
+    and layout_stereo_time.tick_label(30) == 'R' and layout_stereo_time.tick_label(-20) == '20°')
+end)
+
+test('stereo over time draws bands across the section with a key, section bar and missing note', function()
+  local doc = layout_stereo_time.build(stereo_project(), { section = 3 })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Stereo Location: Verse 2 (1:02-1:31)', doc.title)
+  local rects = source_rects(doc)
+  -- The vocal widens at 1:15: one outline whose edges step out there, with no seam.
+  local vocal = source_shapes(doc, 'polygon')['Vocals']
+  assert(vocal and #vocal == 1 and not rects['Vocals'], 'the widening vocal should be one shape')
+  local pts, x75 = vocal[1].points, nil
+  assert(#pts == 16, 'a step on each edge: ' .. #pts / 2 .. ' points')
+  x75 = pts[3]
+  assert(pts[5] == x75 and pts[6] < pts[4] and pts[11] == x75 and pts[12] > pts[14], 'both edges step outward at 1:15')
+  assert(math.abs((pts[2] + pts[16]) - (pts[8] + pts[10])) < 0.01, 'wider, still centered')
+  assert(#rects['Keys'] == 1 and not rects['Toms'] and not rects['Low Synth'] and not rects['Vocals BG'])
+  assert(rects['Guitar 1'][1].y + rects['Guitar 1'][1].h < rects['Guitar 2'][1].y, 'left guitar above right guitar')
+  assert(rects['Bass'][1].h >= 5 - 1e-6, 'a point source still shows')
+  local keys = rects['Keys'][1]
+  for _, list in pairs(rects) do
+    for _, r in ipairs(list) do
+      assert(r.x >= keys.x - 0.01 and r.x + r.w <= keys.x + keys.w + 0.01, 'band outside the section')
+      assert(r.fill_opacity and r.fill_opacity < 1, 'bands are see-through')
+    end
+  end
+  local last_area = math.huge
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local area = select(5, bbox(s))
+      assert(area <= last_area + 1e-6, 'bands should be drawn biggest first')
+      last_area = area
+    end
+  end
+  for _, name in ipairs({ 'L', 'C', 'R', '45°', '20°', '10°', 'Key', 'Vocals', 'Keys', 'Time', '1:05', 'Sections', '1:02' }) do
+    assert(has_text(doc, name), 'missing text ' .. name)
+  end
+  -- The section bar sits under the plot, as wide as the section.
+  local bar = find_all(doc, function(s) return s.id == 'section:Verse 2' end)[1]
+  assert(bar and bar.y > keys.y + keys.h and math.abs(bar.x - keys.x) < 0.01 and math.abs(bar.w - keys.w) < 0.01)
+  assert(section_labels_fit(doc))
+  assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth' and has_text(doc, 'No stereo location set for: Low Synth'))
+  assert(box_labels_ok(doc))
+  write_svg(doc, 'stereo-verse2.svg')
+  write_file('stereo-verse2.drawio', drawio.render(doc))
+
+  local m = layout_stereo_time.build(stereo_project('measures'), { section = 3 })
+  assert(has_text(m, 'Measures') and has_text(m, '32') and has_text(m, 'm. 32') and m.title:find('mm. 32-45', 1, true))
+  write_svg(m, 'stereo-measures.svg')
+  assert(#layout_stereo_time.build_all(stereo_project()) == 6)
+  assert(shapes.validate(layout_stereo_time.build({ sections = {}, sources = {}, tiers = {} })))
+  local quiet = layout_stereo_time.build({ sections = { { name = 'Intro', start = 0, finish = 10 } }, sources = {}, tiers = {} })
+  assert(shapes.validate(quiet) and #quiet.missing == 0)
+end)
+
+test('stereo over time tells sources apart without color and labels bands without collisions', function()
+  local doc = layout_stereo_time.build(stereo_project(), { section = 4 })
+  local look_of = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local name = s.id:sub(8)
+      assert(look_of[name] == nil or look_of[name] == look_key(s), name .. ' bands disagree on their look')
+      look_of[name] = look_key(s)
+    end
+  end
+  local swatches = 0
+  for i, s in ipairs(doc.shapes) do
+    local prev = doc.shapes[i - 1]
+    if s.kind == 'text' and look_of[s.text] and prev and prev.kind == 'rect' and not prev.id and prev.w == 24 then
+      assert(look_key(prev) == look_of[s.text], 'key swatch for ' .. s.text .. ' does not match its bands')
+      swatches = swatches + 1
+    end
+  end
+  assert(swatches >= 8, 'key swatches: ' .. swatches)
+  local ok, n = box_labels_ok(doc)
+  assert(ok, n)
+  assert(n >= 4, 'expected several band labels, got ' .. tostring(n))
+  assert(has_text(doc, 'Vocals, Vocals DT'), 'identical vocal bands should share one label')
+  write_svg(doc, 'stereo-verse3.svg')
+
+  local p = stereo_project()
+  for _, s in ipairs(p.sources) do
+    if s.name ~= 'Vocals' and s.name ~= 'Bass' then s.hide_stereo_time = true end
+  end
+  local picked = layout_stereo_time.build(p, { section = 3 })
+  local drawn = {}
+  for _, s in ipairs(picked.shapes) do if (s.id or ''):match('^source:') then drawn[s.id:sub(8)] = true end end
+  assert(drawn.Vocals and drawn.Bass and not drawn.Keys and not has_text(picked, 'Keys') and #picked.missing == 0)
+end)
+
+test('stereo over time can stack one panel per tier', function()
+  local p = stereo_project('measures')
+  local doc = layout_stereo_time.build(p, { section = 4, panels = 'tiers' })
+  assert(shapes.validate(doc))
+  assert(has_text(doc, 'Drums') and has_text(doc, 'Other sources'), 'tier headings')
+  assert(#find_all(doc, function(s) return s.kind == 'text' and s.text == 'L' end) == 2, 'an L / C / R axis per tier')
+  local rects = source_rects(doc)
+  local lowest_untiered = 0
+  for name, list in pairs(rects) do
+    if name ~= 'Kick' and name ~= 'Snare' and name ~= 'Hi-hat' and name ~= 'Toms' then
+      for _, r in ipairs(list) do lowest_untiered = math.max(lowest_untiered, r.y + r.h) end
+    end
+  end
+  for _, name in ipairs({ 'Kick', 'Snare', 'Hi-hat' }) do
+    assert(rects[name][1].y > lowest_untiered, name .. ' should sit in the Drums panel below')
+  end
+  local single = layout_stereo_time.build(p, { section = 4 })
+  assert(doc.height > single.height and not has_text(single, 'Drums'))
+  write_svg(doc, 'stereo-tiers.svg')
+  write_file('stereo-tiers.drawio', drawio.render(doc))
+  -- No tier folders: one panel, no headings.
+  p.tiers = {}
+  for _, s in ipairs(p.sources) do s.tier = nil end
+  assert(not has_text(layout_stereo_time.build(p, { section = 4, panels = 'tiers' }), 'Other sources'))
+end)
+
+test('stereo over time covers a run of sections or the whole song', function()
+  local p = stereo_project('measures')
+  local function sections_and_dividers(doc)
+    local strip, dashed = {}, 0
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^section:') then strip[#strip + 1] = s.id:sub(9) end
+      if s.kind == 'line' and s.dash and s.x1 == s.x2 then dashed = dashed + 1 end
+    end
+    return strip, dashed
+  end
+  local one = layout_stereo_time.build(p, { section = 3 })
+  local strip, base_dashed = sections_and_dividers(one)
+  assert(#strip == 1 and strip[1] == 'Verse 2' and base_dashed == 0)
+
+  local run = layout_stereo_time.build(p, { from = 2, to = 3 })
+  assert(shapes.validate(run))
+  local first = p.sections[2]
+  assert(run.title:find('Stereo Location: ' .. first.name .. ' to Verse 2, mm. ', 1, true), run.title)
+  local dashed
+  strip, dashed = sections_and_dividers(run)
+  assert(#strip == 2 and strip[1] == first.name and strip[2] == 'Verse 2', table.concat(strip, ', '))
+  assert(dashed == 1, 'one dashed line at the section boundary')
+  assert(#source_rects(run)['Keys'] == 1, 'the split Keys item stays one band across the boundary')
+  assert(section_labels_fit(run))
+
+  local song = layout_stereo_time.build(p, { whole = true })
+  assert(shapes.validate(song))
+  assert(song.title == 'Stereo Location: Whole song', song.title)
+  strip = sections_and_dividers(song)
+  assert(#strip == #p.sections and song.width > run.width, 'whole song: every section, wider figure')
+  assert(#source_rects(song)['Hi-hat'] == 2, 'the Hi-hat gap shows')
+  assert(box_labels_ok(song))
+  -- The Time / Measures caption ends before the first time label, even one on the axis.
+  for _, d in ipairs({ song, layout_stereo_time.build(stereo_project('time'), { whole = true }) }) do
+    local cap = find_all(d, function(t) return t.kind == 'text' and (t.text == 'Time' or t.text == 'Measures') end)[1]
+    local first_label
+    for _, t in ipairs(d.shapes) do
+      if t.kind == 'text' and t.anchor == 'middle' and t.baseline == 'top' and math.abs(t.y - cap.y) < 0.01 then
+        if not first_label or t.x < first_label.x then first_label = t end
+      end
+    end
+    assert(first_label and cap.x <= first_label.x - shapes.text_width(first_label.text, 10) / 2 - 2,
+      ('%s caption runs into the first label %s'):format(cap.text, first_label and first_label.text or '?'))
+    assert(cap.x - shapes.text_width(cap.text, 10) >= 0, 'the caption stays on the page')
+  end
+  write_svg(song, 'stereo-whole-song.svg')
+  write_svg(run, 'stereo-run.svg')
+  write_file('stereo-whole-song.drawio', drawio.render(song))
+
+  local figs = layout_stereo_time.build_all(p, { cover = 'range', from = 2, to = 3 })
+  assert(#figs == 1 and figs[1].label == first.name .. ' to Verse 2' and not figs[1].section)
+  figs = layout_stereo_time.build_all(p, { cover = 'range', from = 3, to = 3 })
+  assert(#figs == 1 and figs[1].label == 'Verse 2' and figs[1].doc.title:find('Location: Verse 2, mm. ', 1, true))
+  figs = layout_stereo_time.build_all(p, { cover = 'song', panels = 'tiers' })
+  assert(#figs == 1 and figs[1].label == 'whole song' and has_text(figs[1].doc, 'Drums'))
+  write_svg(figs[1].doc, 'stereo-whole-song-tiers.svg')
+  figs = layout_stereo_time.build_all(p)
+  assert(#figs == #p.sections and figs[2].section == p.sections[2], 'default is one figure per section')
+  figs = layout_stereo_time.build_all(p, { cover = 'sections', from = 1, to = 2 })
+  assert(figs[3].doc.title:find('Location: Verse 2, mm. ', 1, true) and figs[1].doc.title ~= figs[3].doc.title,
+    'each section gets its own figure even with a saved From/To')
+end)
+
+test('stereo over time slants a band where the image moves', function()
+  -- Like the piano in Fig 8.5: comes in on the right, sweeps left, then stays there.
+  local piano = { st(62, 70, { pan_l = 20, pan_r = 40 }),
+                  st(70, 80, { pan_l = 20, pan_r = 40, pan_l_end = -40, pan_r_end = -10 }),
+                  st(80, 91, { pan_l = -40, pan_r = -10 }) }
+  local b = layout_stereo_time.blocks(piano, 62, 91)
+  assert(#b == 3 and b[2].l == 20 and b[2].l2 == -40 and b[2].r2 == -10 and b[3].l == b[3].l2)
+  -- A window that cuts the move halfway cuts it where the image is at that moment.
+  b = layout_stereo_time.blocks(piano, 75, 91)
+  assert(b[1].start == 75 and b[1].l == -10 and b[1].r == 15 and b[1].l2 == -40, 'clipped move')
+
+  local p = stereo_project()
+  table.insert(p.sources, 1, { name = 'Piano', states = piano })
+  local doc = layout_stereo_time.build(p, { section = 3 })
+  assert(shapes.validate(doc))
+  local polys = find_all(doc, function(s) return s.id == 'source:Piano' end)
+  assert(#polys == 1 and polys[1].kind == 'polygon', 'in, sweep and settle: one shape')
+  local pts = polys[1].points
+  -- Top edge: still on the right, slanting up (leftward) for the move, then still again.
+  assert(#pts == 16 and pts[2] == pts[4] and pts[6] < pts[4] and pts[6] == pts[8], 'top edge: flat, slant, flat')
+  assert(pts[3] < pts[5] and pts[16] == pts[14] and pts[12] < pts[14], 'bottom edge slants too')
+  local x, _, w = bbox(polys[1])
+  assert(math.abs(w - source_rects(doc)['Keys'][1].w) < 0.01 and x == source_rects(doc)['Keys'][1].x, 'spans the section')
+
+  -- A jump across the stereo field stays two shapes, like Fig 8.5's separate voice blocks.
+  table.insert(p.sources, 2, { name = 'Shaker', states = { st(62, 70, { pan_l = -40, pan_r = -30 }),
+                                                          st(70, 91, { pan_l = 20, pan_r = 30 }) } })
+  local jump = layout_stereo_time.build(p, { section = 3 })
+  assert(#source_rects(jump)['Shaker'] == 2 and not source_shapes(jump, 'polygon')['Shaker'])
+  assert(select(1, box_labels_ok(jump)))
+  table.remove(p.sources, 2)
+  local out = drawio.render(doc)
+  assert(out:find('mxgraph.basic.polygon', 1, true), 'draw.io draws the slanted band as a polygon')
+  write_svg(doc, 'stereo-moving.svg')
+  write_file('stereo-moving.drawio', out)
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1148,7 +1544,8 @@ end)
 in_scratch_project('model round-trips state attributes on items', function(proj)
   local r = real
   local vocals = model.add_source(r, proj, 'Vocals')
-  local full = { pan_l = -12.5, pan_r = 8, distance = 1, freq_lo = 180, freq_hi = 4200, density = 4, dynamic = 'f' }
+  local full = { pan_l = -12.5, pan_r = 8, pan_l_end = -5, pan_r_end = 20, distance = 1, freq_lo = 180, freq_hi = 4200,
+                 density = 4, dynamic = 'f' }
   model.add_state(r, vocals, 10, 14.5, full)
   model.add_state(r, vocals, 2, 6, { freq_lo = 60 })
   local states = model.read(r, proj).sources[1].states
@@ -1315,6 +1712,17 @@ in_scratch_project('actions mark, split and set values on spans', function(proj)
   assert(actions.set_span_values(r, proj, { right }, { dynamic = false }))
   assert(model.read_state(r, right).unset.dynamic and model.read_state(r, item).attrs.dynamic == 'f')
   assert(#source_named(proj, 'Vocals').states == 2)
+
+  -- Splitting a gradual pan cuts it where the image is at the cursor.
+  assert(actions.set_span_values(r, proj, { right }, { pan_l = -20, pan_r = 0, pan_l_end = 10, pan_r_end = 30 }))
+  local _, _, last = actions.split_span(r, proj, right, 21) -- 3 s into a 12 s move: a quarter of the way
+  local a, b = model.read_state(r, right), model.read_state(r, last)
+  assert(a.attrs.pan_l == -20 and a.attrs.pan_l_end == -12.5 and a.attrs.pan_r_end == 7.5, 'left part ends where the cut is')
+  assert(b.attrs.pan_l == -12.5 and b.attrs.pan_r == 7.5 and b.attrs.pan_l_end == 10 and b.attrs.pan_r_end == 30,
+    'right part starts there and keeps the end')
+  assert(actions.set_span_values(r, proj, { last }, { pan_l_end = false, pan_r_end = false }))
+  local still = model.read_state(r, last)
+  assert(not attrs.moves(still.attrs, still.unset), 'clearing the end position stops the move')
 end)
 
 in_scratch_project('actions choose over-time sources, undoably, and keep the choice across tier moves', function(proj)
@@ -1336,6 +1744,15 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
   assert(source_named(proj, 'Vocals').hide_freq_time and source_named(proj, 'Pad').hide_freq_time)
   assert(actions.set_in_freq_time(r, proj, all, true))
   assert(not source_named(proj, 'Vocals').hide_freq_time and not source_named(proj, 'Pad').hide_freq_time)
+  -- Stereo location keeps its own choice.
+  assert(actions.set_in_stereo_time(r, proj, { source_named(proj, 'Pad').track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose stereo location sources')
+  assert(source_named(proj, 'Pad').hide_stereo_time and not source_named(proj, 'Pad').hide_freq_time,
+    'hiding from stereo location leaves frequency over time alone')
+  assert(actions.set_in_freq_time(r, proj, all, false))
+  assert(not source_named(proj, 'Vocals').hide_stereo_time, 'and the other way round')
+  assert(actions.set_in_stereo_time(r, proj, all, true))
+  assert(not source_named(proj, 'Pad').hide_stereo_time)
 end)
 
 local function file_text(path)
@@ -1346,7 +1763,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart and one frequency figure per section', function(proj)
+in_scratch_project('actions export the form chart, frequency and stereo location figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -1409,6 +1826,22 @@ in_scratch_project('actions export the form chart and one frequency figure per s
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'per-section figures survive')
   assert(actions.export_frequency_time(r, proj))
   assert(file_text(dir .. sep .. 'Frequency over time - Intro to Chorus.svg'), 'a per-section export keeps chosen-sections figures')
+
+  -- Stereo location: Vocals and Bass have no position yet, so the message names them.
+  ok, msg, info = actions.export_stereo(r, proj)
+  assert(ok and #info.files == 2 * #export.FORMATS and msg:find('Saved 2 stereo location figures', 1, true), msg)
+  assert(msg:find('No stereo location set yet for: Vocals (Intro, Chorus); Bass (Intro, Chorus); Pad (Chorus)', 1, true), msg)
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name == 'Vocals' then model.write_attrs(r, s.states[1].item, { pan_l = -5, pan_r = 5 }) end
+  end
+  ok, msg, info = actions.export_stereo(r, proj, { cover = 'song', panels = 'tiers' })
+  assert(ok and #info.files == #export.FORMATS and msg:find('Saved 1 stereo location figure', 1, true), msg)
+  local song = file_text(dir .. sep .. 'Stereo location - whole song.svg') or ''
+  assert(song:find('Stereo Location', 1, true) and song:find('>Vocals<', 1, true), 'whole-song stereo figure')
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg'), 'per-section stereo figures stay')
+  assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
+  ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
+  assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
 end)
 
 local function finish()
@@ -1445,8 +1878,9 @@ for _, spec in ipairs({ { 'Vocals', nil, '#b85450' }, { 'Keys', nil, '#d6b656' }
   if spec[1] == 'Vocals' then
     -- The Space, Frequency and Loudness tabs draw their controls for the selection: a
     -- part-set span shows both set values (stereo, frequency, dynamic) and 'not set'
-    -- ones (distance, density).
-    model.write_attrs(real, item, { pan_l = -18, pan_r = 6, freq_lo = 180, freq_hi = 4200, dynamic = 'mf' })
+    -- ones (distance, density). Its stereo image moves, so the move controls draw too.
+    model.write_attrs(real, item, { pan_l = -18, pan_r = 6, pan_l_end = 4, pan_r_end = 30, freq_lo = 180,
+                                    freq_hi = 4200, dynamic = 'mf' })
     real.SelectAllMediaItems(smoke_proj, false)
     real.SetMediaItemSelected(item, true)
   end

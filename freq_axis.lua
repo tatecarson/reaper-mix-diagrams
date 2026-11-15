@@ -6,6 +6,7 @@ local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local geom = dofile(here .. 'editor_geom.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -64,30 +65,11 @@ function M.hz_ticks(add, x, top, y_of)
   add({ kind = 'text', x = x + 7, y = top - 8, text = 'Hz', size = 9, color = palette.MUTED })
 end
 
--- Greedy word wrap to a pixel width.
-function M.wrap(text, width, size)
-  local lines, line = {}, ''
-  for word in text:gmatch('%S+') do
-    local try = line == '' and word or (line .. ' ' .. word)
-    if shapes.text_width(try, size) > width and line ~= '' then
-      lines[#lines + 1] = line
-      line = word
-    else
-      line = try
-    end
-  end
-  if line ~= '' then lines[#lines + 1] = line end
-  return lines
-end
+M.wrap = figure.wrap
 
 -- The "No frequency range set for: ..." note. Returns the y below it.
 function M.missing_note(add, missing, x, y, width)
-  if #missing == 0 then return y end
-  for _, line in ipairs(M.wrap('No frequency range set for: ' .. table.concat(missing, ', '), width, 11)) do
-    add({ kind = 'text', x = x, y = y, text = line, size = 11, italic = true, color = palette.MUTED })
-    y = y + 15
-  end
-  return y
+  return figure.missing_note(add, 'No frequency range set for: ', missing, x, y, width)
 end
 
 return M

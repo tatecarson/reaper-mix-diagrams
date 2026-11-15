@@ -14,6 +14,7 @@ M.ROOT_NAME = 'ANALYSIS'
 M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
+local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
 
 -- ---------------------------------------------------------------- helpers
 
@@ -166,6 +167,11 @@ function M.set_in_freq_time(r, tr, include)
   set_str(r, tr, FREQ_TIME, include and '' or 'hide')
 end
 
+-- The same for stereo location figures.
+function M.set_in_stereo_time(r, tr, include)
+  set_str(r, tr, STEREO_TIME, include and '' or 'hide')
+end
+
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
 -- closed are closed by the track before it instead.
 local function remove_track(r, proj, tr)
@@ -265,7 +271,9 @@ function M.add_state(r, source_track, start, finish, values)
 end
 
 -- Split a state at time t (strictly inside it). The right-hand part keeps the left
--- part's attributes, so a student only edits what changed. Returns the right item.
+-- part's attributes, so a student only edits what changed. A gradual pan is cut where it
+-- is at t: the left part ends there and the right part starts there, so the move reads
+-- the same as before. Returns the right item.
 function M.split_state(r, item, t)
   local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
   local finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH')
@@ -280,6 +288,12 @@ function M.split_state(r, item, t)
   for name, text in pairs(saved) do
     local ok, v = r.GetSetMediaItemInfo_String(right, ext_key(name), '', false)
     if not ok or v ~= text then r.GetSetMediaItemInfo_String(right, ext_key(name), text, true) end
+  end
+  local values, unset = attrs.normalize(saved)
+  if attrs.moves(values, unset) then
+    local l, h = attrs.pan_at(values, unset, (t - start) / (finish - start))
+    M.write_attrs(r, item, { pan_l_end = l, pan_r_end = h })
+    M.write_attrs(r, right, { pan_l = l, pan_r = h })
   end
   return right
 end
@@ -411,6 +425,7 @@ function M.read(r, proj)
         tier = k.level > 1 and folder_names[k.level - 1] or nil,
         states = read_states(r, k.track),
         hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
+        hide_stereo_time = get_str(r, k.track, STEREO_TIME) == 'hide',
       }
     end
   end

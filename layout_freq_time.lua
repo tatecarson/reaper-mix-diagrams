@@ -9,11 +9,10 @@
 -- way in the key, and boxes carry their names directly where there is room. Sources the
 -- student left out (source.hide_freq_time) are not drawn.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
-local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local axis = dofile(here .. 'freq_axis.lua')
-local snapshot = dofile(here .. 'layout_freq_snapshot.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -23,56 +22,15 @@ M.DEFAULTS = {
   plot_h = 360,
   margin = 24,
   fill_opacity = 0.4,
-  min_label_px = 28, -- closest two measure numbers may sit on the time axis
   box_label_size = 10,
 }
 
-local TIME_STEPS = { 1, 2, 5, 10, 15, 20, 30, 60, 120, 300 }
-
--- Non-color looks, given to sources in folder order: 8 distinct before repeating.
-M.LOOKS = {
-  {},
-  { pattern = 'hatch' },
-  { pattern = 'dots' },
-  { pattern = 'crosshatch' },
-  { dash = { 5, 3 } },
-  { pattern = 'hatch', dash = { 5, 3 } },
-  { pattern = 'dots', dash = { 5, 3 } },
-  { pattern = 'crosshatch', dash = { 5, 3 } },
-}
-
-function M.look(i) return M.LOOKS[(i - 1) % #M.LOOKS + 1] end
-
--- Place labels inside boxes, top-left first, moving down to avoid labels already placed;
--- a label that doesn't fit anywhere in its box is left off (the key still names it).
--- items: {box = rect, text}. Returns text shapes.
-function M.place_labels(items, size)
-  local placed, out = {}, {}
-  local h = size + 3
-  local function free(x, y, w)
-    for _, p in ipairs(placed) do
-      if x < p.x + p.w and p.x < x + w and y < p.y + h and p.y < y + h then return false end
-    end
-    return true
-  end
-  for _, it in ipairs(items) do
-    local b = it.box
-    local w = shapes.text_width(it.text, size) + 4
-    if w <= b.w - 6 and h <= b.h - 4 then
-      local y = b.y + 3
-      while y + h <= b.y + b.h - 1 do
-        if free(b.x + 4, y, w) then
-          placed[#placed + 1] = { x = b.x + 4, y = y, w = w }
-          out[#out + 1] = { kind = 'text', x = b.x + 5, y = y, text = it.text, size = size, baseline = 'top',
-                            halo = '#ffffff' }
-          break
-        end
-        y = y + h
-      end
-    end
-  end
-  return out
-end
+-- Shared with the other figures over time (figure.lua, timeline.lua).
+M.LOOKS = figure.LOOKS
+M.look = figure.look
+M.place_labels = figure.place_labels
+M.time_ticks = timeline.time_ticks
+M.span = timeline.span
 
 -- A source's states inside [t0, t1] as boxes {start, finish, lo, hi}: clipped to the
 -- window, states with no range skipped, and touching states with the same range merged
@@ -101,72 +59,6 @@ function M.blocks(states, t0, t1)
   return out, sounds
 end
 
--- Ticks for the time axis: {t, label?} plus the axis caption. Measure numbers when the
--- project labels measures and the section has barlines (thinned so labels don't collide),
--- otherwise round-second steps.
-function M.time_ticks(project, sec, t0, t1, plot_w)
-  local px_per_s = plot_w / (t1 - t0)
-  if project.timebase == 'measures' and sec and sec.barlines and #sec.barlines > 1 then
-    local bars = sec.barlines
-    local measure_px = (bars[#bars].time - bars[1].time) / (#bars - 1) * px_per_s
-    local every = 1
-    while measure_px * every < M.DEFAULTS.min_label_px and every < 64 do every = every * 2 end
-    local ticks = {}
-    for i, b in ipairs(bars) do
-      ticks[#ticks + 1] = { t = b.time, label = (i - 1) % every == 0 and tostring(b.measure) or nil }
-    end
-    return ticks, 'Measures'
-  end
-  local step = TIME_STEPS[#TIME_STEPS]
-  for _, s in ipairs(TIME_STEPS) do
-    if s * px_per_s >= 60 then step = s; break end
-  end
-  local ticks = {}
-  local t = math.ceil(t0 / step - 1e-9) * step
-  while t <= t1 + 1e-9 do
-    ticks[#ticks + 1] = { t = t, label = timeline.fmt_time(t) }
-    t = t + step
-  end
-  return ticks, 'Time'
-end
-
-local function message_doc(title, message)
-  return { width = 480, height = 120, title = title, background = '#ffffff', missing = {}, shapes = {
-    { kind = 'text', x = 240, y = 40, text = title, size = 16, weight = 'bold', anchor = 'middle' },
-    { kind = 'text', x = 240, y = 76, text = message, size = 12, anchor = 'middle', color = palette.MUTED },
-  } }
-end
-
--- What a figure covers. opts.whole: the whole song. opts.from / opts.to: a run of
--- sections (indices, inclusive). Otherwise opts.section (index, default 1).
--- Returns t0, t1, the sections inside as {sec, index} in order, and a heading.
-function M.span(project, opts)
-  opts = opts or {}
-  local sections = project.sections or {}
-  if #sections == 0 or opts.whole then
-    local t0, t1 = timeline.extent(project)
-    local secs = {}
-    for i, s in ipairs(sections) do secs[#secs + 1] = { sec = s, index = i } end
-    return t0, t1, secs, 'Whole song'
-  end
-  local function clamp(i) return math.max(1, math.min(i, #sections)) end
-  local a = clamp(opts.from or opts.section or 1)
-  local b = math.max(a, clamp(opts.to or a))
-  local secs = {}
-  for i = a, b do secs[#secs + 1] = { sec = sections[i], index = i } end
-  local first, last = sections[a], sections[b]
-  if a == b then return first.start, first.finish, secs, snapshot.section_heading(project, first) end
-  local times = timeline.fmt_time(first.start) .. '-' .. timeline.fmt_time(last.finish)
-  local heading
-  if project.timebase == 'measures' and first.start_measure then
-    heading = ('%s to %s, mm. %d-%d (%s)'):format(first.name, last.name, first.start_measure,
-      last.end_measure or last.start_measure, times)
-  else
-    heading = ('%s to %s (%s)'):format(first.name, last.name, times)
-  end
-  return first.start, last.finish, secs, heading
-end
-
 -- opts: overrides for M.DEFAULTS, plus what to cover (see M.span) and title.
 -- A figure covering two or more sections gets a strip of section names above the plot
 -- and dashed lines at the section boundaries, and widens a little per section.
@@ -179,16 +71,9 @@ function M.build(project, opts)
   local t0, t1, secs, heading = M.span(project, o)
   local multi = #secs >= 2
   if multi and not (opts and opts.width) then o.width = math.min(1100, math.max(o.width, 560 + 90 * #secs)) end
-  -- Barlines across every section covered, for measure ticks.
-  local bars, sec = {}, nil
-  for _, s in ipairs(secs) do
-    for _, b in ipairs(s.sec.barlines or {}) do
-      if #bars == 0 or b.time > bars[#bars].time + 1e-6 then bars[#bars + 1] = b end
-    end
-  end
-  if #secs > 0 then sec = { barlines = bars } end
+  local sec = #secs > 0 and { barlines = timeline.barlines(secs) } or nil
   local title = o.title or ('Frequency Over Time: ' .. heading)
-  if not t0 then return message_doc(title, 'Add sections and sources to draw frequency over time.') end
+  if not t0 then return figure.message_doc(title, 'Add sections and sources to draw frequency over time.') end
 
   local entries, missing = {}, {}
   for i, src in ipairs(project.sources or {}) do
@@ -205,14 +90,12 @@ function M.build(project, opts)
     end
   end
   if #entries == 0 and #missing == 0 then
-    return message_doc(title, (multi and 'No source plays here yet.' or 'No source plays in this section yet.')
+    return figure.message_doc(title, (multi and 'No source plays here yet.' or 'No source plays in this section yet.')
       .. ' Mark spans on the Frequency tab.')
   end
 
   -- Horizontal layout: band names | plot | Hz ticks | key.
-  local key_w = 40
-  for _, e in ipairs(entries) do key_w = math.max(key_w, shapes.text_width(e.name, 11) + 34) end
-  key_w = math.ceil(key_w)
+  local key_w = figure.key_width(entries)
   local x0 = o.margin + axis.gutter()
   local plot_w = math.max(o.min_plot_w, o.width - o.margin - key_w - 20 - axis.RIGHT_TICKS - x0)
   local key_x = x0 + plot_w + axis.RIGHT_TICKS + 20
@@ -269,32 +152,11 @@ function M.build(project, opts)
       name_of[box], order_of[box] = e.name, ei
     end
   end
-  table.sort(boxes, function(a, b)
-    if a.w * a.h ~= b.w * b.h then return a.w * a.h > b.w * b.h end
-    return a.x < b.x
-  end)
+  figure.biggest_first(boxes)
   for _, b in ipairs(boxes) do add(b) end
 
-  -- Names on the boxes. Boxes in exactly the same place share one label, listing the
-  -- names in ANALYSIS folder order.
-  local items, by_spot = {}, {}
-  for _, b in ipairs(boxes) do
-    local spot = ('%.1f %.1f %.1f %.1f'):format(b.x, b.y, b.w, b.h)
-    if not by_spot[spot] then
-      by_spot[spot] = { box = b, boxes = {} }
-      items[#items + 1] = by_spot[spot]
-    end
-    table.insert(by_spot[spot].boxes, b)
-  end
-  for _, it in ipairs(items) do
-    table.sort(it.boxes, function(a, b) return order_of[a] < order_of[b] end)
-    local names = {}
-    for i, b in ipairs(it.boxes) do names[i] = name_of[b] end
-    it.text = table.concat(names, ', ')
-  end
-  -- Smaller boxes choose spots first: they have the least room.
-  table.sort(items, function(a, b) return a.box.w * a.box.h < b.box.w * b.box.h end)
-  local box_labels = M.place_labels(items, o.box_label_size)
+  -- Names on the boxes; boxes in exactly the same place share one label.
+  local box_labels = figure.box_labels(boxes, name_of, order_of, o.box_label_size)
 
   axis.band_labels(add, x0, y_of)
   axis.hz_ticks(add, x0 + plot_w, top, y_of)
@@ -314,14 +176,7 @@ function M.build(project, opts)
   for _, l in ipairs(box_labels) do add(l) end
 
   -- Key: each swatch shows the source's color, pattern and outline.
-  add({ kind = 'text', x = key_x, y = top + 4, text = 'Key', size = 12, weight = 'bold', baseline = 'top' })
-  for i, e in ipairs(entries) do
-    local y = top + 24 + (i - 1) * 22
-    add({ kind = 'rect', x = key_x, y = y, w = 24, h = 16, rx = 1, fill = e.fill, fill_opacity = o.fill_opacity,
-          stroke = e.stroke, stroke_width = 1.5, pattern = e.pattern, dash = e.dash })
-    add({ kind = 'text', x = key_x + 30, y = y + 8, text = e.name, size = 11, baseline = 'middle' })
-  end
-  local key_bottom = top + 24 + #entries * 22
+  local key_bottom = figure.key(add, entries, key_x, top, o.fill_opacity)
 
   local y = axis.missing_note(add, missing, o.margin, math.max(bottom + 58, key_bottom + 10), width - 2 * o.margin)
   return { width = width, height = math.ceil(math.max(y, key_bottom) + o.margin - 10), title = title,
@@ -329,30 +184,7 @@ function M.build(project, opts)
 end
 
 -- One doc per section (or one for the whole song when there are no sections).
--- opts.cover: 'sections' (default, one figure each), 'song' (one figure), or 'range'
--- (one figure from opts.from to opts.to). Each figure is {section?, label?, doc}; label
--- names a figure that isn't one section.
-function M.build_all(project, opts)
-  opts = opts or {}
-  local out = {}
-  if opts.cover == 'song' or opts.cover == 'range' then
-    local o = {}
-    for k, v in pairs(opts) do o[k] = v end
-    o.whole = opts.cover == 'song'
-    local _, _, secs = M.span(project, o)
-    local label = 'whole song'
-    if opts.cover == 'range' and #secs == 1 then label = secs[1].sec.name
-    elseif opts.cover == 'range' and #secs > 1 then label = ('%s to %s'):format(secs[1].sec.name, secs[#secs].sec.name) end
-    return { { label = label, doc = M.build(project, o) } }
-  end
-  local n = #(project.sections or {})
-  for i = 1, math.max(n, 1) do
-    local o = {}
-    for k, v in pairs(opts or {}) do o[k] = v end
-    o.section = i
-    out[#out + 1] = { section = project.sections and project.sections[i], doc = M.build(project, o) }
-  end
-  return out
-end
+-- opts.cover: 'sections' (default), 'song', or 'range' (see timeline.build_all).
+function M.build_all(project, opts) return timeline.build_all(project, opts, M.build) end
 
 return M
