@@ -12,3 +12,5 @@ Media/
 .beads-credential-key
 .beads/proxieddb/
 tests/tmp/
+demo/Diagrams/
+demo/Backups/

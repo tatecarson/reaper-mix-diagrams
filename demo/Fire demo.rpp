@@ -1,0 +1,918 @@
+<REAPER_PROJECT 0.1 "7.82/macOS-arm64" 1794757112 0
+  RIPPLE 0 0
+  GROUPOVERRIDE 0 0 0 0
+  AUTOXFADE 395
+  ENVATTACH 3
+  POOLEDENVATTACH 0
+  TCPUIFLAGS 0
+  MIXERUIFLAGS 11 48 0
+  PEAKGAIN 1
+  FEEDBACK 0
+  PANLAW 1
+  PROJOFFS 0 0 0
+  MAXPROJLEN 0 0
+  GRID 3455 8 1 8 1 0 0 0
+  TIMEMODE 1 5 -1 30 0 0 -1 0
+  CURSOR 62
+  ZOOM 9.04113382 0 0
+  VZOOMEX 6.32586384 0
+  USE_REC_CFG 0
+  RECMODE 1
+  SMPTESYNC 0 30 100 40 1000 300 0 0 1 0 0
+  LOOP 1
+  LOOPGRAN 0 4
+  RECORD_PATH "Media" ""
+  <RECORD_CFG
+    ZXZhdxgAAQ==
+  >
+  <APPLYFX_CFG
+  >
+  RENDER_FILE ""
+  RENDER_PATTERN ""
+  RENDER_FMT 0 2 0
+  RENDER_1X 0
+  RENDER_RANGE 1 0 0 0 1000
+  RENDER_RESAMPLE 3 0 1
+  RENDER_ADDTOPROJ 0
+  RENDER_STEMS 0
+  RENDER_DITHER 0
+  RENDER_TRIM 0.000001 0.000001 0 0
+  TIMELOCKMODE 0
+  TEMPOENVLOCKMODE 1
+  ITEMMIX 1
+  DEFPITCHMODE 589824 0
+  TAKELANE 1
+  SAMPLERATE 44100 0 0
+  <RENDER_CFG
+    ZXZhdxgAAQ==
+  >
+  LOCK 1
+  <METRONOME 6 2
+    VOL 0.25 0.125
+    BEATLEN 4
+    FREQ 1760 880 1
+    SAMPLES "" "" "" ""
+    SPLIGNORE 0 0
+    SPLDEF 2 660 "" 0 ""
+    SPLDEF 3 440 "" 0 ""
+    PATTERN 0 169
+    PATTERNSTR ABBB
+    MULT 1
+  >
+  GLOBAL_AUTO -1
+  TEMPO 120 4 4 0
+  PLAYRATE 1 0 0.25 4
+  SELECTION 0 0
+  SELECTION2 0 0
+  MASTERAUTOMODE 0
+  MASTERTRACKHEIGHT 0 0
+  MASTERPEAKCOL 16576
+  MASTERMUTESOLO 0
+  MASTERTRACKVIEW 0 0.6667 0.5 0.5 0 0 0 0 0 0 0 0 0 0 0
+  MASTERHWOUT 0 0 1 0 0 0 0 -1
+  MASTER_NCH 2 2
+  MASTER_VOLUME 1 0 -1 -1 1
+  MASTER_FX 1
+  MASTER_TRACKID {F3746844-7F79-1F43-BF2B-5A0C01090EBE}
+  MASTER_SEL 0
+  <MASTERPLAYSPEEDENV
+    EGUID {B3C1F259-30C9-0A4E-8467-E6A2D2E37A97}
+    ACT 0 -1
+    VIS 0 1 1
+    LANEHEIGHT 0 0
+    ARM 0
+    DEFSHAPE 0 -1 -1
+  >
+  <TEMPOENVEX
+    EGUID {A26CCC70-43AD-1640-A622-624E3428B1BB}
+    ACT 1 -1
+    VIS 1 0 1
+    LANEHEIGHT 0 0
+    ARM 0
+    DEFSHAPE 1 -1 -1
+  >
+  RULERHEIGHT 135 86
+  RULERLANE 1 4 "" 0 -1 0
+  RULERLANE 2 8 "" 0 -1 0
+  MARKER 1 0 Intro 1 0 1 B {F74A8D0F-5EA4-804B-9D51-DF80A5751CA7} 0 1
+  MARKER 1 20 "" 1
+  MARKER 2 20 "Verse 1" 1 23891647 1 B {D68F614C-944B-5349-8812-0FF57515E390} 0 1
+  MARKER 2 62 "" 1
+  MARKER 3 62 "Verse 2" 1 0 1 B {D726B5F2-EDAA-394F-AA95-B64471DF5529} 0 1
+  MARKER 3 91 "" 1
+  MARKER 4 91 "Verse 3" 1 23891647 1 B {0DA39EC2-6370-B84D-81C7-EF6FB68598E0} 0 1
+  MARKER 4 112 "" 1
+  MARKER 5 112 "Verse 4" 1 0 1 B {A71DB718-A449-CE45-9194-C92125B17579} 0 1
+  MARKER 5 140 "" 1
+  MARKER 6 140 Outro 1 23891647 1 B {B0F88E9C-8373-DA4D-9A75-2A0CD9859A21} 0 1
+  MARKER 6 170 "" 1
+  <PROJBAY
+  >
+  <TRACK {A9DAEABA-3B94-4443-9CFB-6CE7A66824D2}
+    NAME "Song: drag the WAV or FLAC here"
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {A9DAEABA-3B94-4443-9CFB-6CE7A66824D2}
+    PERF 0
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+  >
+  <TRACK {97FCC580-4C9D-B748-BE95-2FB569D9EABA}
+    NAME ANALYSIS
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 1 1
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {97FCC580-4C9D-B748-BE95-2FB569D9EABA}
+    PERF 0
+    <EXT
+      mus109_role root
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+  >
+  <TRACK {D665563E-2045-C948-97EE-1FA2F589A020}
+    NAME Vocals
+    PEAKCOL 22041784
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {D665563E-2045-C948-97EE-1FA2F589A020}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 62
+      SNAPOFFS 0
+      LENGTH 13
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 1
+      IGUID {D044631A-E896-CC41-B4C6-6E8DB3AC4E82}
+      IID 1
+      <EXTI
+        mus109_density 3
+        mus109_distance 1
+        mus109_dynamic mf
+        mus109_freq_hi 5000
+        mus109_freq_lo 250
+        mus109_pan_l -4
+        mus109_pan_r 4
+      >
+    >
+    <ITEM
+      POSITION 75
+      SNAPOFFS 0
+      LENGTH 90
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {942B9A6E-8214-F74B-8E69-617617B5FD06}
+      IID 2
+      <EXTI
+        mus109_density 3
+        mus109_distance 1
+        mus109_dynamic f
+        mus109_freq_hi 8000
+        mus109_freq_lo 250
+        mus109_pan_l -4
+        mus109_pan_r 4
+      >
+    >
+  >
+  <TRACK {BA090D37-DEFC-3044-99A3-AE8BA9BF8566}
+    NAME "Vocals DT"
+    PEAKCOL 22041784
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {BA090D37-DEFC-3044-99A3-AE8BA9BF8566}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 91
+      SNAPOFFS 0
+      LENGTH 74
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {43AD3684-9E00-FA4A-9ED9-128FBCE78C16}
+      IID 3
+      <EXTI
+        mus109_distance 1
+        mus109_dynamic mf
+        mus109_freq_hi 5000
+        mus109_freq_lo 250
+        mus109_pan_l -8
+        mus109_pan_r 8
+      >
+    >
+  >
+  <TRACK {2B299AEE-1ED4-1C4E-92CA-7E031B6F2453}
+    NAME "Vocals BG"
+    PEAKCOL 22041784
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {2B299AEE-1ED4-1C4E-92CA-7E031B6F2453}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 140
+      SNAPOFFS 0
+      LENGTH 25
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {7F33673B-F091-3A42-9292-2C7027689F85}
+      IID 4
+      <EXTI
+        mus109_distance 2
+        mus109_dynamic mp
+        mus109_freq_hi 4000
+        mus109_freq_lo 300
+        mus109_pan_l -14
+        mus109_pan_r 14
+      >
+    >
+  >
+  <TRACK {0F140D05-575D-EF41-B24C-E3899144E157}
+    NAME Keys
+    PEAKCOL 22460118
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {0F140D05-575D-EF41-B24C-E3899144E157}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 0
+      SNAPOFFS 0
+      LENGTH 62
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {DF1E88E4-8C0F-3041-A1CB-6D913B27BD94}
+      IID 5
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mp
+        mus109_freq_hi 1200
+        mus109_freq_lo 300
+        mus109_pan_l -20
+        mus109_pan_r 20
+      >
+    >
+    <ITEM
+      POSITION 62
+      SNAPOFFS 0
+      LENGTH 108
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {8900B89A-AFC9-CE41-87A7-F5D257BF28C3}
+      IID 6
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mf
+        mus109_freq_hi 1200
+        mus109_freq_lo 300
+        mus109_pan_l -20
+        mus109_pan_r 20
+      >
+    >
+  >
+  <TRACK {B7046909-8F9E-124F-8A9F-9CC6F0ADF8D1}
+    NAME "String Synth"
+    PEAKCOL 22460118
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {B7046909-8F9E-124F-8A9F-9CC6F0ADF8D1}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 4
+      SNAPOFFS 0
+      LENGTH 166
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {036ECC4A-40A3-5E46-B43F-22B2AB08F3A9}
+      IID 7
+      <EXTI
+        mus109_density 2
+        mus109_distance 5
+        mus109_dynamic p
+        mus109_freq_hi 12000
+        mus109_freq_lo 1300
+        mus109_pan_l -30
+        mus109_pan_r 30
+      >
+    >
+  >
+  <TRACK {FBA55FAC-6E14-7949-A3C9-4F427B55D3B8}
+    NAME "Low Synth"
+    PEAKCOL 22460118
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {FBA55FAC-6E14-7949-A3C9-4F427B55D3B8}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 8
+      SNAPOFFS 0
+      LENGTH 162
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {3479B69B-55A2-924E-9157-6634AF308911}
+      IID 8
+      <EXTI
+        mus109_distance 5
+        mus109_dynamic pp
+        mus109_pan_l -24
+        mus109_pan_r 24
+      >
+    >
+  >
+  <TRACK {A6E4FE05-BF01-0C4C-84D4-57ECE44A3FB7}
+    NAME "Guitar 1"
+    PEAKCOL 29331052
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {A6E4FE05-BF01-0C4C-84D4-57ECE44A3FB7}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 26
+      SNAPOFFS 0
+      LENGTH 144
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {EB66FE68-7CDF-644B-909D-36310D3CEF2C}
+      IID 9
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mf
+        mus109_freq_hi 2500
+        mus109_freq_lo 250
+        mus109_pan_l -30
+        mus109_pan_r -26
+      >
+    >
+  >
+  <TRACK {7F1B83CE-463B-D64E-8728-E4D4BBCB465C}
+    NAME "Guitar 2"
+    PEAKCOL 29331052
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {7F1B83CE-463B-D64E-8728-E4D4BBCB465C}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 26
+      SNAPOFFS 0
+      LENGTH 144
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {F456DDE2-7673-C04A-A302-7590AF15A8AB}
+      IID 10
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mf
+        mus109_freq_hi 2500
+        mus109_freq_lo 250
+        mus109_pan_l 26
+        mus109_pan_r 30
+      >
+    >
+  >
+  <TRACK {C250CAE7-530C-AB40-8AE6-E7DB85ECBA37}
+    NAME Bass
+    PEAKCOL 27685782
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {C250CAE7-530C-AB40-8AE6-E7DB85ECBA37}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 62
+      SNAPOFFS 0
+      LENGTH 78
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {8AA2543F-0AEA-CE41-BF84-E596638E7520}
+      IID 11
+      <EXTI
+        mus109_density 3
+        mus109_distance 4
+        mus109_dynamic mp
+        mus109_freq_hi 200
+        mus109_freq_lo 40
+        mus109_pan_l -3
+        mus109_pan_r 3
+      >
+    >
+  >
+  <TRACK {F8B03324-B249-4741-8B6A-97CE81E84DF2}
+    NAME Drums
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 1 1
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {F8B03324-B249-4741-8B6A-97CE81E84DF2}
+    PERF 0
+    <EXT
+      mus109_role tier
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+  >
+  <TRACK {D0F30F83-A38A-D346-98DD-D08A4540CB47}
+    NAME Kick
+    PEAKCOL 16817111
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {D0F30F83-A38A-D346-98DD-D08A4540CB47}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 20
+      SNAPOFFS 0
+      LENGTH 140
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {3E397495-B70C-E54F-9C31-F1E7B926B04C}
+      IID 12
+      <EXTI
+        mus109_density 4
+        mus109_distance 2
+        mus109_dynamic f
+        mus109_freq_hi 120
+        mus109_freq_lo 40
+        mus109_pan_l -2
+        mus109_pan_r 2
+      >
+    >
+  >
+  <TRACK {5FD8EE87-6407-AD4D-A7C3-52AD01995C42}
+    NAME Snare
+    PEAKCOL 16817111
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {5FD8EE87-6407-AD4D-A7C3-52AD01995C42}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 30
+      SNAPOFFS 0
+      LENGTH 130
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {59834DCC-4761-A744-8D22-BA16839B12D6}
+      IID 13
+      <EXTI
+        mus109_distance 2
+        mus109_dynamic mf
+        mus109_freq_hi 1000
+        mus109_freq_lo 150
+        mus109_pan_l 3
+        mus109_pan_r 8
+      >
+    >
+  >
+  <TRACK {863C3304-24E2-6C43-BBE3-A82F34C82D35}
+    NAME Hi-hat
+    PEAKCOL 16817111
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {863C3304-24E2-6C43-BBE3-A82F34C82D35}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 30
+      SNAPOFFS 0
+      LENGTH 82
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {4633D3A0-6B93-6846-87B3-3EB4FF91EC8F}
+      IID 14
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mp
+        mus109_freq_hi 16000
+        mus109_freq_lo 5000
+        mus109_pan_l -10
+        mus109_pan_r -5
+      >
+    >
+    <ITEM
+      POSITION 118
+      SNAPOFFS 0
+      LENGTH 42
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {69E6FD9A-444D-FB42-AFFE-09C2563D9C0B}
+      IID 15
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mp
+        mus109_freq_hi 16000
+        mus109_freq_lo 5000
+        mus109_pan_l -10
+        mus109_pan_r -5
+      >
+    >
+  >
+  <TRACK {EFC4CEF3-57B0-FB4D-9879-D86CFBADF1DE}
+    NAME Toms
+    PEAKCOL 16817111
+    BEAT -1
+    AUTOMODE 0
+    PANLAWFLAGS 3
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 2 -2
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 0 0 0 0
+    FIXEDLANES 9 0 0 0 0
+    SEL 0
+    REC 0 0 1 0 0 0 0 0
+    VU 64
+    TRACKHEIGHT 0 0 0 0 0 0 0
+    INQ 0 0 0 0.5 100 0 0 100
+    NCHAN 2
+    FX 1
+    TRACKID {EFC4CEF3-57B0-FB4D-9879-D86CFBADF1DE}
+    PERF 0
+    <EXT
+      mus109_role source
+    >
+    MIDIOUT -1 -1
+    MAINSEND 1 0
+    <ITEM
+      POSITION 112
+      SNAPOFFS 0
+      LENGTH 28
+      LOOP 1
+      ALLTAKES 0
+      FADEIN 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      FADEOUT 1 0.01 0 1 0 0 0 1 0 0 1 0 0
+      MUTE 0 0
+      SEL 0
+      IGUID {A42F6855-5583-504C-8D79-4166EF9FFE4F}
+      IID 16
+      <EXTI
+        mus109_distance 3
+        mus109_dynamic mf
+        mus109_freq_hi 400
+        mus109_freq_lo 80
+        mus109_pan_l -30
+        mus109_pan_r 30
+      >
+    >
+  >
+  <EXTENSIONS
+  >
+  <EXTSTATE
+    <MUS109_MIX
+      TITLE "Fire (Waxahatchee)"
+    >
+  >
+>

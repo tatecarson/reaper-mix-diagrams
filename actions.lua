@@ -6,6 +6,7 @@ local model = dofile(here .. 'model.lua')
 local export = dofile(here .. 'export.lua')
 local layout_form = dofile(here .. 'layout_form.lua')
 local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
+local layout_freq_time = dofile(here .. 'layout_freq_time.lua')
 
 local M = {}
 
@@ -90,6 +91,14 @@ function M.remove_source(r, proj, tr, name)
   return edit(r, proj, 'Remove source', function()
     model.remove_source(r, proj, tr)
     return ('Removed %s.'):format(name or 'the source')
+  end)
+end
+
+-- Show or leave out sources in frequency-over-time figures. tracks: list of tracks.
+function M.set_in_freq_time(r, proj, tracks, include)
+  return edit(r, proj, 'Choose over-time sources', function()
+    for _, tr in ipairs(tracks) do model.set_in_freq_time(r, tr, include) end
+    return ''
   end)
 end
 
@@ -205,6 +214,7 @@ end
 
 M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
+M.FREQ_TIME_PREFIX = 'Frequency over time'
 
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -216,33 +226,49 @@ function M.export_form(r, proj)
   return true, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE), { dir = dir, files = files, missing = {} }
 end
 
--- One figure per section. opts.panels: 'single' or 'tiers'.
-function M.export_frequency(r, proj, opts)
+-- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
+-- what names the figures in the message ('frequency spectrum').
+local function export_per_section(r, proj, layout, prefix, what, layout_opts)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
-  local figures = layout_freq.build_all(project, { panels = opts and opts.panels or 'single' })
-  export.clear(r, dir, M.FREQ_PREFIX)
+  local figures = layout.build_all(project, layout_opts)
+  -- A one-per-section export replaces the earlier numbered figures, so renamed or deleted
+  -- sections leave none behind. Whole-song and chosen-sections figures are named for
+  -- what they cover and only overwrite themselves, so a student can keep several.
+  if figures[1] and figures[1].section then export.clear(r, dir, prefix, '^ %d%d ') end
   local files, missing, where = {}, {}, {}
   for i, fig in ipairs(figures) do
     local base = fig.section
-      and ('%s %02d %s'):format(M.FREQ_PREFIX, i, export.safe_name(fig.section.name))
-      or (M.FREQ_PREFIX .. ' - whole song')
+      and ('%s %02d %s'):format(prefix, i, export.safe_name(fig.section.name))
+      or (prefix .. ' - ' .. export.safe_name(fig.label or 'whole song'))
     local written, werr = export.write_doc(r, dir, base, fig.doc)
     if not written then return false, 'Could not save ' .. base .. ': ' .. tostring(werr) end
     for _, path in ipairs(written) do files[#files + 1] = path end
     for _, name in ipairs(fig.doc.missing or {}) do
       if not where[name] then where[name] = {}; missing[#missing + 1] = name end
-      where[name][#where[name] + 1] = fig.section and fig.section.name or 'whole song'
+      where[name][#where[name] + 1] = fig.section and fig.section.name or fig.label or 'whole song'
     end
   end
-  local msg = ('Saved %d frequency spectrum figure%s to the Diagrams folder.'):format(#figures, #figures == 1 and '' or 's')
+  local msg = ('Saved %d %s figure%s to the Diagrams folder.'):format(#figures, what, #figures == 1 and '' or 's')
   if #missing > 0 then
     local parts = {}
     for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
     msg = msg .. ' No frequency range set yet for: ' .. table.concat(parts, '; ') .. '.'
   end
   return true, msg, { dir = dir, files = files, missing = missing }
+end
+
+-- Frequency spectrum snapshots, one per section. opts.panels: 'single' or 'tiers'.
+function M.export_frequency(r, proj, opts)
+  return export_per_section(r, proj, layout_freq, M.FREQ_PREFIX, 'frequency spectrum',
+    { panels = opts and opts.panels or 'single' })
+end
+
+-- Frequency over time. opts.cover: 'sections' (default, one per section), 'song', or
+-- 'range' with opts.from / opts.to section indices (see layout_freq_time.build_all).
+function M.export_frequency_time(r, proj, opts)
+  return export_per_section(r, proj, layout_freq_time, M.FREQ_TIME_PREFIX, 'frequency over time', opts or {})
 end
 
 -- ---------------------------------------------------------------- settings

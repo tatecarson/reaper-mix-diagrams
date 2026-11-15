@@ -33,6 +33,7 @@ local geom = dofile(bundle .. 'editor_geom.lua')
 local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
 local export = dofile(bundle .. 'export.lua')
 local drawio = dofile(bundle .. 'drawio.lua')
+local layout_freq_time = dofile(bundle .. 'layout_freq_time.lua')
 local real = reaper
 local result = {}
 
@@ -355,11 +356,13 @@ local function section_labels_fit(doc)
   return true
 end
 
-local function write_svg(doc, name)
+local function write_file(name, text)
   local f = assert(io.open(tmpdir .. name, 'w'))
-  f:write(svg.render(doc))
+  f:write(text)
   f:close()
 end
+
+local function write_svg(doc, name) write_file(name, svg.render(doc)) end
 
 test('form chart draws sections, merged source spans and tier headings', function()
   local doc = layout_form.build(fire_project())
@@ -539,13 +542,214 @@ test('freq snapshot builds one figure per section and handles empty projects', f
   assert(shapes.validate(empty) and #empty.missing == 0)
 end)
 
--- ---------------------------------------------------------------- draw.io (pure)
+-- ---------------------------------------------------------------- frequency over time (pure)
 
-local function write_file(name, text)
-  local f = assert(io.open(tmpdir .. name, 'w'))
-  f:write(text)
-  f:close()
+local function st(start, finish, raw)
+  local values, unset = attrs.normalize(raw or {})
+  return { start = start, finish = finish, attrs = values, unset = unset }
 end
+
+test('freq over time merges touching spans with the same range and clips to the section', function()
+  local states = { st(0, 10, { freq_lo = 100, freq_hi = 200 }), st(10, 20, { freq_lo = 100, freq_hi = 200 }),
+                   st(20, 30, { freq_lo = 100, freq_hi = 400 }), st(30, 40) }
+  local b, sounds = layout_freq_time.blocks(states, 5, 35)
+  assert(sounds and #b == 2, 'blocks: ' .. #b)
+  assert(b[1].start == 5 and b[1].finish == 20 and b[1].hi == 200 and b[2].start == 20 and b[2].hi == 400)
+  b, sounds = layout_freq_time.blocks(states, 50, 60)
+  assert(#b == 0 and not sounds)
+  b, sounds = layout_freq_time.blocks(states, 31, 35)
+  assert(#b == 0 and sounds, 'a span with no range still counts as sounding')
+end)
+
+test('freq over time picks round time steps or thinned measure numbers', function()
+  local ticks, caption = layout_freq_time.time_ticks({ timebase = 'time' }, nil, 62, 91, 400)
+  assert(caption == 'Time' and ticks[1].t == 65 and ticks[1].label == '1:05' and ticks[2].t == 70, 'time ticks')
+  local bars = {}
+  for m = 32, 46 do bars[#bars + 1] = { measure = m, time = 62 + (m - 32) * 2 } end
+  ticks, caption = layout_freq_time.time_ticks({ timebase = 'measures' }, { barlines = bars }, 62, 91, 400)
+  assert(caption == 'Measures' and #ticks == 15, 'one tick per barline')
+  assert(ticks[1].label == '32' and ticks[2].label == nil and ticks[3].label == '34', 'labels thinned to every other measure')
+end)
+
+local function freq_time_project(timebase)
+  local p = freq_project(timebase)
+  for _, src in ipairs(p.sources) do
+    if src.name == 'Vocals' then
+      -- The vocal opens up partway through Verse 2.
+      src.states = { st(62, 75, { freq_lo = 250, freq_hi = 5000 }), st(75, 165, { freq_lo = 250, freq_hi = 8000 }) }
+    end
+  end
+  for _, s in ipairs(p.sections) do
+    s.barlines = {}
+    for m = s.start_measure, s.end_measure + 1 do
+      local t = (m - 1) * 2
+      if t >= s.start and t <= s.finish then s.barlines[#s.barlines + 1] = { measure = m, time = t } end
+    end
+  end
+  return p
+end
+
+test('freq over time draws boxes across the section with a key and a missing note', function()
+  local doc = layout_freq_time.build(freq_time_project(), { section = 3 })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Frequency Over Time: Verse 2 (1:02-1:31)', doc.title)
+  local rects = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local n = s.id:sub(8)
+      rects[n] = rects[n] or {}
+      table.insert(rects[n], s)
+    end
+  end
+  assert(#rects['Vocals'] == 2, 'the vocal range change makes two boxes')
+  table.sort(rects['Vocals'], function(a, b) return a.x < b.x end)
+  local v1, v2 = rects['Vocals'][1], rects['Vocals'][2]
+  assert(math.abs(v1.x + v1.w - v2.x) < 0.01 and v2.y < v1.y, 'second vocal box starts where the first ends, and reaches higher')
+  assert(#rects['Keys'] == 1 and not rects['Toms'] and not rects['Low Synth'])
+  -- Every box stays inside the plot, and the Keys box covers the whole section.
+  local keys = rects['Keys'][1]
+  for _, list in pairs(rects) do
+    for _, r in ipairs(list) do
+      assert(r.x >= keys.x - 0.01 and r.x + r.w <= keys.x + keys.w + 0.01, 'box outside the section')
+      assert(r.fill_opacity and r.fill_opacity < 1, 'boxes are see-through')
+    end
+  end
+  -- Bigger boxes come first so small ones are drawn on top.
+  local last_area = math.huge
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      assert(s.w * s.h <= last_area + 1e-6, 'boxes should be drawn biggest first')
+      last_area = s.w * s.h
+    end
+  end
+  for _, name in ipairs({ 'Key', 'Vocals', 'Keys', 'Bass', 'Kick', 'Time', '1:05' }) do
+    assert(has_text(doc, name), 'missing text ' .. name)
+  end
+  assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth' and has_text(doc, 'No frequency range set for: Low Synth'))
+  write_svg(doc, 'freq-time-verse2.svg')
+  write_file('freq-time-verse2.drawio', drawio.render(doc))
+  local m = layout_freq_time.build(freq_time_project('measures'), { section = 3 })
+  assert(has_text(m, 'Measures') and has_text(m, '32') and m.title:find('mm. 32-45', 1, true))
+  write_svg(m, 'freq-time-measures.svg')
+  assert(#layout_freq_time.build_all(freq_time_project()) == 6)
+  assert(shapes.validate(layout_freq_time.build({ sections = {}, sources = {}, tiers = {} })))
+end)
+
+test('freq over time gives sources looks that do not rely on color', function()
+  local seen = {}
+  for i = 1, 8 do
+    local l = layout_freq_time.look(i)
+    local key = tostring(l.pattern) .. '/' .. tostring(l.dash and table.concat(l.dash, ' '))
+    assert(not seen[key], 'look repeats within the first 8: ' .. key)
+    seen[key] = true
+  end
+  assert(layout_freq_time.look(9) == layout_freq_time.look(1))
+
+  local doc = layout_freq_time.build(freq_time_project(), { section = 3 })
+  -- Each source's boxes share one look, distinct from every other source's (9 sources: the
+  -- 9th repeats the 1st's look but has a different color).
+  local look_of = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local key = tostring(s.pattern) .. '/' .. tostring(s.dash and table.concat(s.dash, ' '))
+      local name = s.id:sub(8)
+      assert(look_of[name] == nil or look_of[name] == key, name .. ' boxes disagree on their look')
+      look_of[name] = key
+    end
+  end
+  -- Key swatches show the same look as the source's boxes: a swatch is the rect just
+  -- before its name in the key.
+  for i, s in ipairs(doc.shapes) do
+    local prev = doc.shapes[i - 1]
+    if s.kind == 'text' and look_of[s.text] and prev and prev.kind == 'rect' and not prev.id and prev.w == 24 then
+      assert(tostring(prev.pattern) .. '/' .. tostring(prev.dash and table.concat(prev.dash, ' ')) == look_of[s.text],
+        'key swatch for ' .. s.text .. ' does not match its boxes')
+    end
+  end
+  -- Box labels sit inside a box and never overlap each other; identical boxes share one.
+  local labels = {}
+  for _, s in ipairs(doc.shapes) do
+    if s.kind == 'text' and s.halo then labels[#labels + 1] = s end
+  end
+  assert(#labels >= 4, 'expected several box labels, got ' .. #labels)
+  local function box_of(l)
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^source:') and l.x >= s.x and l.x + shapes.text_width(l.text, l.size) <= s.x + s.w
+        and l.y >= s.y and l.y + l.size <= s.y + s.h then return s end
+    end
+  end
+  for i, a in ipairs(labels) do
+    assert(box_of(a), 'label outside every box: ' .. a.text)
+    for j = i + 1, #labels do
+      local b = labels[j]
+      local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
+      local overlap = a.x < b.x + wb and b.x < a.x + wa and a.y < b.y + b.size + 3 and b.y < a.y + a.size + 3
+      assert(not overlap, ('labels overlap: %s / %s'):format(a.text, b.text))
+    end
+  end
+  assert(has_text(doc, 'Guitar 1, Guitar 2'), 'identical guitar boxes should share one label')
+  write_svg(doc, 'freq-time-verse2.svg')
+  write_file('freq-time-verse2.drawio', drawio.render(doc))
+end)
+
+test('freq over time leaves out sources the student unchecked', function()
+  local p = freq_time_project()
+  for _, s in ipairs(p.sources) do
+    if s.name ~= 'Vocals' and s.name ~= 'Bass' and s.name ~= 'Kick' then s.hide_freq_time = true end
+  end
+  local doc = layout_freq_time.build(p, { section = 3 })
+  local names = {}
+  for _, s in ipairs(doc.shapes) do if (s.id or ''):match('^source:') then names[s.id:sub(8)] = true end end
+  assert(names.Vocals and names.Bass and names.Kick and not names.Keys and not names['Guitar 1'])
+  assert(not has_text(doc, 'Keys') and #doc.missing == 0, 'hidden sources leave the key and the missing note')
+  write_svg(doc, 'freq-time-picked.svg')
+end)
+
+test('freq over time covers a run of sections or the whole song', function()
+  local p = freq_time_project('measures')
+  local function strip_and_dividers(doc)
+    local strip, dashed = {}, 0
+    for _, s in ipairs(doc.shapes) do
+      if (s.id or ''):match('^section:') then strip[#strip + 1] = s.id:sub(9) end
+      if s.kind == 'line' and s.dash and s.x1 == s.x2 then dashed = dashed + 1 end
+    end
+    return strip, dashed
+  end
+  local one = layout_freq_time.build(p, { section = 3 })
+  local _, base_dashed = strip_and_dividers(one)
+  assert(#strip_and_dividers(one) == 0, 'a one-section figure has no section strip')
+
+  local run = layout_freq_time.build(p, { from = 2, to = 3 })
+  assert(shapes.validate(run))
+  local first = p.sections[2]
+  assert(run.title:find('Frequency Over Time: ' .. first.name .. ' to Verse 2, mm. ', 1, true), run.title)
+  local strip, dashed = strip_and_dividers(run)
+  assert(#strip == 2 and strip[1] == first.name and strip[2] == 'Verse 2', table.concat(strip, ', '))
+  assert(dashed - base_dashed == 1, 'one dashed line at the section boundary')
+  -- Keys plays in both sections, so its boxes reach across the run.
+  local lo_x, hi_x = math.huge, -math.huge
+  for _, s in ipairs(run.shapes) do
+    if s.id == 'source:Keys' then lo_x, hi_x = math.min(lo_x, s.x), math.max(hi_x, s.x + s.w) end
+  end
+  assert(hi_x > lo_x, 'Keys plays across the run')
+
+  local song = layout_freq_time.build(p, { whole = true })
+  assert(shapes.validate(song))
+  assert(song.title == 'Frequency Over Time: Whole song', song.title)
+  assert(#strip_and_dividers(song) == #p.sections and song.width > run.width, 'whole song: every section, wider figure')
+  write_svg(song, 'freq-time-whole-song.svg')
+  write_svg(run, 'freq-time-run.svg')
+
+  local figs = layout_freq_time.build_all(p, { cover = 'range', from = 2, to = 3 })
+  assert(#figs == 1 and figs[1].label == first.name .. ' to Verse 2' and not figs[1].section)
+  figs = layout_freq_time.build_all(p, { cover = 'range', from = 3, to = 3 })
+  assert(#figs == 1 and figs[1].label == 'Verse 2' and figs[1].doc.title:find('Over Time: Verse 2, mm. ', 1, true))
+  figs = layout_freq_time.build_all(p, { cover = 'song' })
+  assert(#figs == 1 and figs[1].label == 'whole song')
+  assert(#layout_freq_time.build_all(p) == #p.sections, 'default is one figure per section')
+end)
+
+-- ---------------------------------------------------------------- draw.io (pure)
 
 test('drawio merges a centered label into its box and draws dashed lines', function()
   local out = drawio.render({ width = 200, height = 100, title = 'T & "x"', background = '#ffffff', shapes = {
@@ -554,7 +758,8 @@ test('drawio merges a centered label into its box and draws dashed lines', funct
     { kind = 'text', x = 50, y = 25, text = 'Vocals', size = 12, anchor = 'middle', baseline = 'middle', halo = '#ffffff' },
     { kind = 'line', x1 = 0, y1 = 50, x2 = 200, y2 = 50, dash = { 3, 3 }, stroke = '#999999' },
   } })
-  local box = '<mxCell id="c2" value="Vocals" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;fillOpacity=50;'
+  -- Patterned: drawn in the outline color, so the dots don't vanish into a pastel fill.
+  local box = '<mxCell id="c2" value="Vocals" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#b85450;fillOpacity=50;'
     .. 'fillStyle=dots;strokeColor=#b85450;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=12;'
     .. 'fontColor=#000000;labelBackgroundColor=#ffffff;" vertex="1" parent="1">\n'
     .. '          <mxGeometry x="10" y="10" width="80" height="30" as="geometry" />\n        </mxCell>'
@@ -760,6 +965,11 @@ in_scratch_project('model reads sections, measures and settings', function(proj)
   local bridge = model.read(r, proj).sections[3]
   assert(bridge.name == 'Bridge' and bridge.start_measure == 9 and bridge.end_measure == 12,
     ('bridge measures %s-%s'):format(bridge.start_measure, bridge.end_measure))
+  -- Barlines of measures 9-12 plus the closing one at 13, in time order.
+  assert(#bridge.barlines == 5 and bridge.barlines[1].measure == 9 and bridge.barlines[5].measure == 13,
+    'barlines: ' .. #bridge.barlines)
+  assert(math.abs(bridge.barlines[1].time - bridge.start) < 1e-6 and math.abs(bridge.barlines[5].time - bridge.finish) < 1e-6)
+  for i = 2, #bridge.barlines do assert(bridge.barlines[i].time > bridge.barlines[i - 1].time) end
   local fallback = model.read(r, proj).title
   assert(fallback and fallback:match('^scratch%-%d+%-model$'), 'title should fall back to the file name, got ' .. tostring(fallback))
   model.set_setting(r, proj, 'title', 'Fire')
@@ -896,6 +1106,27 @@ in_scratch_project('actions mark, split and set values on spans', function(proj)
   assert(#source_named(proj, 'Vocals').states == 2)
 end)
 
+in_scratch_project('actions choose over-time sources, undoably, and keep the choice across tier moves', function(proj)
+  local r = real
+  assert(actions.add_source(r, proj, 'Vocals'))
+  assert(actions.add_source(r, proj, 'Pad'))
+  local pad = source_named(proj, 'Pad')
+  assert(not pad.hide_freq_time, 'sources start out included')
+  assert(actions.set_in_freq_time(r, proj, { pad.track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose over-time sources')
+  assert(source_named(proj, 'Pad').hide_freq_time and not source_named(proj, 'Vocals').hide_freq_time)
+  assert(actions.set_source_tier(r, proj, source_named(proj, 'Pad').track, 'Keys'))
+  assert(source_named(proj, 'Pad').hide_freq_time, 'the choice should survive a tier move')
+  r.Undo_DoUndo2(proj) -- undo the tier move
+  r.Undo_DoUndo2(proj) -- undo hiding
+  assert(not source_named(proj, 'Pad').hide_freq_time)
+  local all = { source_named(proj, 'Vocals').track, source_named(proj, 'Pad').track }
+  assert(actions.set_in_freq_time(r, proj, all, false))
+  assert(source_named(proj, 'Vocals').hide_freq_time and source_named(proj, 'Pad').hide_freq_time)
+  assert(actions.set_in_freq_time(r, proj, all, true))
+  assert(not source_named(proj, 'Vocals').hide_freq_time and not source_named(proj, 'Pad').hide_freq_time)
+end)
+
 local function file_text(path)
   local f = io.open(path, 'rb')
   if not f then return nil end
@@ -945,6 +1176,28 @@ in_scratch_project('actions export the form chart and one frequency figure per s
   assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.drawio'))
   assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg'))
   assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
+
+  -- Frequency over time: its own files, and the two kinds don't clean up each other.
+  ok, msg, info = actions.export_frequency_time(r, proj)
+  assert(ok, msg)
+  assert(#info.files == 2 * #export.FORMATS and msg:find('frequency over time figures', 1, true), msg)
+  assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg') and file_text(dir .. sep .. 'Frequency over time 02 Chorus.drawio'))
+  assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg'), 'snapshots must survive an over-time export')
+  assert(actions.export_frequency(r, proj, { panels = 'single' }))
+  assert(file_text(dir .. sep .. 'Frequency over time 02 Chorus.svg'), 'over-time figures must survive a snapshot export')
+
+  -- Whole song and a run of sections: one figure each, named for what it covers, and
+  -- neither kind clears the other or the per-section figures.
+  ok, msg, info = actions.export_frequency_time(r, proj, { cover = 'song' })
+  assert(ok and #info.files == #export.FORMATS and msg:find('Saved 1 frequency over time figure', 1, true), msg)
+  assert(file_text(dir .. sep .. 'Frequency over time - whole song.svg'), 'whole-song figure')
+  ok, msg = actions.export_frequency_time(r, proj, { cover = 'range', from = 1, to = 2 })
+  assert(ok, msg)
+  assert(file_text(dir .. sep .. 'Frequency over time - Intro to Chorus.drawio'), 'chosen-sections figure')
+  assert(file_text(dir .. sep .. 'Frequency over time - whole song.svg'), 'a range export keeps the whole-song figure')
+  assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'per-section figures survive')
+  assert(actions.export_frequency_time(r, proj))
+  assert(file_text(dir .. sep .. 'Frequency over time - Intro to Chorus.svg'), 'a per-section export keeps chosen-sections figures')
 end)
 
 local function finish()
