@@ -5,10 +5,10 @@
 -- bottom, with the section bar (names plus boundary times or measures) underneath, as in
 -- Fig 8.5. Optionally one panel (tier) per tier folder, stacked like Fig 8.5's two tiers.
 --
--- Shares its conventions with layout_freq_time.lua: what a figure covers (one section, a
--- run, or the whole song), see-through bands drawn biggest first, a key on the right, and
--- sources told apart by fill pattern and outline as well as color, with names written
--- inside the bands where there is room. Sources that play but have no stereo location
+-- Shares its conventions with layout_freq_time.lua through figure.lua and timeline.lua:
+-- what a figure covers (one section, a run, or the whole song), see-through bands drawn
+-- biggest first, a key on the right, and sources told apart by fill pattern and outline
+-- as well as color, with names written inside the bands where there is room. Sources that play but have no stereo location
 -- set are listed under the figure and returned in doc.missing. Sources the student left
 -- out (source.hide_stereo_time) are not drawn.
 -- Pure: takes the table from model.read and returns a shapes.lua doc.
@@ -16,8 +16,7 @@ local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
-local axis = dofile(here .. 'freq_axis.lua')
-local freq_time = dofile(here .. 'layout_freq_time.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -39,10 +38,8 @@ M.PAD = 6 -- px between the 45° marks and the panel edges
 M.TICKS = { -45, -30, -20, -10, 0, 10, 20, 30, 45 }
 M.MAJOR = { [-30] = 'L', [0] = 'C', [30] = 'R' }
 
-M.look = freq_time.look
-M.place_labels = freq_time.place_labels
-M.span = freq_time.span
-M.time_ticks = freq_time.time_ticks
+M.look = figure.look
+M.span = timeline.span
 
 function M.tick_label(deg)
   return M.MAJOR[deg] or (math.abs(deg) .. '°')
@@ -84,13 +81,6 @@ function M.blocks(states, t0, t1)
   return out, sounds
 end
 
-local function message_doc(title, message)
-  return { width = 480, height = 120, title = title, background = '#ffffff', missing = {}, shapes = {
-    { kind = 'text', x = 240, y = 40, text = title, size = 16, weight = 'bold', anchor = 'middle' },
-    { kind = 'text', x = 240, y = 76, text = message, size = 12, anchor = 'middle', color = palette.MUTED },
-  } }
-end
-
 -- Left of the plot: L / C / R and the degree ticks; also the 'Time' / 'Sections' captions.
 local function gutter()
   local w = 0
@@ -126,16 +116,7 @@ local function degree_labels(add, x, y_of)
   end
 end
 
-local function missing_note(add, missing, x, y, width)
-  if #missing == 0 then return y end
-  for _, line in ipairs(axis.wrap('No stereo location set for: ' .. table.concat(missing, ', '), width, 11)) do
-    add({ kind = 'text', x = x, y = y, text = line, size = 11, italic = true, color = palette.MUTED })
-    y = y + 15
-  end
-  return y
-end
-
--- opts: overrides for M.DEFAULTS, plus what to cover (see layout_freq_time.span), panels
+-- opts: overrides for M.DEFAULTS, plus what to cover (see timeline.span), panels
 -- and title. Returns a doc; doc.missing lists sources that play here but have no stereo
 -- location set anywhere in the span.
 function M.build(project, opts)
@@ -146,14 +127,9 @@ function M.build(project, opts)
   local t0, t1, secs, heading = M.span(project, o)
   local multi = #secs >= 2
   if multi and not (opts and opts.width) then o.width = math.min(1100, math.max(o.width, 560 + 90 * #secs)) end
-  local bars = {}
-  for _, s in ipairs(secs) do
-    for _, b in ipairs(s.sec.barlines or {}) do
-      if #bars == 0 or b.time > bars[#bars].time + 1e-6 then bars[#bars + 1] = b end
-    end
-  end
+  local bars = timeline.barlines(secs)
   local title = o.title or ('Stereo Location: ' .. heading)
-  if not t0 then return message_doc(title, 'Add sections and sources to draw a stereo location graph.') end
+  if not t0 then return figure.message_doc(title, 'Add sections and sources to draw a stereo location graph.') end
 
   local entries, missing = {}, {}
   for i, src in ipairs(project.sources or {}) do
@@ -170,7 +146,7 @@ function M.build(project, opts)
     end
   end
   if #entries == 0 and #missing == 0 then
-    return message_doc(title, (multi and 'No source plays here yet.' or 'No source plays in this section yet.')
+    return figure.message_doc(title, (multi and 'No source plays here yet.' or 'No source plays in this section yet.')
       .. ' Mark spans on the Space tab.')
   end
 
@@ -189,9 +165,7 @@ function M.build(project, opts)
   local plot_h = stacked and o.tier_plot_h or o.plot_h
 
   -- Horizontal layout: degree labels | plot | key.
-  local key_w = 40
-  for _, e in ipairs(entries) do key_w = math.max(key_w, shapes.text_width(e.name, 11) + 34) end
-  key_w = math.ceil(key_w)
+  local key_w = figure.key_width(entries)
   local x0 = o.margin + gutter()
   local plot_w = math.max(o.min_plot_w, o.width - o.margin - key_w - 24 - x0)
   local key_x = x0 + plot_w + 24
@@ -255,36 +229,16 @@ function M.build(project, opts)
       end
     end
   end
-  table.sort(boxes, function(a, b)
-    if a.w * a.h ~= b.w * b.h then return a.w * a.h > b.w * b.h end
-    return a.x < b.x
-  end)
+  figure.biggest_first(boxes)
   for _, b in ipairs(boxes) do add(b) end
 
-  -- Names on the bands. Bands in exactly the same place share one label, listing the
-  -- names in ANALYSIS folder order; smaller bands choose spots first.
-  local items, by_spot = {}, {}
-  for _, b in ipairs(boxes) do
-    local spot = ('%.1f %.1f %.1f %.1f'):format(b.x, b.y, b.w, b.h)
-    if not by_spot[spot] then
-      by_spot[spot] = { box = b, boxes = {} }
-      items[#items + 1] = by_spot[spot]
-    end
-    table.insert(by_spot[spot].boxes, b)
-  end
-  for _, it in ipairs(items) do
-    table.sort(it.boxes, function(a, b) return order_of[a] < order_of[b] end)
-    local names = {}
-    for i, b in ipairs(it.boxes) do names[i] = name_of[b] end
-    it.text = table.concat(names, ', ')
-  end
-  table.sort(items, function(a, b) return a.box.w * a.box.h < b.box.w * b.box.h end)
-  local box_labels = M.place_labels(items, o.box_label_size)
+  -- Names on the bands; bands in exactly the same place share one label.
+  local box_labels = figure.box_labels(boxes, name_of, order_of, o.box_label_size)
 
   for _, p in ipairs(panels) do degree_labels(add, x0, p.y_of) end
 
   -- Time axis under the last panel.
-  local ticks, caption = M.time_ticks(project, { barlines = bars }, t0, t1, plot_w)
+  local ticks, caption = timeline.time_ticks(project, { barlines = bars }, t0, t1, plot_w)
   for _, tk in ipairs(ticks) do
     local x = x_of(tk.t)
     add({ kind = 'line', x1 = x, y1 = bottom, x2 = x, y2 = bottom + (tk.label and 6 or 3), stroke = palette.MUTED })
@@ -303,16 +257,8 @@ function M.build(project, opts)
     local bar_y = below
     local bar
     bar, below = timeline.section_bar({ sections = covered, timebase = project.timebase },
-      { x_of = x_of, y = bar_y, h = o.bar_h, size = 11 })
-    local k = 0
-    for _, s in ipairs(bar) do
-      -- Keep each section's fill as on the other figures (alternation by song position).
-      if s.kind == 'rect' and (s.id or ''):match('^section:') then
-        k = k + 1
-        s.fill = palette.for_section(secs[k].sec, secs[k].index)
-      end
-      add(s)
-    end
+      { x_of = x_of, y = bar_y, h = o.bar_h, size = 11, first_index = secs[1].index })
+    for _, s in ipairs(bar) do add(s) end
     add({ kind = 'text', x = x0 - 9, y = bar_y + o.bar_h / 2, text = 'Sections', size = 11, weight = 'bold',
           anchor = 'end', baseline = 'middle' })
   end
@@ -320,44 +266,15 @@ function M.build(project, opts)
   for _, l in ipairs(box_labels) do add(l) end
 
   -- Key: each swatch shows the source's color, pattern and outline.
-  add({ kind = 'text', x = key_x, y = top + 4, text = 'Key', size = 12, weight = 'bold', baseline = 'top' })
-  for i, e in ipairs(entries) do
-    local ky = top + 24 + (i - 1) * 22
-    add({ kind = 'rect', x = key_x, y = ky, w = 24, h = 16, rx = 1, fill = e.fill, fill_opacity = o.fill_opacity,
-          stroke = e.stroke, stroke_width = 1.5, pattern = e.pattern, dash = e.dash })
-    add({ kind = 'text', x = key_x + 30, y = ky + 8, text = e.name, size = 11, baseline = 'middle' })
-  end
-  local key_bottom = top + 24 + #entries * 22
+  local key_bottom = figure.key(add, entries, key_x, top, o.fill_opacity)
 
-  local end_y = missing_note(add, missing, o.margin, below + 16, width - 2 * o.margin)
+  local end_y = figure.missing_note(add, 'No stereo location set for: ', missing, o.margin, below + 16, width - 2 * o.margin)
   return { width = width, height = math.ceil(math.max(end_y, key_bottom) + o.margin - 10), title = title,
            background = '#ffffff', missing = missing, shapes = out }
 end
 
--- Figures to export. opts.cover: 'sections' (default, one figure each), 'song' (one
--- figure), or 'range' (one figure from opts.from to opts.to). Each figure is
--- {section?, label?, doc}; label names a figure that isn't one section.
-function M.build_all(project, opts)
-  opts = opts or {}
-  local function with(extra)
-    local o = {}
-    for k, v in pairs(opts) do o[k] = v end
-    for k, v in pairs(extra) do o[k] = v end
-    return o
-  end
-  if opts.cover == 'song' or opts.cover == 'range' then
-    local o = with({ whole = opts.cover == 'song' })
-    local _, _, secs = M.span(project, o)
-    local label = 'whole song'
-    if opts.cover == 'range' and #secs == 1 then label = secs[1].sec.name
-    elseif opts.cover == 'range' and #secs > 1 then label = ('%s to %s'):format(secs[1].sec.name, secs[#secs].sec.name) end
-    return { { label = label, doc = M.build(project, o) } }
-  end
-  local out = {}
-  for i = 1, math.max(#(project.sections or {}), 1) do
-    out[#out + 1] = { section = project.sections and project.sections[i], doc = M.build(project, with({ section = i })) }
-  end
-  return out
-end
+-- Figures to export. opts.cover: 'sections' (default, one figure each), 'song', or
+-- 'range' (opts.from to opts.to); see timeline.build_all.
+function M.build_all(project, opts) return timeline.build_all(project, opts, M.build) end
 
 return M

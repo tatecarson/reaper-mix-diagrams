@@ -9,6 +9,7 @@ local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local geom = dofile(here .. 'editor_geom.lua')
 local axis = dofile(here .. 'freq_axis.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -57,22 +58,7 @@ function M.assign_lanes(entries)
   return #tops
 end
 
--- 'Verse 2 (1:02-1:31)' or 'Verse 2, mm. 32-45 (1:02-1:31)'.
-function M.section_heading(project, sec)
-  if not sec then return 'Whole song' end
-  local times = timeline.fmt_time(sec.start) .. '-' .. timeline.fmt_time(sec.finish)
-  if project.timebase == 'measures' and sec.start_measure then
-    return ('%s, mm. %d-%d (%s)'):format(sec.name, sec.start_measure, sec.end_measure or sec.start_measure, times)
-  end
-  return ('%s (%s)'):format(sec.name, times)
-end
-
-local function message_doc(title, message)
-  return { width = 480, height = 120, title = title, background = '#ffffff', missing = {}, shapes = {
-    { kind = 'text', x = 240, y = 40, text = title, size = 16, weight = 'bold', anchor = 'middle' },
-    { kind = 'text', x = 240, y = 76, text = message, size = 12, anchor = 'middle', color = palette.MUTED },
-  } }
-end
+M.section_heading = timeline.section_heading
 
 -- opts: overrides for M.DEFAULTS, plus section (index into project.sections; default 1)
 -- and title. Returns a doc; doc.missing lists sources that play but have no range set.
@@ -91,7 +77,7 @@ function M.build(project, opts)
   end
   local heading = M.section_heading(project, sec)
   local title = o.title or ('Frequency Spectrum: ' .. heading)
-  if not t0 then return message_doc(title, 'Add sections and sources to draw a frequency spectrum.') end
+  if not t0 then return figure.message_doc(title, 'Add sections and sources to draw a frequency spectrum.') end
 
   -- Gather what sounds in this section.
   local entries, missing = {}, {}
@@ -111,7 +97,7 @@ function M.build(project, opts)
     end
   end
   if #entries == 0 and #missing == 0 then
-    return message_doc(title, 'No source plays in this section yet. Mark spans on the Frequency tab.')
+    return figure.message_doc(title, 'No source plays in this section yet. Mark spans on the Frequency tab.')
   end
 
   -- Panels: one, or one per tier (untiered sources first).

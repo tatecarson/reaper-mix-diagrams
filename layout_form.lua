@@ -5,6 +5,7 @@ local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -18,13 +19,6 @@ M.DEFAULTS = {
   label_size = 12,
 }
 
-local function empty_doc(title, message)
-  return { width = 480, height = 120, title = title, background = '#ffffff', shapes = {
-    { kind = 'text', x = 240, y = 40, text = title, size = 16, weight = 'bold', anchor = 'middle' },
-    { kind = 'text', x = 240, y = 76, text = message, size = 12, anchor = 'middle', color = palette.MUTED },
-  } }
-end
-
 -- opts: overrides for M.DEFAULTS, plus title.
 function M.build(project, opts)
   local o = {}
@@ -34,7 +28,7 @@ function M.build(project, opts)
 
   local t0, t1 = timeline.extent(project)
   if not t0 then
-    return empty_doc(title, 'Add sections (regions) or sources to the ANALYSIS folder to draw a form chart.')
+    return figure.message_doc(title, 'Add sections (regions) or sources to the ANALYSIS folder to draw a form chart.')
   end
   local sources = project.sources or {}
 

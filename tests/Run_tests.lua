@@ -802,6 +802,7 @@ end)
 -- ---------------------------------------------------------------- stereo location over time (pure)
 
 local layout_stereo_time = dofile(bundle .. 'layout_stereo_time.lua')
+local figure = dofile(bundle .. 'figure.lua')
 
 -- "Fire" with stereo locations (degrees, negative = left) and barlines every 2 s.
 local function stereo_project(timebase)
@@ -876,6 +877,24 @@ local function box_labels_ok(doc)
   end
   return true, #labels
 end
+
+test('shared figure parts: section shading keeps song position, notes wrap, figures cover runs', function()
+  local p = fire_project()
+  local bar = timeline.section_bar({ sections = { p.sections[2], p.sections[3] } },
+    { x_of = function(t) return t end, y = 0, first_index = 2 })
+  local fills = {}
+  for _, s in ipairs(bar) do if s.kind == 'rect' then fills[#fills + 1] = s.fill end end
+  assert(fills[1] == palette.for_section(p.sections[2], 2) and fills[2] == palette.for_section(p.sections[3], 3))
+  local out = {}
+  local y = figure.missing_note(function(s) out[#out + 1] = s end, 'Not set for: ',
+    { 'Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo' }, 0, 10, 120)
+  assert(#out >= 2 and y == 10 + 15 * #out and out[1].text:find('^Not set for: '), 'note should wrap')
+  assert(figure.missing_note(function() error('nothing to add') end, 'x', {}, 0, 7, 100) == 7)
+  local t0, t1, secs, heading = timeline.span(p, { from = 2, to = 3 })
+  assert(t0 == 20 and t1 == 91 and #secs == 2 and secs[1].index == 2 and heading == 'Verse 1 to Verse 2 (0:20-1:31)')
+  assert(select(4, layout_freq_time.span(p, { from = 2, to = 3 })) == heading, 'old name still works')
+  assert(layout_freq.section_heading(p, p.sections[3]) == timeline.section_heading(p, p.sections[3]))
+end)
 
 test('stereo over time merges touching spans in the same place and clips to the window', function()
   local states = { st(0, 10, { pan_l = -10, pan_r = 0 }), st(10, 20, { pan_l = -10, pan_r = 0 }),
