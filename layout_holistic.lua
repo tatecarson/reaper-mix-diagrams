@@ -5,8 +5,11 @@
 -- farthest, at the top). Pure: takes the table from model.read and returns a shapes.lua doc.
 --
 -- Matches Tate's draw.io drawing: the stage is four plain lines, wider at the back; a
--- dotted center line runs from the listener to the back wall; boxes are 30 px tall,
--- square-cornered, in the draw.io pastels, with the name centered inside.
+-- dotted center line runs from the listener (a dot) to the back wall; boxes are 30 px tall,
+-- square-cornered, in the draw.io pastels, with the name centered inside. Added for
+-- reading the figure: the floor is banded by distance (labeled as on the Space tab), and
+-- a degree scale under the front edge marks the stage edges (45) and speakers (30), with
+-- faint guides carrying the speaker lines back through the stage.
 --
 -- The stage edges are +/-45 degrees (attrs.lua's widest phantom image), and the stage
 -- widens toward the back, so x is scaled by the stage's width at each box's depth: a
@@ -36,7 +39,8 @@ M.DEFAULTS = {
   label_size = 12,
   min_label_size = 9,
   min_box_w = 8,      -- px; narrower images still get a visible box
-  label_gap = 6,      -- px kept clear between neighbors in a lane (boxes or spilled names)
+  label_gap = 6,      -- px kept clear between neighbors in a lane (boxes or names beside them)
+  name_gap = 5,       -- px between a box and a name set beside it
 }
 
 local ROWS = 5 -- distance 1..5
@@ -54,26 +58,48 @@ local function placed(st)
   return not (u.pan_l and u.pan_r), not u.distance
 end
 
--- Box and name extents for one entry in units of the stage half-width (-1 = hard left),
--- measured at half-width `half` px. Returns the box's u range, the name's text, size and
--- px width, whether the name fits inside the box, and the combined footprint (lo, hi)
--- padded by half the gap on each side.
-local function footprint(e, half, o)
+-- Where an entry's box and name go, in units of the stage half-width (-1 = hard left)
+-- at half-width `half` px. The name sits 'inside' its box when it fits; otherwise beside
+-- it, on the side away from the center line first ('left' or 'right'), so the dotted line
+-- stays clear; and only when neither side has room, centered 'over' the box. `side`
+-- repeats a choice made at the front edge. Returns {ul, ur, side, lx, lo, hi}: the box,
+-- the name's anchor, and the footprint padded by half the gap on each side.
+local function footprint(e, half, o, side)
   local ul, ur = e.pan_l / geom.PAN_MAX, e.pan_r / geom.PAN_MAX
   local uc = (ul + ur) / 2
   local min_u = o.min_box_w / half
   if ur - ul < min_u then ul, ur = uc - min_u / 2, uc + min_u / 2 end
-  local lw = shapes.text_width(e.text, e.size) + 8
-  local inside = lw <= (ur - ul) * half
-  local lo, hi = ul, ur
-  if not inside then
-    local lu = lw / 2 / half
-    local c = math.max(-1 + lu + 4 / half, math.min(1 - lu - 4 / half, uc))
-    lo, hi = math.min(lo, c - lu), math.max(hi, c + lu)
+  local tu = shapes.text_width(e.text, e.size) / half
+  local gap, inset = o.name_gap / half, 4 / half
+  local function fits(s)
+    if s == 'inside' then return tu + 8 / half <= ur - ul end
+    if s == 'left' then return ul - gap - tu >= -1 + inset end
+    if s == 'right' then return ur + gap + tu <= 1 - inset end
+    return true
+  end
+  if not side then
+    local outward = (ul >= 0 or ur <= 0) and uc < 0 and 'left' or 'right'
+    local inward = outward == 'left' and 'right' or 'left'
+    for _, s in ipairs({ 'inside', outward, inward, 'over' }) do
+      if fits(s) then side = s; break end
+    end
+  end
+  local lo, hi, lx = ul, ur, uc
+  if side == 'left' then lo, lx = ul - gap - tu, ul - gap
+  elseif side == 'right' then hi, lx = ur + gap + tu, ur + gap
+  elseif side == 'over' then
+    lx = math.max(-1 + tu / 2 + inset, math.min(1 - tu / 2 - inset, uc))
+    lo, hi = math.min(lo, lx - tu / 2), math.max(hi, lx + tu / 2)
   end
   local pad = o.label_gap / 2 / half
-  return ul, ur, lw, inside, lo - pad, hi + pad
+  return { ul = ul, ur = ur, side = side, lx = lx, lo = lo - pad, hi = hi + pad }
 end
+
+-- The stage floor alternates light bands so each distance reads as its own strip. The
+-- gray is the section strips' (palette.for_section), darker than palette.STRIPE so it
+-- survives printing.
+local BAND = '#f2f2f2'
+local function band_fill(d) return d % 2 == 1 and BAND or '#ffffff' end
 
 -- opts: overrides for M.DEFAULTS, plus section (index into project.sections; default 1)
 -- and title. Returns a doc; doc.missing lists sources that play here but have no stereo
@@ -125,8 +151,8 @@ function M.build(project, opts)
   local rows = {}
   for d = 1, ROWS do rows[d] = { entries = {}, lanes = 1 } end
   for _, e in ipairs(entries) do
-    local _, _, _, _, lo, hi = footprint(e, front_half, o)
-    e.lo, e.hi = lo, hi
+    local f = footprint(e, front_half, o)
+    e.lo, e.hi, e.side = f.lo, f.hi, f.side
     table.insert(rows[e.distance].entries, e)
   end
   for d = 1, ROWS do rows[d].lanes = math.max(1, snapshot.assign_lanes(rows[d].entries)) end
@@ -160,8 +186,28 @@ function M.build(project, opts)
     add({ kind = 'text', x = width / 2, y = 50, text = project.title, size = 12, anchor = 'middle', color = palette.MUTED })
   end
 
-  -- Dotted center line first, so boxes cover it.
-  add({ kind = 'line', x1 = cx, y1 = stage_bottom, x2 = cx, y2 = stage_top, stroke = palette.INK, stroke_width = 2,
+  -- The floor: one band per distance, alternating with the white page.
+  for d = 1, ROWS do
+    local r = rows[d]
+    if band_fill(d) ~= '#ffffff' then
+      local ya, yb = r.top, r.top + r.h
+      add({ kind = 'polygon', points = { cx - half_at(ya), ya, cx + half_at(ya), ya, cx + half_at(yb), yb,
+                                         cx - half_at(yb), yb }, fill = band_fill(d), id = 'distance:' .. d })
+    end
+  end
+
+  -- Speaker guides: faint lines receding from the 30-degree ticks on the front edge to
+  -- the back wall, so a reader can see where the speakers fall at every depth.
+  local spk = geom.SPEAKER / geom.PAN_MAX
+  for _, sgn in ipairs({ -1, 1 }) do
+    add({ kind = 'line', x1 = cx + sgn * spk * front_half, y1 = stage_bottom, x2 = cx + sgn * spk * back_half,
+          y2 = stage_top, stroke = palette.GUIDE, dash = { 2, 4 } })
+  end
+
+  -- The listener: a dot below the front edge, with the dotted center line running from it
+  -- to the back wall under the boxes, as in Tate's figure.
+  local listener_y = stage_bottom + 30
+  add({ kind = 'line', x1 = cx, y1 = listener_y, x2 = cx, y2 = stage_top, stroke = palette.INK, stroke_width = 2,
         dash = { 1, 3 } })
 
   -- Boxes. Each lane is scaled by the stage width at its bottom edge, so a hard-panned
@@ -171,28 +217,26 @@ function M.build(project, opts)
     for _, e in ipairs(r.entries) do
       local by = r.top + o.row_pad + (e.lane - 1) * (o.box_h + o.lane_gap)
       local half = half_at(by + o.box_h)
-      local ul, ur, lw, inside = footprint(e, half, o)
-      local x0, x1 = cx + ul * half, cx + ur * half
+      local f = footprint(e, half, o, e.side)
+      local x0, x1 = cx + f.ul * half, cx + f.ur * half
       add({ kind = 'rect', x = x0, y = by, w = x1 - x0, h = o.box_h, fill = e.fill, stroke = e.stroke,
             id = 'source:' .. e.name })
       if e.text ~= '' then
-        local lx = (x0 + x1) / 2
-        if not inside then
-          local edge = half_at(by + o.box_h / 2)
-          lx = math.max(cx - edge + lw / 2 + 4, math.min(cx + edge - lw / 2 - 4, lx))
-        end
-        local my = by + o.box_h / 2
-        if inside then
-          -- Centered on its box: draw.io makes it the box's text.
-          labels[#labels + 1] = { kind = 'text', x = lx, y = my, text = e.text, size = e.size, anchor = 'middle',
-                                  baseline = 'middle' }
+        local lx, my = cx + f.lx * half, by + o.box_h / 2
+        local name = { kind = 'text', x = lx, y = my, text = e.text, size = e.size, baseline = 'middle' }
+        if f.side == 'inside' then
+          name.anchor = 'middle' -- centered on its box: draw.io makes it the box's text
+        elseif f.side == 'over' then
+          -- No room beside the box: centered over it, haloed in the floor's color. Set on
+          -- its alphabetic baseline (the same spot as 'middle' in svg.lua) so draw.io keeps
+          -- it a separate text cell instead of wrapping it inside the box.
+          name.anchor, name.baseline, name.y, name.halo = 'middle', nil, my + 0.35 * e.size, band_fill(d)
         else
-          -- A name wider than its box spills over the stage, so it gets a halo. It is set
-          -- on its alphabetic baseline (the same spot as 'middle' in svg.lua) so draw.io
-          -- keeps it a separate text cell instead of wrapping it inside the narrow box.
-          labels[#labels + 1] = { kind = 'text', x = lx, y = my + 0.35 * e.size, text = e.text, size = e.size,
-                                  anchor = 'middle', halo = '#ffffff' }
+          -- Beside the box. The halo matches the floor, so it only shows where the name
+          -- crosses the dotted center line.
+          name.anchor, name.halo = f.side == 'left' and 'end' or 'start', band_fill(d)
         end
+        labels[#labels + 1] = name
       end
     end
   end
@@ -204,30 +248,31 @@ function M.build(project, opts)
   wall(cx - front_half, stage_bottom, cx - back_half, stage_top)
   wall(cx + front_half, stage_bottom, cx + back_half, stage_top)
 
-  -- Distance rows, named as on the Space tab, beside the left wall.
+  -- Distance bands, named as on the Space tab, beside the left wall.
   for d = 1, ROWS do
     local r = rows[d]
     local my = r.top + r.h / 2
     add({ kind = 'text', x = cx - half_at(my) - 8, y = my, text = geom.DISTANCE[d], size = 10, anchor = 'end',
           baseline = 'middle', color = palette.MUTED })
   end
-  add({ kind = 'text', x = cx - front_half, y = stage_bottom + 6, text = 'Left', size = 10, anchor = 'middle',
-        baseline = 'top', color = palette.MUTED })
-  add({ kind = 'text', x = cx + front_half, y = stage_bottom + 6, text = 'Right', size = 10, anchor = 'middle',
-        baseline = 'top', color = palette.MUTED })
 
-  -- The listener: draw.io's umlActor proportions (30 x 60), 20 px below the stage.
-  local ax, ay, aw, ah = cx - 15, stage_bottom + 20, 30, 60
-  add({ kind = 'circle', cx = cx, cy = ay + ah / 8, r = ah / 8, fill = '#ffffff', stroke = palette.INK, id = 'listener' })
-  add({ kind = 'line', x1 = cx, y1 = ay + ah / 4, x2 = cx, y2 = ay + ah * 2 / 3, stroke = palette.INK })
-  add({ kind = 'line', x1 = ax, y1 = ay + ah / 3, x2 = ax + aw, y2 = ay + ah / 3, stroke = palette.INK })
-  add({ kind = 'polyline', points = { ax, ay + ah, cx, ay + ah * 2 / 3, ax + aw, ay + ah }, stroke = palette.INK })
+  -- Stereo scale under the front edge, in the degrees students enter: the stage edges
+  -- (45) and the speakers (30). The dotted center line marks center.
+  for _, deg in ipairs({ -45, -30, 30, 45 }) do
+    local x = cx + deg / geom.PAN_MAX * front_half
+    add({ kind = 'line', x1 = x, y1 = stage_bottom, x2 = x, y2 = stage_bottom + 4, stroke = palette.MUTED })
+    add({ kind = 'text', x = x, y = stage_bottom + 7, text = ('%d° %s'):format(math.abs(deg), deg < 0 and 'L' or 'R'),
+          size = 9, anchor = 'middle', baseline = 'top', color = palette.MUTED })
+  end
+  add({ kind = 'circle', cx = cx, cy = listener_y, r = 4, fill = palette.INK, id = 'listener' })
+  add({ kind = 'text', x = cx, y = listener_y + 9, text = 'Listener', size = 10, anchor = 'middle', baseline = 'top',
+        color = palette.MUTED })
 
   -- Names last, over every box and line.
   for _, l in ipairs(labels) do add(l) end
 
   -- Notes for sources that play here but can't be placed yet.
-  local ny = ay + ah + 28
+  local ny = listener_y + 46
   local note_w = width - 2 * o.margin
   for _, note in ipairs({ { 'No stereo position set for: ', no_pan }, { 'No distance set for: ', no_dist } }) do
     if #note[2] > 0 then

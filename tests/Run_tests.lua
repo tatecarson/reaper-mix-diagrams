@@ -844,11 +844,17 @@ test('holistic stage places sources by distance and stereo position', function()
   end
   for i, a in ipairs(names) do
     for j = i + 1, #names do assert(not overlaps(a.r, names[j].r), a.name .. ' label hits ' .. names[j].name) end
-    -- A name that fits stays in its box with no halo; one that spills gets a white halo.
+    -- A name that fits stays in its box with no halo; one beside it gets the floor's color.
     local r = b[a.name]
     local inside = a.r.w + 8 <= r.w + 1e-6 -- the layout keeps 4 px either side
-    assert(inside == (a.t.halo == nil), a.name .. ': halo only on names that spill out of their box')
+    assert(inside == (a.t.halo == nil), a.name .. ': halo only on names outside their box')
+    if not inside then assert(not overlaps(a.r, r), a.name .. ' is set beside its box, not over it') end
   end
+  -- Names beside a box go away from the center line; a box across the center puts it right.
+  local function label_of(n) return find_all(doc, function(s) return s.kind == 'text' and s.text == n end)[1] end
+  assert(label_of('Hi-hat').anchor == 'end' and label_of('Hi-hat').x <= b['Hi-hat'].x, 'Hi-hat name left of its box')
+  assert(label_of('Kick').anchor == 'start' and label_of('Kick').x >= b['Kick'].x + b['Kick'].w, 'Kick name right')
+  assert(label_of('Vocals').anchor == 'middle' and label_of('Vocals').halo == nil, 'a fitting name stays inside')
   -- Labels come after every box and line.
   local last_shape, first_label = 0, math.huge
   for i, s in ipairs(doc.shapes) do
@@ -856,13 +862,28 @@ test('holistic stage places sources by distance and stereo position', function()
     if s.kind == 'text' and b[s.text] then first_label = math.min(first_label, i) end
   end
   assert(first_label > last_shape, 'source names are drawn last')
-  -- Listener below the stage, centered, and a dotted center line.
+  -- Listener dot below the stage, centered, with the dotted center line running from it.
   local head = find_all(doc, function(s) return s.id == 'listener' end)[1]
   local walls = stage_walls(doc)
   assert(head and head.kind == 'circle' and math.abs(head.cx - cx) < 0.01 and head.cy > walls.front.y1, 'listener')
-  assert(#find_all(doc, function(s) return s.kind == 'line' and s.dash and s.x1 == cx and s.x2 == cx end) == 1)
+  assert(has_text(doc, 'Listener'))
+  local center = find_all(doc, function(s) return s.kind == 'line' and s.dash and s.x1 == cx and s.x2 == cx end)
+  assert(#center == 1 and center[1].y1 == head.cy and center[1].y2 == walls.back.y1, 'center line: listener to back wall')
+  -- Speaker guides run from the 30-degree points of the front edge to those of the back wall.
+  local guides = find_all(doc, function(s) return s.kind == 'line' and s.stroke == palette.GUIDE end)
+  assert(#guides == 2, 'two speaker guides')
+  for _, g in ipairs(guides) do
+    local function u(x, l) return (x - cx) / ((l.x2 - l.x1) / 2) end
+    assert(math.abs(math.abs(u(g.x1, walls.front)) - 30 / 45) < 1e-6 and math.abs(math.abs(u(g.x2, walls.back)) - 30 / 45) < 1e-6)
+    assert(g.y1 == walls.front.y1 and g.y2 == walls.back.y1)
+  end
   assert(walls.back.x2 - walls.back.x1 > walls.front.x2 - walls.front.x1, 'stage widens toward the back')
-  for _, d in ipairs({ '1 Close', '3 Middle', '5 Far', 'Left', 'Right' }) do assert(has_text(doc, d), d) end
+  for _, d in ipairs({ '1 Close', '3 Middle', '5 Far', '45° L', '30° L', '30° R', '45° R' }) do assert(has_text(doc, d), d) end
+  -- The floor is banded by distance; a row with stacked lanes is a taller band.
+  local band = {}
+  for _, s in ipairs(find_all(doc, function(s) return s.kind == 'polygon' end)) do band[s.id] = s.points[6] - s.points[2] end
+  assert(band['distance:1'] and band['distance:3'] and band['distance:5'] and not band['distance:2'], 'odd rows banded')
+  assert(band['distance:5'] > band['distance:3'], 'two lanes make a taller band')
   -- Low Synth plays here with nothing set: listed under both notes, not drawn.
   assert(#doc.missing == 1 and doc.missing[1] == 'Low Synth')
   assert(has_text(doc, 'No stereo position set for: Low Synth') and has_text(doc, 'No distance set for: Low Synth'))
@@ -931,12 +952,12 @@ test('holistic stage keeps a long name inside the front edge and in draw.io', fu
   assert(label and label.text ~= name and label.text:sub(-3) == '…', 'long name is shortened')
   local box = text_box(label)
   assert(box.x >= wall_x(walls.left, label.y) and box.x + box.w <= wall_x(walls.right, label.y), 'label inside the stage')
-  -- In draw.io a fitting name becomes its box's text; a spilled one stays its own cell.
+  -- In draw.io a fitting name becomes its box's text; one beside it stays its own cell.
   local xml = drawio.render(layout_holistic.build(space_project(), { section = 3 }))
   assert(xml:find('value="String Synth"', 1, true) and xml:find('id="c', 1, true))
   local cells = 0
   for _ in xml:gmatch('value="Hi%-hat" style="text;') do cells = cells + 1 end
-  assert(cells == 1, 'Hi-hat spills out of its narrow box, so it stays a text cell')
+  assert(cells == 1, 'Hi-hat sits beside its narrow box, so it stays a text cell')
 end)
 
 -- ---------------------------------------------------------------- draw.io (pure)
