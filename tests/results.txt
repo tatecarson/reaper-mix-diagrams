@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 16:35
+REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-14 16:41
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -34,6 +34,9 @@ PASS freq snapshot packs non-overlapping ranges into shared lanes
 PASS freq snapshot draws one section with lanes, a log axis and a missing note
 PASS freq snapshot labels measures and splits panels by tier
 PASS freq snapshot builds one figure per section and handles empty projects
+PASS drawio merges a centered label into its box and draws dashed lines
+PASS drawio escapes text, joins lines with <br>, and draws polygons and polylines
+PASS drawio form chart keeps row labels separate and merges section names
 PASS export makes file names safe on Windows and macOS
 PASS export asks for a saved project first
 PASS editor arc maps angles both ways
@@ -47,7 +50,7 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions export the form chart and one frequency figure per section
-PASS panel draws a populated project (600 frames)
+PASS panel draws a populated project (20 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
 PASS panel reads the project it shows
 PASS window docking is enabled

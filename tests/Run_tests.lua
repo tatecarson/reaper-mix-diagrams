@@ -32,6 +32,7 @@ local actions = dofile(bundle .. 'actions.lua')
 local geom = dofile(bundle .. 'editor_geom.lua')
 local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
 local export = dofile(bundle .. 'export.lua')
+local drawio = dofile(bundle .. 'drawio.lua')
 local real = reaper
 local result = {}
 
@@ -538,6 +539,61 @@ test('freq snapshot builds one figure per section and handles empty projects', f
   assert(shapes.validate(empty) and #empty.missing == 0)
 end)
 
+-- ---------------------------------------------------------------- draw.io (pure)
+
+local function write_file(name, text)
+  local f = assert(io.open(tmpdir .. name, 'w'))
+  f:write(text)
+  f:close()
+end
+
+test('drawio merges a centered label into its box and draws dashed lines', function()
+  local out = drawio.render({ width = 200, height = 100, title = 'T & "x"', background = '#ffffff', shapes = {
+    { kind = 'rect', x = 10, y = 10, w = 80, h = 30, fill = '#f8cecc', stroke = '#b85450', id = 'source:Vocals',
+      pattern = 'dots', fill_opacity = 0.5 },
+    { kind = 'text', x = 50, y = 25, text = 'Vocals', size = 12, anchor = 'middle', baseline = 'middle', halo = '#ffffff' },
+    { kind = 'line', x1 = 0, y1 = 50, x2 = 200, y2 = 50, dash = { 3, 3 }, stroke = '#999999' },
+  } })
+  local box = '<mxCell id="c2" value="Vocals" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;fillOpacity=50;'
+    .. 'fillStyle=dots;strokeColor=#b85450;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=12;'
+    .. 'fontColor=#000000;labelBackgroundColor=#ffffff;" vertex="1" parent="1">\n'
+    .. '          <mxGeometry x="10" y="10" width="80" height="30" as="geometry" />\n        </mxCell>'
+  assert(out:find(box, 1, true), out)
+  local line = '<mxCell id="c3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#999999;dashed=1;dashPattern=3 3;" edge="1" parent="1">\n'
+    .. '          <mxGeometry relative="1" as="geometry">\n'
+    .. '            <mxPoint x="0" y="50" as="sourcePoint" />\n'
+    .. '            <mxPoint x="200" y="50" as="targetPoint" />\n'
+    .. '          </mxGeometry>\n        </mxCell>'
+  assert(out:find(line, 1, true), out)
+  assert(not out:find('id="c4"', 1, true), 'the label should not also be its own cell')
+  assert(out:find('<diagram id="mus109" name="T &amp; &quot;x&quot;">', 1, true))
+  assert(out:find('pageWidth="200" pageHeight="100" background="#ffffff"', 1, true))
+end)
+
+test('drawio escapes text, joins lines with <br>, and draws polygons and polylines', function()
+  local out = drawio.render({ width = 100, height = 100, shapes = {
+    { kind = 'text', x = 10, y = 20, text = 'A & B\n<C>', anchor = 'end', weight = 'bold', italic = true },
+    { kind = 'polygon', points = { 0, 0, 40, 0, 20, 20 }, fill = '#dae8fc' },
+    { kind = 'polyline', points = { 0, 0, 10, 10, 20, 0, 30, 10 } },
+    { kind = 'circle', cx = 50, cy = 50, r = 5, fill = '#000000' },
+  } })
+  assert(out:find('value="A &amp;amp; B&lt;br&gt;&amp;lt;C&amp;gt;"', 1, true), 'text escaping')
+  assert(out:find('align=right;', 1, true) and out:find('fontStyle=3;', 1, true))
+  assert(out:find('shape=mxgraph.basic.polygon;polyCoords=[[0,0],[1,0],[0.5,1]];', 1, true), 'polygon coords')
+  assert(out:find('<Array as="points">\n              <mxPoint x="10" y="10" />\n              <mxPoint x="20" y="0" />', 1, true))
+  assert(out:find('ellipse;', 1, true) and out:find('x="45" y="45" width="10" height="10"', 1, true))
+  local ok, err = pcall(drawio.render, { width = 10, height = 10, shapes = { { kind = 'blob' } } })
+  assert(not ok and tostring(err):find('drawio.render: shape 1'))
+end)
+
+test('drawio form chart keeps row labels separate and merges section names', function()
+  local out = drawio.render(layout_form.build(fire_project()))
+  assert(out:find('value="Intro" style="rounded=0', 1, true), 'section name should be the section box text')
+  assert(out:find('value="Keys" style="text;', 1, true), 'row label should stay a text cell')
+  write_file('form.drawio', out)
+  write_file('freq-verse2.drawio', drawio.render(layout_freq.build(freq_project(), { section = 3 })))
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -867,12 +923,14 @@ in_scratch_project('actions export the form chart and one frequency figure per s
 
   local ok, msg, info = actions.export_form(r, proj)
   assert(ok, msg)
-  assert(#info.files == 1 and info.files[1]:sub(-14) == 'Form chart.svg', info.files[1])
+  assert(#info.files == #export.FORMATS and info.files[1]:sub(-14) == 'Form chart.svg', info.files[1])
   assert((file_text(info.files[1]) or ''):sub(1, 5) == '<?xml', 'form chart file missing or not SVG')
+  assert((file_text(info.files[2]) or ''):sub(1, 7) == '<mxfile' and info.files[2]:sub(-17) == 'Form chart.drawio',
+    'form chart .drawio missing')
 
   ok, msg, info = actions.export_frequency(r, proj, { panels = 'single' })
   assert(ok, msg)
-  assert(#info.files == 2, 'expected 2 figures, got ' .. #info.files)
+  assert(#info.files == 2 * #export.FORMATS, 'expected 2 figures in each format, got ' .. #info.files .. ' files')
   local sep = export.sep(r)
   local first, second = dir .. sep .. 'Frequency spectrum 01 Intro.svg', dir .. sep .. 'Frequency spectrum 02 Verse 1 big.svg'
   assert(file_text(first) and file_text(second), 'figure files not where expected')
@@ -883,6 +941,8 @@ in_scratch_project('actions export the form chart and one frequency figure per s
   model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Chorus' })
   assert(actions.export_frequency(r, proj, { panels = 'tiers' }))
   assert(not file_text(second), 'stale figure for the old section name should be removed')
+  assert(not file_text((second:gsub('%.svg$', '.drawio'))), 'stale .drawio for the old section name should be removed')
+  assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.drawio'))
   assert(file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg'))
   assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
 end)

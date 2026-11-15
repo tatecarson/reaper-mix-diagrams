@@ -1,13 +1,14 @@
 -- Writes diagram docs to files in a "Diagrams" folder next to the project file, so the
 -- figures travel with the .rpp students hand in. Each doc is written in every format in
--- M.FORMATS (SVG now; draw.io joins when drawio.lua exists).
+-- M.FORMATS: SVG to insert into Word, .drawio to adjust in draw.io.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local svg = dofile(here .. 'svg.lua')
+local drawio = dofile(here .. 'drawio.lua')
 
 local M = {}
 
 M.FOLDER = 'Diagrams'
-M.FORMATS = { { ext = 'svg', render = svg.render } }
+M.FORMATS = { { ext = 'svg', render = svg.render }, { ext = 'drawio', render = drawio.render } }
 M.MAX_NAME = 60
 
 local RESERVED = { CON = true, PRN = true, AUX = true, NUL = true }

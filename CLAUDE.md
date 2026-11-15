@@ -95,7 +95,14 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
   - Sources that play but have no range are listed under the chart and returned in `doc.missing`.
   - `build_all` makes one figure per section.
   - Density shows as a second label line when it fits.
-- `export.lua` writes docs into a `Diagrams` folder next to the saved `.rpp`. If the project is unsaved, it tells the student to save first. Each doc is written in every format in `export.FORMATS`; SVG only for now, and draw.io should be added there. Other details:
+- `drawio.lua` (pure) renders a doc to uncompressed `.drawio` XML. It copies the conventions of Tate's own draw.io figures, read from the XML embedded in `content/lectures/week-15/waxahatchee-fire/figures/*.drawio.png` on the MUS 109 site:
+  - A text centered on a box with an `id` becomes that box's `value`, so a label and its box edit as one cell. Row labels such as the form chart's source names stay separate `text;` cells.
+  - Patterns map to `fillStyle=dots|hatch|cross-hatch`, and `fill_opacity` to `fillOpacity`.
+  - Lines become `endArrow=none` edges.
+  - Polygons use `shape=mxgraph.basic.polygon;polyCoords=…`.
+  - A halo becomes `labelBackgroundColor`.
+  - Standalone text is placed in a box sized from `shapes.block_width`, because draw.io has no baseline anchor. Rotated text rotates around the box center, not the SVG anchor.
+- `export.lua` writes docs into a `Diagrams` folder next to the saved `.rpp`. If the project is unsaved, it tells the student to save first. Each doc is written in every format in `export.FORMATS`: SVG for Word and `.drawio` for editing. Other details:
   - `safe_name` makes file names safe on Windows.
   - `clear(dir, prefix)` removes the tool's earlier files of one kind before re-exporting, so renamed sections leave no stale figures. Call `EnumerateFiles(dir, -1)` first, because REAPER caches folder listings.
   - `open_folder` uses `ExecProcess(..., -1)`, which needs no SWS.
