@@ -142,6 +142,20 @@ test('attrs normalize fills defaults, flags unset, orders ranges', function()
   assert(unset.distance and unset.density and unset.dynamic and not unset.freq_lo and not unset.pan_l)
 end)
 
+test('attrs record a gradual pan as an end position', function()
+  local v, unset = attrs.normalize({ pan_l = 10, pan_r = 30 })
+  assert(unset.pan_l_end and unset.pan_r_end and not attrs.moves(v, unset), 'no end position: the image stays put')
+  local l, r = attrs.pan_at(v, unset, 0.5)
+  assert(l == 10 and r == 30)
+  v, unset = attrs.normalize({ pan_l = 10, pan_r = 30, pan_l_end = -10, pan_r_end = -40 })
+  assert(attrs.moves(v, unset) and v.pan_l_end == -40 and v.pan_r_end == -10, 'end edges are put in order too')
+  l, r = attrs.pan_at(v, unset, 0.25)
+  assert(l == 10 + (-40 - 10) * 0.25 and r == 30 + (-10 - 30) * 0.25)
+  v, unset = attrs.normalize({ pan_l_end = -10, pan_r_end = 0 })
+  assert(not attrs.moves(v, unset), 'an end position alone (no start) is not a move')
+  assert(attrs.decode('pan_l_end', attrs.encode('pan_l_end', -12.5)) == -12.5)
+end)
+
 local tmpdir = testdir .. 'tmp/'
 real.RecursiveCreateDirectory(tmpdir, 0)
 
@@ -1070,6 +1084,36 @@ test('stereo over time covers a run of sections or the whole song', function()
   assert(#figs == #p.sections and figs[2].section == p.sections[2], 'default is one figure per section')
 end)
 
+test('stereo over time slants a band where the image moves', function()
+  -- Like the piano in Fig 8.5: comes in on the right, sweeps left, then stays there.
+  local piano = { st(62, 70, { pan_l = 20, pan_r = 40 }),
+                  st(70, 80, { pan_l = 20, pan_r = 40, pan_l_end = -40, pan_r_end = -10 }),
+                  st(80, 91, { pan_l = -40, pan_r = -10 }) }
+  local b = layout_stereo_time.blocks(piano, 62, 91)
+  assert(#b == 3 and b[2].l == 20 and b[2].l2 == -40 and b[2].r2 == -10 and b[3].l == b[3].l2)
+  -- A window that cuts the move halfway cuts it where the image is at that moment.
+  b = layout_stereo_time.blocks(piano, 75, 91)
+  assert(b[1].start == 75 and b[1].l == -10 and b[1].r == 15 and b[1].l2 == -40, 'clipped move')
+
+  local p = stereo_project()
+  table.insert(p.sources, 1, { name = 'Piano', states = piano })
+  local doc = layout_stereo_time.build(p, { section = 3 })
+  assert(shapes.validate(doc))
+  local polys = find_all(doc, function(s) return s.kind == 'polygon' and s.id == 'source:Piano' end)
+  assert(#polys == 1, 'one slanted band for the move')
+  local pts = polys[1].points
+  -- Points: start top, end top, end bottom, start bottom. Moving left = moving up.
+  assert(pts[3] > pts[1] and pts[4] < pts[2] and pts[6] < pts[8], 'band should slant upward (toward the left)')
+  local rects = find_all(doc, function(s) return s.kind == 'rect' and s.id == 'source:Piano' end)
+  table.sort(rects, function(x, y) return x.x < y.x end)
+  assert(#rects == 2 and math.abs(rects[1].x + rects[1].w - pts[1]) < 0.01, 'still parts on either side')
+  assert(polys[1].pattern == rects[1].pattern and polys[1].fill_opacity == rects[1].fill_opacity, 'same look')
+  local out = drawio.render(doc)
+  assert(out:find('mxgraph.basic.polygon', 1, true), 'draw.io draws the slanted band as a polygon')
+  write_svg(doc, 'stereo-moving.svg')
+  write_file('stereo-moving.drawio', out)
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1208,7 +1252,8 @@ end)
 in_scratch_project('model round-trips state attributes on items', function(proj)
   local r = real
   local vocals = model.add_source(r, proj, 'Vocals')
-  local full = { pan_l = -12.5, pan_r = 8, distance = 1, freq_lo = 180, freq_hi = 4200, density = 4, dynamic = 'f' }
+  local full = { pan_l = -12.5, pan_r = 8, pan_l_end = -5, pan_r_end = 20, distance = 1, freq_lo = 180, freq_hi = 4200,
+                 density = 4, dynamic = 'f' }
   model.add_state(r, vocals, 10, 14.5, full)
   model.add_state(r, vocals, 2, 6, { freq_lo = 60 })
   local states = model.read(r, proj).sources[1].states
@@ -1375,6 +1420,17 @@ in_scratch_project('actions mark, split and set values on spans', function(proj)
   assert(actions.set_span_values(r, proj, { right }, { dynamic = false }))
   assert(model.read_state(r, right).unset.dynamic and model.read_state(r, item).attrs.dynamic == 'f')
   assert(#source_named(proj, 'Vocals').states == 2)
+
+  -- Splitting a gradual pan cuts it where the image is at the cursor.
+  assert(actions.set_span_values(r, proj, { right }, { pan_l = -20, pan_r = 0, pan_l_end = 10, pan_r_end = 30 }))
+  local _, _, last = actions.split_span(r, proj, right, 21) -- 3 s into a 12 s move: a quarter of the way
+  local a, b = model.read_state(r, right), model.read_state(r, last)
+  assert(a.attrs.pan_l == -20 and a.attrs.pan_l_end == -12.5 and a.attrs.pan_r_end == 7.5, 'left part ends where the cut is')
+  assert(b.attrs.pan_l == -12.5 and b.attrs.pan_r == 7.5 and b.attrs.pan_l_end == 10 and b.attrs.pan_r_end == 30,
+    'right part starts there and keeps the end')
+  assert(actions.set_span_values(r, proj, { last }, { pan_l_end = false, pan_r_end = false }))
+  local still = model.read_state(r, last)
+  assert(not attrs.moves(still.attrs, still.unset), 'clearing the end position stops the move')
 end)
 
 in_scratch_project('actions choose over-time sources, undoably, and keep the choice across tier moves', function(proj)
@@ -1505,8 +1561,9 @@ for _, spec in ipairs({ { 'Vocals', nil, '#b85450' }, { 'Keys', nil, '#d6b656' }
   if spec[1] == 'Vocals' then
     -- The Space, Frequency and Loudness tabs draw their controls for the selection: a
     -- part-set span shows both set values (stereo, frequency, dynamic) and 'not set'
-    -- ones (distance, density).
-    model.write_attrs(real, item, { pan_l = -18, pan_r = 6, freq_lo = 180, freq_hi = 4200, dynamic = 'mf' })
+    -- ones (distance, density). Its stereo image moves, so the move controls draw too.
+    model.write_attrs(real, item, { pan_l = -18, pan_r = 6, pan_l_end = 4, pan_r_end = 30, freq_lo = 180,
+                                    freq_hi = 4200, dynamic = 'mf' })
     real.SelectAllMediaItems(smoke_proj, false)
     real.SetMediaItemSelected(item, true)
   end

@@ -7,11 +7,15 @@ M.DYNAMICS = { 'pp', 'p', 'mp', 'mf', 'f', 'ff' }
 
 -- pan_* in degrees as in Moylan Fig 8.4: negative = left, 0 = center, positive = right.
 -- The stereo speakers sit at +/-30; +/-45 is the widest phantom image.
+-- pan_l_end / pan_r_end: where the image has moved to by the end of the span, for a
+-- gradual pan (Fig 8.5's slanted edges). Unset = the image stays put (see M.moves).
 -- distance: 1 = nearest the listener ... 5 = farthest back in the sound stage.
 -- density: Moylan's pitch-area scale, 1 = sparse ... 5 = very dense.
 M.SPEC = {
   { name = 'pan_l',    kind = 'number', min = -45, max = 45,    default = -5 },
   { name = 'pan_r',    kind = 'number', min = -45, max = 45,    default = 5 },
+  { name = 'pan_l_end', kind = 'number', min = -45, max = 45,   default = -5 },
+  { name = 'pan_r_end', kind = 'number', min = -45, max = 45,   default = 5 },
   { name = 'distance', kind = 'int',    min = 1,   max = 5,     default = 3 },
   { name = 'freq_lo',  kind = 'number', min = 20,  max = 20000, default = 200 },
   { name = 'freq_hi',  kind = 'number', min = 20,  max = 20000, default = 1300 },
@@ -70,8 +74,22 @@ function M.normalize(raw)
     out[spec.name] = v
   end
   if out.pan_l > out.pan_r then out.pan_l, out.pan_r = out.pan_r, out.pan_l end
+  if out.pan_l_end > out.pan_r_end then out.pan_l_end, out.pan_r_end = out.pan_r_end, out.pan_l_end end
   if out.freq_lo > out.freq_hi then out.freq_lo, out.freq_hi = out.freq_hi, out.freq_lo end
   return out, unset
+end
+
+-- Whether a state's stereo image moves during its span: its position and its end
+-- position are both set. values, unset: from M.normalize.
+function M.moves(values, unset)
+  unset = unset or {}
+  return not (unset.pan_l and unset.pan_r) and not unset.pan_l_end and not unset.pan_r_end
+end
+
+-- Stereo edges a fraction t (0 = start, 1 = end) of the way through a state's span.
+function M.pan_at(values, unset, t)
+  if not M.moves(values, unset) then return values.pan_l, values.pan_r end
+  return values.pan_l + (values.pan_l_end - values.pan_l) * t, values.pan_r + (values.pan_r_end - values.pan_r) * t
 end
 
 function M.dynamic_index(value)

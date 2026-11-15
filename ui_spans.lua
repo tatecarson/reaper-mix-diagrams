@@ -24,6 +24,7 @@ local UNSET = 0x9A9A9A90
 function M.new(r, ImGui, ctx, env)
   local tab = {}
   local drag            -- {kind = 'pan' | 'freq', v0, v1} while a canvas is being dragged
+  local pan_target = 'start' -- which position the arc sets on a moving span: 'start' | 'end'
   local number_edits = {}
   local mark_guid       -- the source chosen in the Mark span picker
   local mark_sel_key    -- the selection mark_guid was chosen under
@@ -141,21 +142,38 @@ function M.new(r, ImGui, ctx, env)
     ImGui.DrawList_AddCircleFilled(dl, cx, cy, 7, TEXT_FAINT)
     text_center(dl, cx, cy + 8, TEXT_FAINT, 'listener')
 
-    local lo, hi, unset = first.attrs.pan_l, first.attrs.pan_r, first.unset.pan_l and first.unset.pan_r
+    -- A moving span (a gradual pan) shows its start on the outer arc and its end on the
+    -- inner one; the one the drag sets is drawn full strength.
+    local a = first.attrs
+    local unset = first.unset.pan_l and first.unset.pan_r
+    local moving = attrs.moves(a, first.unset)
+    local target = moving and pan_target or 'start'
+    local arcs = { start = { lo = a.pan_l, hi = a.pan_r, radius = R } }
+    if moving then arcs['end'] = { lo = a.pan_l_end, hi = a.pan_r_end, radius = R - 20 } end
     if drag and drag.kind == 'pan' then
-      lo, hi = geom.pan_range(drag.v0, drag.v1)
+      arcs[target].lo, arcs[target].hi = geom.pan_range(drag.v0, drag.v1)
       unset = false
     end
-    ImGui.DrawList_PathArcTo(dl, cx, cy, R, geom.imgui_angle(lo), geom.imgui_angle(hi), 32)
-    ImGui.DrawList_PathStroke(dl, unset and UNSET or color, ImGui.DrawFlags_None, 12)
+    for _, name in ipairs(target == 'end' and { 'start', 'end' } or { 'end', 'start' }) do
+      local arc = arcs[name]
+      if arc then
+        local faded = moving and name ~= target
+        ImGui.DrawList_PathArcTo(dl, cx, cy, arc.radius, geom.imgui_angle(arc.lo), geom.imgui_angle(arc.hi), 32)
+        ImGui.DrawList_PathStroke(dl, unset and UNSET or (faded and ((color & ~0xFF) | 0x60) or color),
+          ImGui.DrawFlags_None, faded and 7 or 12)
+      end
+    end
 
     if hovered or active then
-      local px, py = geom.arc_point(cx, cy, R, mouse_deg)
+      local px, py = geom.arc_point(cx, cy, arcs[target].radius, mouse_deg)
       ImGui.DrawList_AddCircle(dl, px, py, 8, TEXT, 0, 1.5)
       ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT, geom.fmt_angle(mouse_deg))
     end
     if unset and not (drag and drag.kind == 'pan') then
       ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT_FAINT, 'Drag across the arc to mark where you hear it')
+    elseif moving and not (hovered or active) then
+      ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT_FAINT,
+        target == 'end' and 'Dragging sets where it ends (inner arc)' or 'Dragging sets where it starts (outer arc)')
     end
 
     if ImGui.IsItemActivated(ctx) then drag = { kind = 'pan', v0 = mouse_deg, v1 = mouse_deg } end
@@ -164,7 +182,7 @@ function M.new(r, ImGui, ctx, env)
       if ImGui.IsItemDeactivated(ctx) then
         local l, h = geom.pan_range(drag.v0, drag.v1)
         drag = nil
-        commit({ pan_l = l, pan_r = h })
+        if target == 'end' then commit({ pan_l_end = l, pan_r_end = h }) else commit({ pan_l = l, pan_r = h }) end
       end
     end
   end
@@ -172,22 +190,54 @@ function M.new(r, ImGui, ctx, env)
   local function stereo_row()
     stereo_canvas()
     local a = first.attrs
-    if first.unset.pan_l and first.unset.pan_r then
+    local unset = first.unset.pan_l and first.unset.pan_r
+    local moving = attrs.moves(a, first.unset)
+    if unset then
       ImGui.TextDisabled(ctx, 'Position not set yet.')
+    elseif moving then
+      ImGui.Text(ctx, ('Starts at %s, ends at %s'):format(geom.fmt_pan(a.pan_l, a.pan_r), geom.fmt_pan(a.pan_l_end, a.pan_r_end)))
     else
       ImGui.Text(ctx, geom.fmt_pan(a.pan_l, a.pan_r))
     end
     local tip = 'Degrees from center: minus is left, plus is right. The speakers sit at 30.'
-    ImGui.TextDisabled(ctx, 'Left edge')
-    ImGui.SameLine(ctx)
-    number_field('##pan_l', a.pan_l, 52, function(v) commit({ pan_l = v, pan_r = math.max(v, a.pan_r) }) end)
-    ImGui.SetItemTooltip(ctx, tip)
-    ImGui.SameLine(ctx)
-    ImGui.TextDisabled(ctx, 'Right edge')
-    ImGui.SameLine(ctx)
-    number_field('##pan_r', a.pan_r, 52, function(v) commit({ pan_r = v, pan_l = math.min(v, a.pan_l) }) end)
-    ImGui.SetItemTooltip(ctx, tip)
-    clear_or_unset('pan', first.unset.pan_l and first.unset.pan_r, { 'pan_l', 'pan_r' })
+    local function edges(caption, l_name, r_name)
+      ImGui.TextDisabled(ctx, caption .. 'Left edge')
+      ImGui.SameLine(ctx)
+      number_field('##' .. l_name, a[l_name], 52, function(v) commit({ [l_name] = v, [r_name] = math.max(v, a[r_name]) }) end)
+      ImGui.SetItemTooltip(ctx, tip)
+      ImGui.SameLine(ctx)
+      ImGui.TextDisabled(ctx, 'Right edge')
+      ImGui.SameLine(ctx)
+      number_field('##' .. r_name, a[r_name], 52, function(v) commit({ [r_name] = v, [l_name] = math.min(v, a[l_name]) }) end)
+      ImGui.SetItemTooltip(ctx, tip)
+    end
+    edges(moving and 'Start: ' or '', 'pan_l', 'pan_r')
+    clear_or_unset('pan', unset, { 'pan_l', 'pan_r', 'pan_l_end', 'pan_r_end' })
+
+    -- A gradual pan: the stereo location graph slants this span from start to end.
+    ImGui.BeginDisabled(ctx, unset)
+    local changed, v = ImGui.Checkbox(ctx, 'Moves during this span', moving)
+    ImGui.EndDisabled(ctx)
+    ImGui.SetItemTooltip(ctx, 'For a gradual pan. Set where the sound starts and where it ends up; the stereo '
+      .. 'location graph slants between them. To change direction partway, split the span.')
+    if changed then
+      if v then
+        pan_target = 'end'
+        commit({ pan_l_end = a.pan_l, pan_r_end = a.pan_r })
+      else
+        pan_target = 'start'
+        commit({ pan_l_end = false, pan_r_end = false })
+      end
+    end
+    if moving then
+      ImGui.SameLine(ctx)
+      ImGui.TextDisabled(ctx, '  Drag sets:')
+      ImGui.SameLine(ctx)
+      if ImGui.RadioButton(ctx, 'Start##pan_target', pan_target == 'start') then pan_target = 'start' end
+      ImGui.SameLine(ctx)
+      if ImGui.RadioButton(ctx, 'End##pan_target', pan_target == 'end') then pan_target = 'end' end
+      edges('End:   ', 'pan_l_end', 'pan_r_end')
+    end
   end
 
   -- ------------------------------------------------------------ frequency axis

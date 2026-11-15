@@ -4,6 +4,8 @@
 -- speaker positions, plus degree ticks out to 45). Time or measure numbers run along the
 -- bottom, with the section bar (names plus boundary times or measures) underneath, as in
 -- Fig 8.5. Optionally one panel (tier) per tier folder, stacked like Fig 8.5's two tiers.
+-- A span with an end position (attrs.moves) is a gradual pan: its band slants from where
+-- the image starts to where it ends, like Fig 8.5's moving piano and voice.
 --
 -- Shares its conventions with layout_freq_time.lua through figure.lua and timeline.lua:
 -- what a figure covers (one section, a run, or the whole song), see-through bands drawn
@@ -17,6 +19,7 @@ local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local figure = dofile(here .. 'figure.lua')
+local attrs = dofile(here .. 'attrs.lua')
 
 local M = {}
 
@@ -54,10 +57,12 @@ function M.y_mapper(top, bottom)
   end
 end
 
--- A source's states inside [t0, t1] as bands {start, finish, l, r}: clipped to the
--- window, states with no stereo location skipped, and touching states with the same
--- location merged (a split for some other value shouldn't split the band). Also returns
--- whether the source sounds in the window at all.
+-- A source's states inside [t0, t1] as bands {start, finish, l, r, l2, r2}: l / r are
+-- the edges at the start and l2 / r2 at the finish (equal unless the image moves).
+-- Clipped to the window (a move clipped partway is cut where it is at the window edge),
+-- states with no stereo location skipped, and touching still states in the same place
+-- merged (a split for some other value shouldn't split the band). Also returns whether
+-- the source sounds in the window at all.
 function M.blocks(states, t0, t1)
   local sorted = {}
   for _, st in ipairs(states or {}) do sorted[#sorted + 1] = st end
@@ -68,17 +73,32 @@ function M.blocks(states, t0, t1)
     if f - s > 1e-6 then
       sounds = true
       if not (st.unset and st.unset.pan_l and st.unset.pan_r) then
-        local l, r = st.attrs.pan_l, st.attrs.pan_r
+        local dur = st.finish - st.start
+        local l, r = attrs.pan_at(st.attrs, st.unset, (s - st.start) / dur)
+        local l2, r2 = attrs.pan_at(st.attrs, st.unset, (f - st.start) / dur)
+        local still = l == l2 and r == r2
         local last = out[#out]
-        if last and last.l == l and last.r == r and s <= last.finish + 0.05 then
+        if still and last and last.l == last.l2 and last.r == last.r2 and last.l == l and last.r == r
+          and s <= last.finish + 0.05 then
           last.finish = math.max(last.finish, f)
         else
-          out[#out + 1] = { start = s, finish = f, l = l, r = r }
+          out[#out + 1] = { start = s, finish = f, l = l, r = r, l2 = l2, r2 = r2 }
         end
       end
     end
   end
   return out, sounds
+end
+
+-- Top and bottom y of a band's edges at one moment, at least `min_h` apart (a point
+-- source still shows).
+local function edge_ys(y_of, l, r, min_h)
+  local y_top, y_bot = y_of(l), y_of(r)
+  if y_bot - y_top < min_h then
+    local mid = (y_top + y_bot) / 2
+    y_top, y_bot = mid - min_h / 2, mid + min_h / 2
+  end
+  return y_top, y_bot
 end
 
 -- Left of the plot: L / C / R and the degree ticks; also the 'Time' / 'Sections' captions.
@@ -209,31 +229,42 @@ function M.build(project, opts)
     end
   end
 
-  -- Bands, biggest first so smaller ones stay visible on top (within each panel).
-  local boxes, name_of, order_of = {}, {}, {}
+  -- Bands, biggest first so smaller ones stay visible on top. A still band is a rect; a
+  -- moving one is a polygon, labeled inside the part that every moment of it covers.
+  local draws, label_boxes, name_of, order_of = {}, {}, {}, {}
   for ei, e in ipairs(entries) do order_of[e] = ei end
   for _, p in ipairs(panels) do
     for _, e in ipairs(p.entries) do
       for _, b in ipairs(e.blocks) do
-        local bx0, bx1 = x_of(b.start), x_of(b.finish)
-        local y_top, y_bot = p.y_of(b.l), p.y_of(b.r)
-        if y_bot - y_top < 5 then
-          local mid = (y_top + y_bot) / 2
-          y_top, y_bot = mid - 2.5, mid + 2.5
+        local bx0, bx1 = x_of(b.start), math.max(x_of(b.finish), x_of(b.start) + 1)
+        local a_top, a_bot = edge_ys(p.y_of, b.l, b.r, 5)
+        local z_top, z_bot = edge_ys(p.y_of, b.l2, b.r2, 5)
+        local look = { fill = e.fill, fill_opacity = o.fill_opacity, stroke = e.stroke, stroke_width = 1.5,
+                       pattern = e.pattern, dash = e.dash, id = 'source:' .. e.name }
+        local shape, label_box
+        if a_top == z_top and a_bot == z_bot then
+          shape = { kind = 'rect', x = bx0, y = a_top, w = bx1 - bx0, h = a_bot - a_top, rx = 1 }
+          label_box = shape
+        else
+          shape = { kind = 'polygon', points = { bx0, a_top, bx1, z_top, bx1, z_bot, bx0, a_bot } }
+          local in_top, in_bot = math.max(a_top, z_top), math.min(a_bot, z_bot)
+          if in_bot > in_top then label_box = { x = bx0, y = in_top, w = bx1 - bx0, h = in_bot - in_top } end
         end
-        local box = { kind = 'rect', x = bx0, y = y_top, w = math.max(bx1 - bx0, 1), h = y_bot - y_top, rx = 1,
-                      fill = e.fill, fill_opacity = o.fill_opacity, stroke = e.stroke, stroke_width = 1.5,
-                      pattern = e.pattern, dash = e.dash, id = 'source:' .. e.name }
-        boxes[#boxes + 1] = box
-        name_of[box], order_of[box] = e.name, order_of[e]
+        for k, v in pairs(look) do shape[k] = v end
+        local top_y, bot_y = math.min(a_top, z_top), math.max(a_bot, z_bot)
+        draws[#draws + 1] = { shape = shape, x = bx0, w = bx1 - bx0, h = bot_y - top_y }
+        if label_box then
+          label_boxes[#label_boxes + 1] = label_box
+          name_of[label_box], order_of[label_box] = e.name, order_of[e]
+        end
       end
     end
   end
-  figure.biggest_first(boxes)
-  for _, b in ipairs(boxes) do add(b) end
+  figure.biggest_first(draws)
+  for _, d in ipairs(draws) do add(d.shape) end
 
   -- Names on the bands; bands in exactly the same place share one label.
-  local box_labels = figure.box_labels(boxes, name_of, order_of, o.box_label_size)
+  local box_labels = figure.box_labels(label_boxes, name_of, order_of, o.box_label_size)
 
   for _, p in ipairs(panels) do degree_labels(add, x0, p.y_of) end
 
