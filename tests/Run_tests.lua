@@ -855,10 +855,37 @@ local function stereo_project(timebase)
   return p
 end
 
+-- A shape's bounding box and area (rects and polygons).
+local function bbox(s)
+  if s.kind == 'rect' then return s.x, s.y, s.w, s.h, s.w * s.h end
+  local x0, y0, x1, y1, area = math.huge, math.huge, -math.huge, -math.huge, 0
+  local pts = s.points
+  for i = 1, #pts, 2 do
+    x0, x1, y0, y1 = math.min(x0, pts[i]), math.max(x1, pts[i]), math.min(y0, pts[i + 1]), math.max(y1, pts[i + 1])
+    local j = i + 2 > #pts and 1 or i + 2
+    area = area + pts[i] * pts[j + 1] - pts[j] * pts[i + 1]
+  end
+  return x0, y0, x1 - x0, y1 - y0, math.abs(area) / 2
+end
+
+-- Each source's band shapes of one kind ('rect' or 'polygon'), left to right.
+local function source_shapes(doc, kind)
+  local out = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') and s.kind == kind then
+      local n = s.id:sub(8)
+      out[n] = out[n] or {}
+      table.insert(out[n], s)
+    end
+  end
+  for _, list in pairs(out) do table.sort(list, function(a, b) return bbox(a) < bbox(b) end) end
+  return out
+end
+
 local function source_rects(doc)
   local rects = {}
   for _, s in ipairs(doc.shapes) do
-    if (s.id or ''):match('^source:') then
+    if (s.id or ''):match('^source:') and s.kind == 'rect' then
       local n = s.id:sub(8)
       rects[n] = rects[n] or {}
       table.insert(rects[n], s)
@@ -877,8 +904,12 @@ local function box_labels_ok(doc)
   for i, a in ipairs(labels) do
     local inside = false
     for _, s in ipairs(doc.shapes) do
-      if (s.id or ''):match('^source:') and a.x >= s.x and a.x + shapes.text_width(a.text, a.size) <= s.x + s.w
-        and a.y >= s.y and a.y + a.size <= s.y + s.h then inside = true end
+      if (s.id or ''):match('^source:') then
+        local x, y, w, h = bbox(s)
+        if a.x >= x and a.x + shapes.text_width(a.text, a.size) <= x + w and a.y >= y and a.y + a.size <= y + h then
+          inside = true
+        end
+      end
     end
     if not inside then return false, 'label outside every box: ' .. a.text end
     for j = i + 1, #labels do
@@ -935,10 +966,14 @@ test('stereo over time draws bands across the section with a key, section bar an
   assert(shapes.validate(doc))
   assert(doc.title == 'Stereo Location: Verse 2 (1:02-1:31)', doc.title)
   local rects = source_rects(doc)
-  assert(#rects['Vocals'] == 2, 'the vocal widening makes two bands')
-  local v1, v2 = rects['Vocals'][1], rects['Vocals'][2]
-  assert(math.abs(v1.x + v1.w - v2.x) < 0.01, 'second vocal band starts where the first ends')
-  assert(v2.h > v1.h and math.abs((v1.y + v1.h / 2) - (v2.y + v2.h / 2)) < 0.01, 'wider, still centered')
+  -- The vocal widens at 1:15: one outline whose edges step out there, with no seam.
+  local vocal = source_shapes(doc, 'polygon')['Vocals']
+  assert(vocal and #vocal == 1 and not rects['Vocals'], 'the widening vocal should be one shape')
+  local pts, x75 = vocal[1].points, nil
+  assert(#pts == 16, 'a step on each edge: ' .. #pts / 2 .. ' points')
+  x75 = pts[3]
+  assert(pts[5] == x75 and pts[6] < pts[4] and pts[11] == x75 and pts[12] > pts[14], 'both edges step outward at 1:15')
+  assert(math.abs((pts[2] + pts[16]) - (pts[8] + pts[10])) < 0.01, 'wider, still centered')
   assert(#rects['Keys'] == 1 and not rects['Toms'] and not rects['Low Synth'] and not rects['Vocals BG'])
   assert(rects['Guitar 1'][1].y + rects['Guitar 1'][1].h < rects['Guitar 2'][1].y, 'left guitar above right guitar')
   assert(rects['Bass'][1].h >= 5 - 1e-6, 'a point source still shows')
@@ -952,8 +987,9 @@ test('stereo over time draws bands across the section with a key, section bar an
   local last_area = math.huge
   for _, s in ipairs(doc.shapes) do
     if (s.id or ''):match('^source:') then
-      assert(s.w * s.h <= last_area + 1e-6, 'bands should be drawn biggest first')
-      last_area = s.w * s.h
+      local area = select(5, bbox(s))
+      assert(area <= last_area + 1e-6, 'bands should be drawn biggest first')
+      last_area = area
     end
   end
   for _, name in ipairs({ 'L', 'C', 'R', '45°', '20°', '10°', 'Key', 'Vocals', 'Keys', 'Time', '1:05', 'Sections', '1:02' }) do
@@ -1007,8 +1043,9 @@ test('stereo over time tells sources apart without color and labels bands withou
     if s.name ~= 'Vocals' and s.name ~= 'Bass' then s.hide_stereo_time = true end
   end
   local picked = layout_stereo_time.build(p, { section = 3 })
-  local rects = source_rects(picked)
-  assert(rects.Vocals and rects.Bass and not rects.Keys and not has_text(picked, 'Keys') and #picked.missing == 0)
+  local drawn = {}
+  for _, s in ipairs(picked.shapes) do if (s.id or ''):match('^source:') then drawn[s.id:sub(8)] = true end end
+  assert(drawn.Vocals and drawn.Bass and not drawn.Keys and not has_text(picked, 'Keys') and #picked.missing == 0)
 end)
 
 test('stereo over time can stack one panel per tier', function()
@@ -1099,15 +1136,22 @@ test('stereo over time slants a band where the image moves', function()
   table.insert(p.sources, 1, { name = 'Piano', states = piano })
   local doc = layout_stereo_time.build(p, { section = 3 })
   assert(shapes.validate(doc))
-  local polys = find_all(doc, function(s) return s.kind == 'polygon' and s.id == 'source:Piano' end)
-  assert(#polys == 1, 'one slanted band for the move')
+  local polys = find_all(doc, function(s) return s.id == 'source:Piano' end)
+  assert(#polys == 1 and polys[1].kind == 'polygon', 'in, sweep and settle: one shape')
   local pts = polys[1].points
-  -- Points: start top, end top, end bottom, start bottom. Moving left = moving up.
-  assert(pts[3] > pts[1] and pts[4] < pts[2] and pts[6] < pts[8], 'band should slant upward (toward the left)')
-  local rects = find_all(doc, function(s) return s.kind == 'rect' and s.id == 'source:Piano' end)
-  table.sort(rects, function(x, y) return x.x < y.x end)
-  assert(#rects == 2 and math.abs(rects[1].x + rects[1].w - pts[1]) < 0.01, 'still parts on either side')
-  assert(polys[1].pattern == rects[1].pattern and polys[1].fill_opacity == rects[1].fill_opacity, 'same look')
+  -- Top edge: still on the right, slanting up (leftward) for the move, then still again.
+  assert(#pts == 16 and pts[2] == pts[4] and pts[6] < pts[4] and pts[6] == pts[8], 'top edge: flat, slant, flat')
+  assert(pts[3] < pts[5] and pts[16] == pts[14] and pts[12] < pts[14], 'bottom edge slants too')
+  local x, _, w = bbox(polys[1])
+  assert(math.abs(w - source_rects(doc)['Keys'][1].w) < 0.01 and x == source_rects(doc)['Keys'][1].x, 'spans the section')
+
+  -- A jump across the stereo field stays two shapes, like Fig 8.5's separate voice blocks.
+  table.insert(p.sources, 2, { name = 'Shaker', states = { st(62, 70, { pan_l = -40, pan_r = -30 }),
+                                                          st(70, 91, { pan_l = 20, pan_r = 30 }) } })
+  local jump = layout_stereo_time.build(p, { section = 3 })
+  assert(#source_rects(jump)['Shaker'] == 2 and not source_shapes(jump, 'polygon')['Shaker'])
+  assert(select(1, box_labels_ok(jump)))
+  table.remove(p.sources, 2)
   local out = drawio.render(doc)
   assert(out:find('mxgraph.basic.polygon', 1, true), 'draw.io draws the slanted band as a polygon')
   write_svg(doc, 'stereo-moving.svg')

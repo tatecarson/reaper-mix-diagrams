@@ -5,7 +5,9 @@
 -- bottom, with the section bar (names plus boundary times or measures) underneath, as in
 -- Fig 8.5. Optionally one panel (tier) per tier folder, stacked like Fig 8.5's two tiers.
 -- A span with an end position (attrs.moves) is a gradual pan: its band slants from where
--- the image starts to where it ends, like Fig 8.5's moving piano and voice.
+-- the image starts to where it ends, like Fig 8.5's moving piano and voice. A source's
+-- touching bands join into one outline, so a change of position shows as a step or slant
+-- in its edge rather than a seam.
 --
 -- Shares its conventions with layout_freq_time.lua through figure.lua and timeline.lua:
 -- what a figure covers (one section, a run, or the whole song), see-through bands drawn
@@ -99,6 +101,59 @@ local function edge_ys(y_of, l, r, min_h)
     y_top, y_bot = mid - min_h / 2, mid + min_h / 2
   end
   return y_top, y_bot
+end
+
+-- A panel's bands in px, grouped into runs drawn as one shape: a band joins the one
+-- before it when it starts where that one ends and the two overlap at that moment (a
+-- jump across the stereo field starts a new shape, like Fig 8.5's separate voice blocks).
+-- Each band: {x0, x1, a_top, a_bot, z_top, z_bot} (a = at its start, z = at its end).
+function M.runs(blocks, x_of, y_of)
+  local runs, prev = {}, nil
+  for _, b in ipairs(blocks) do
+    local x0 = x_of(b.start)
+    local band = { x0 = x0, x1 = math.max(x_of(b.finish), x0 + 1), start = b.start, finish = b.finish }
+    band.a_top, band.a_bot = edge_ys(y_of, b.l, b.r, 5)
+    band.z_top, band.z_bot = edge_ys(y_of, b.l2, b.r2, 5)
+    local joins = prev and b.start <= prev.finish + 0.05
+      and math.max(prev.z_top, band.a_top) <= math.min(prev.z_bot, band.a_bot)
+    if joins then table.insert(runs[#runs], band) else runs[#runs + 1] = { band } end
+    prev = band
+  end
+  return runs
+end
+
+-- The shape for a run of bands, plus a box to write the name in (the biggest part of a
+-- band that every moment of it covers; nil if none) and the shape's area.
+function M.outline(run)
+  local label_box, best = nil, 0
+  for _, b in ipairs(run) do
+    local top, bot = math.max(b.a_top, b.z_top), math.min(b.a_bot, b.z_bot)
+    if bot > top and (b.x1 - b.x0) * (bot - top) > best then
+      best = (b.x1 - b.x0) * (bot - top)
+      label_box = { x = b.x0, y = top, w = b.x1 - b.x0, h = bot - top }
+    end
+  end
+  local b = run[1]
+  if #run == 1 and b.a_top == b.z_top and b.a_bot == b.z_bot then
+    local rect = { kind = 'rect', x = b.x0, y = b.a_top, w = b.x1 - b.x0, h = b.a_bot - b.a_top, rx = 1 }
+    return rect, rect, rect.w * rect.h
+  end
+  -- Along the top edge left to right, then back along the bottom; points that repeat
+  -- (where a band meets the next at the same height) are dropped.
+  local pts = {}
+  local function push(x, y)
+    local n = #pts
+    if n >= 2 and math.abs(pts[n - 1] - x) < 0.01 and math.abs(pts[n] - y) < 0.01 then return end
+    pts[n + 1], pts[n + 2] = x, y
+  end
+  for _, band in ipairs(run) do push(band.x0, band.a_top); push(band.x1, band.z_top) end
+  for i = #run, 1, -1 do push(run[i].x1, run[i].z_bot); push(run[i].x0, run[i].a_bot) end
+  local area = 0
+  for i = 1, #pts, 2 do
+    local j = i + 2 > #pts and 1 or i + 2
+    area = area + pts[i] * pts[j + 1] - pts[j] * pts[i + 1]
+  end
+  return { kind = 'polygon', points = pts }, label_box, math.abs(area) / 2
 end
 
 -- Left of the plot: L / C / R and the degree ticks; also the 'Time' / 'Sections' captions.
@@ -229,30 +284,18 @@ function M.build(project, opts)
     end
   end
 
-  -- Bands, biggest first so smaller ones stay visible on top. A still band is a rect; a
-  -- moving one is a polygon, labeled inside the part that every moment of it covers.
+  -- Bands, biggest first so smaller ones stay visible on top. Each run of a source's
+  -- touching bands is drawn as one shape (see M.outline): a lone still band is a rect,
+  -- anything else a polygon whose edges step or slant where the image changes.
   local draws, label_boxes, name_of, order_of = {}, {}, {}, {}
   for ei, e in ipairs(entries) do order_of[e] = ei end
   for _, p in ipairs(panels) do
     for _, e in ipairs(p.entries) do
-      for _, b in ipairs(e.blocks) do
-        local bx0, bx1 = x_of(b.start), math.max(x_of(b.finish), x_of(b.start) + 1)
-        local a_top, a_bot = edge_ys(p.y_of, b.l, b.r, 5)
-        local z_top, z_bot = edge_ys(p.y_of, b.l2, b.r2, 5)
-        local look = { fill = e.fill, fill_opacity = o.fill_opacity, stroke = e.stroke, stroke_width = 1.5,
-                       pattern = e.pattern, dash = e.dash, id = 'source:' .. e.name }
-        local shape, label_box
-        if a_top == z_top and a_bot == z_bot then
-          shape = { kind = 'rect', x = bx0, y = a_top, w = bx1 - bx0, h = a_bot - a_top, rx = 1 }
-          label_box = shape
-        else
-          shape = { kind = 'polygon', points = { bx0, a_top, bx1, z_top, bx1, z_bot, bx0, a_bot } }
-          local in_top, in_bot = math.max(a_top, z_top), math.min(a_bot, z_bot)
-          if in_bot > in_top then label_box = { x = bx0, y = in_top, w = bx1 - bx0, h = in_bot - in_top } end
-        end
-        for k, v in pairs(look) do shape[k] = v end
-        local top_y, bot_y = math.min(a_top, z_top), math.max(a_bot, z_bot)
-        draws[#draws + 1] = { shape = shape, x = bx0, w = bx1 - bx0, h = bot_y - top_y }
+      for _, run in ipairs(M.runs(e.blocks, x_of, p.y_of)) do
+        local shape, label_box, area = M.outline(run)
+        shape.fill, shape.fill_opacity, shape.stroke, shape.stroke_width = e.fill, o.fill_opacity, e.stroke, 1.5
+        shape.pattern, shape.dash, shape.id = e.pattern, e.dash, 'source:' .. e.name
+        draws[#draws + 1] = { shape = shape, x = run[1].x0, w = 1, h = area }
         if label_box then
           label_boxes[#label_boxes + 1] = label_box
           name_of[label_box], order_of[label_box] = e.name, order_of[e]
