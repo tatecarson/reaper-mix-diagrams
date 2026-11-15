@@ -239,7 +239,7 @@ function M.new(r, ImGui, ctx, env)
     clear_or_unset('pan', unset, { 'pan_l', 'pan_r', 'pan_l_end', 'pan_r_end' })
 
     -- A gradual pan: the stereo location graph slants this span from start to end.
-    ImGui.BeginDisabled(ctx, unset)
+    ImGui.BeginDisabled(ctx, unset == true) -- unset is nil once set, and nil means disabled
     local changed, v = ImGui.Checkbox(ctx, 'Moves during this span', moving)
     ImGui.EndDisabled(ctx)
     ImGui.SetItemTooltip(ctx, 'For a gradual pan. Set where the sound starts and where it ends up; the stereo '

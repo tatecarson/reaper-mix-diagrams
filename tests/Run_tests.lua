@@ -105,6 +105,23 @@ test('panel text boxes never use EnterReturnsTrue', function()
   end
 end)
 
+-- Tests can't click the panel either. BeginDisabled treats nil as a missing argument,
+-- which defaults to true, so `a and b` (nil when a is unset) disabled the "Moves during
+-- this span" checkbox for good. Every argument must be an expression that is always a
+-- boolean: `not x`, a comparison, or a literal.
+test('panel BeginDisabled calls always pass a boolean', function()
+  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua' }) do
+    for line in io.lines(bundle .. file) do
+      local arg = not line:match('^%s*%-%-') and line:match('BeginDisabled%(ctx,%s*([^%)]*)%)')
+      if arg then
+        local boolean = arg:match('^not ') or arg:match('[=~<>]=') or arg:match('[<>]')
+          or arg == 'true' or arg == 'false'
+        assert(boolean, ('%s: BeginDisabled(ctx, %s) may pass nil'):format(file, arg))
+      end
+    end
+  end
+end)
+
 test('without ReaImGui the entry script shows install steps and opens no window', function()
   local shown, report
   _G.reaper = fake({ MB = function(msg) shown = msg; return 1 end,
