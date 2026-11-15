@@ -187,11 +187,17 @@ function M.new(r, ImGui, ctx, env)
       ImGui.DrawList_AddCircle(dl, px, py, 8, TEXT, 0, 1.5)
       ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT, geom.fmt_angle(mouse_deg))
     end
+    -- Hints go in the empty bottom-left corner: the top holds the degree labels and the
+    -- angle readout under the mouse.
+    local function hint(a_line, b_line)
+      local lh = ImGui.GetTextLineHeight(ctx)
+      ImGui.DrawList_AddText(dl, x + 8, y + H - 8 - 2 * lh, TEXT_FAINT, a_line)
+      ImGui.DrawList_AddText(dl, x + 8, y + H - 8 - lh, TEXT_FAINT, b_line)
+    end
     if unset and not (drag and drag.kind == 'pan') then
-      ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT_FAINT, 'Drag across the arc to mark where you hear it')
-    elseif moving and not (hovered or active) then
-      ImGui.DrawList_AddText(dl, x + 8, y + 6, TEXT_FAINT,
-        target == 'end' and 'Dragging sets where it ends (inner arc)' or 'Dragging sets where it starts (outer arc)')
+      hint('Drag across the arc', 'to mark where you hear it')
+    elseif moving then
+      hint('Dragging sets where it', target == 'end' and 'ends (inner arc)' or 'starts (outer arc)')
     end
 
     if ImGui.IsItemActivated(ctx) then drag = { kind = 'pan', v0 = mouse_deg, v1 = mouse_deg } end
