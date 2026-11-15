@@ -8,6 +8,7 @@ local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local geom = dofile(here .. 'editor_geom.lua')
+local axis = dofile(here .. 'freq_axis.lua')
 
 local M = {}
 
@@ -18,12 +19,6 @@ M.DEFAULTS = {
   label_size = 12,
   min_lane_w = 96,
   panels = 'single',  -- 'single' or 'tiers' (one panel per tier, like Waxahatchee Fig 3)
-}
-
-local BAND_LABELS = {
-  { 'High', '1.3-20 kHz', 1300, 20000 },
-  { 'Mid', '200 Hz-1.3 kHz', 200, 1300 },
-  { 'Low', '20-200 Hz', 20, 200 },
 }
 
 -- The state of a source that holds during [t0, t1]: the one overlapping it longest.
@@ -70,22 +65,6 @@ function M.section_heading(project, sec)
     return ('%s, mm. %d-%d (%s)'):format(sec.name, sec.start_measure, sec.end_measure or sec.start_measure, times)
   end
   return ('%s (%s)'):format(sec.name, times)
-end
-
--- Greedy word wrap to a pixel width.
-local function wrap(text, width, size)
-  local lines, line = {}, ''
-  for word in text:gmatch('%S+') do
-    local try = line == '' and word or (line .. ' ' .. word)
-    if shapes.text_width(try, size) > width and line ~= '' then
-      lines[#lines + 1] = line
-      line = word
-    else
-      line = try
-    end
-  end
-  if line ~= '' then lines[#lines + 1] = line end
-  return lines
 end
 
 local function message_doc(title, message)
@@ -154,10 +133,8 @@ function M.build(project, opts)
   end
 
   -- Horizontal layout.
-  local gutter = 0
-  for _, b in ipairs(BAND_LABELS) do gutter = math.max(gutter, shapes.block_width(b[1] .. '\n' .. b[2], 11)) end
-  gutter = math.ceil(gutter) + 18
-  local right_ticks, panel_gap = 34, 24
+  local gutter = axis.gutter()
+  local right_ticks, panel_gap = axis.RIGHT_TICKS, 24
   local base = o.width - 2 * o.margin - gutter - right_ticks - panel_gap * (#panels - 1)
   local plot_w = math.max(base, total_lanes * o.min_lane_w)
   local x0 = o.margin + gutter
@@ -166,7 +143,7 @@ function M.build(project, opts)
   -- Vertical layout: log frequency, high at the top.
   local top = (project.title and 64 or 52) + (#panels > 1 and 18 or 0)
   local bottom = top + o.plot_h
-  local function y_of(f) return geom.freq_x(f, bottom, top) end
+  local y_of = axis.y_mapper(top, bottom)
 
   local out, boxes, labels = {}, {}, {}
   local function add(s) out[#out + 1] = s end
@@ -180,18 +157,7 @@ function M.build(project, opts)
     p.x = px
     p.w = plot_w * p.lanes / total_lanes
     px = px + p.w + panel_gap
-    -- Band shading and dividers.
-    for bi, b in ipairs(BAND_LABELS) do
-      if bi % 2 == 0 then
-        add({ kind = 'rect', x = p.x, y = y_of(b[4]), w = p.w, h = y_of(b[3]) - y_of(b[4]), fill = palette.STRIPE })
-      end
-    end
-    for _, f in ipairs({ 200, 1300 }) do
-      add({ kind = 'line', x1 = p.x - (pi == 1 and 8 or 0), y1 = y_of(f), x2 = p.x + p.w, y2 = y_of(f),
-            stroke = palette.GUIDE, dash = { 3, 3 } })
-    end
-    add({ kind = 'line', x1 = p.x, y1 = top, x2 = p.x, y2 = bottom, stroke = palette.INK })
-    add({ kind = 'line', x1 = p.x, y1 = bottom, x2 = p.x + p.w, y2 = bottom, stroke = palette.INK })
+    axis.frame(add, p.x, p.w, top, bottom, y_of, pi == 1 and 8 or 0)
     if #panels > 1 and p.name ~= '' then
       add({ kind = 'text', x = p.x + p.w / 2, y = top - 8, text = p.name, size = 12, weight = 'bold', anchor = 'middle' })
     end
@@ -230,28 +196,12 @@ function M.build(project, opts)
   for _, b in ipairs(boxes) do add(b) end
   for _, l in ipairs(labels) do add(l) end
 
-  -- Band names on the left, Hz ticks on the right.
-  for _, b in ipairs(BAND_LABELS) do
-    add({ kind = 'text', x = x0 - 12, y = (y_of(b[3]) + y_of(b[4])) / 2, text = b[1] .. '\n' .. b[2], size = 11,
-          anchor = 'end', baseline = 'middle' })
-  end
+  axis.band_labels(add, x0, y_of)
   local last = panels[#panels]
-  local rx = last.x + last.w
-  for _, f in ipairs(geom.FREQ_TICKS) do
-    add({ kind = 'line', x1 = rx, y1 = y_of(f), x2 = rx + 4, y2 = y_of(f), stroke = palette.MUTED })
-    add({ kind = 'text', x = rx + 7, y = y_of(f), text = geom.tick_label(f), size = 9, baseline = 'middle',
-          color = palette.MUTED })
-  end
-  add({ kind = 'text', x = rx + 7, y = top - 8, text = 'Hz', size = 9, color = palette.MUTED })
+  axis.hz_ticks(add, last.x + last.w, top, y_of)
 
   -- Note for sources that play here but have no range yet.
-  local y = bottom + 24
-  if #missing > 0 then
-    for _, line in ipairs(wrap('No frequency range set for: ' .. table.concat(missing, ', '), width - 2 * o.margin, 11)) do
-      add({ kind = 'text', x = o.margin, y = y, text = line, size = 11, italic = true, color = palette.MUTED })
-      y = y + 15
-    end
-  end
+  local y = axis.missing_note(add, missing, o.margin, bottom + 24, width - 2 * o.margin)
 
   return { width = width, height = math.ceil(y + o.margin - 10), title = title, background = '#ffffff',
            missing = missing, shapes = out }

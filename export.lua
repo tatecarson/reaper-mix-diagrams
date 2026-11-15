@@ -61,7 +61,9 @@ end
 
 -- Delete files this tool wrote earlier for one diagram kind (names starting with
 -- prefix, in a format we write), so a renamed or deleted section leaves no stale figure.
-function M.clear(r, dir, prefix)
+-- rest, if given, is a Lua pattern the rest of the name must match (e.g. '^ %d%d ' for
+-- numbered per-section figures only).
+function M.clear(r, dir, prefix, rest)
   local doomed, i = {}, 0
   -- EnumerateFiles caches each folder's listing; index -1 forces a fresh read, or files
   -- written since the last call (by the previous export) would be missed.
@@ -70,7 +72,10 @@ function M.clear(r, dir, prefix)
     local name = r.EnumerateFiles(dir, i)
     if not name then break end
     for _, f in ipairs(M.FORMATS) do
-      if name:sub(1, #prefix) == prefix and name:sub(-(#f.ext + 1)) == '.' .. f.ext then doomed[#doomed + 1] = name end
+      if name:sub(1, #prefix) == prefix and name:sub(-(#f.ext + 1)) == '.' .. f.ext
+        and (not rest or name:sub(#prefix + 1):match(rest)) then
+        doomed[#doomed + 1] = name
+      end
     end
     i = i + 1
   end

@@ -13,6 +13,7 @@ local M = {}
 M.ROOT_NAME = 'ANALYSIS'
 M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
+local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
 
 -- ---------------------------------------------------------------- helpers
 
@@ -159,6 +160,12 @@ function M.track_index(r, tr) return math.floor(r.GetMediaTrackInfo_Value(tr, 'I
 
 function M.rename_track(r, tr, name) set_str(r, tr, 'P_NAME', name) end
 
+-- Whether a source appears in frequency-over-time figures (stored on its track, so it
+-- survives renames and tier moves).
+function M.set_in_freq_time(r, tr, include)
+  set_str(r, tr, FREQ_TIME, include and '' or 'hide')
+end
+
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
 -- closed are closed by the track before it instead.
 local function remove_track(r, proj, tr)
@@ -202,6 +209,8 @@ function M.set_source_tier(r, proj, tr, tier)
   if old == tier then return tr end
   local new = M.add_source(r, proj, get_str(r, tr, 'P_NAME'), { tier = tier })
   r.SetMediaTrackInfo_Value(new, 'I_CUSTOMCOLOR', r.GetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR'))
+  local hide = get_str(r, tr, FREQ_TIME)
+  if hide ~= '' then set_str(r, new, FREQ_TIME, hide) end
   for i = r.CountTrackMediaItems(tr) - 1, 0, -1 do
     r.MoveMediaItemToTrack(r.GetTrackMediaItem(tr, i), new)
   end
@@ -331,9 +340,15 @@ function M.read_sections(r, proj)
       local start_measure = M.measure_at(r, proj, start)
       local end_measure, end_beat = M.measure_at(r, proj, finish)
       if end_beat < 1.001 and end_measure > start_measure then end_measure = end_measure - 1 end
+      -- Barlines inside the section, from the tempo map, for measure ticks on time axes.
+      local barlines = {}
+      for m = start_measure, math.min(end_measure + 1, start_measure + 400) do
+        local t = r.TimeMap2_beatsToTime(proj, 0, m - 1)
+        if t >= start - 1e-6 and t <= finish + 1e-6 then barlines[#barlines + 1] = { measure = m, time = t } end
+      end
       out[#out + 1] = { name = name, start = start, finish = finish, number = number,
                         color = M.native_to_hex(r, color),
-                        start_measure = start_measure, end_measure = end_measure }
+                        start_measure = start_measure, end_measure = end_measure, barlines = barlines }
     end
     i = i + 1
   end
@@ -371,7 +386,8 @@ function M.title(r, proj)
 end
 
 -- Plain tables for layouts: {title, sections, sources, tiers, timebase}.
--- Each section: {name, start, finish, color, number, start_measure, end_measure}.
+-- Each section: {name, start, finish, color, number, start_measure, end_measure,
+--   barlines = {{measure, time}, ...}} (barlines inside the section, in order).
 -- Each source: {guid, name, color, tier, index, track, states}.
 function M.read(r, proj)
   local project = {
@@ -394,6 +410,7 @@ function M.read(r, proj)
         color = M.native_to_hex(r, r.GetMediaTrackInfo_Value(k.track, 'I_CUSTOMCOLOR')),
         tier = k.level > 1 and folder_names[k.level - 1] or nil,
         states = read_states(r, k.track),
+        hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
       }
     end
   end

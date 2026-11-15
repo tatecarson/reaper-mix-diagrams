@@ -14,6 +14,14 @@ M.FONT = 'Helvetica'
 
 local FILL_STYLE = { dots = 'dots', hatch = 'hatch', crosshatch = 'cross-hatch' }
 
+-- draw.io draws a pattern in the fill color with nothing underneath, so a pastel fill
+-- makes faint dots. Patterned shapes use their (darker) outline color instead, as the
+-- SVG does for its pattern lines.
+local function fill_color(s)
+  if s.pattern and s.stroke then return s.stroke end
+  return s.fill or 'none'
+end
+
 local function num(n)
   if n == math.floor(n) and math.abs(n) < 1e15 then return string.format('%d', n) end
   local s = string.format('%.2f', n):gsub('0+$', ''):gsub('%.$', '')
@@ -148,7 +156,7 @@ function M.render(doc)
         { 'absoluteArcSize', s.rx and s.rx > 0 and 1 },
         { 'arcSize', s.rx and s.rx > 0 and s.rx * 2 },
         { 'whiteSpace', 'wrap' }, { 'html', 1 },
-        { 'fillColor', s.fill or 'none' },
+        { 'fillColor', fill_color(s) },
         { 'fillOpacity', s.fill and s.fill_opacity and math.floor(s.fill_opacity * 100 + 0.5) },
         { 'fillStyle', s.pattern and FILL_STYLE[s.pattern] },
       }, stroke_parts(s), label and concat({ { 'align', 'center' }, { 'verticalAlign', 'middle' } }, font_parts(label),
@@ -175,7 +183,7 @@ function M.render(doc)
       local coords = {}
       for i = 1, #p, 2 do coords[#coords + 1] = ('[%s,%s]'):format(num((p[i] - x0) / w), num((p[i + 1] - y0) / h)) end
       vertex('', style(concat({ { 'shape', 'mxgraph.basic.polygon' }, { 'polyCoords', '[' .. table.concat(coords, ',') .. ']' },
-        { 'polyline', 0 }, { 'html', 1 }, { 'fillColor', s.fill or 'none' },
+        { 'polyline', 0 }, { 'html', 1 }, { 'fillColor', fill_color(s) },
         { 'fillOpacity', s.fill and s.fill_opacity and math.floor(s.fill_opacity * 100 + 0.5) },
         { 'fillStyle', s.pattern and FILL_STYLE[s.pattern] } }, stroke_parts(s))), x0, y0, w, h)
     elseif s.kind == 'text' and not merged[s] then
