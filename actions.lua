@@ -7,6 +7,7 @@ local export = dofile(here .. 'export.lua')
 local layout_form = dofile(here .. 'layout_form.lua')
 local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
 local layout_freq_time = dofile(here .. 'layout_freq_time.lua')
+local layout_stereo_time = dofile(here .. 'layout_stereo_time.lua')
 
 local M = {}
 
@@ -98,6 +99,14 @@ end
 function M.set_in_freq_time(r, proj, tracks, include)
   return edit(r, proj, 'Choose over-time sources', function()
     for _, tr in ipairs(tracks) do model.set_in_freq_time(r, tr, include) end
+    return ''
+  end)
+end
+
+-- Show or leave out sources in stereo location figures. tracks: list of tracks.
+function M.set_in_stereo_time(r, proj, tracks, include)
+  return edit(r, proj, 'Choose stereo location sources', function()
+    for _, tr in ipairs(tracks) do model.set_in_stereo_time(r, tr, include) end
     return ''
   end)
 end
@@ -215,6 +224,7 @@ end
 M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
 M.FREQ_TIME_PREFIX = 'Frequency over time'
+M.STEREO_PREFIX = 'Stereo location'
 
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -227,8 +237,9 @@ function M.export_form(r, proj)
 end
 
 -- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
--- what names the figures in the message ('frequency spectrum').
-local function export_per_section(r, proj, layout, prefix, what, layout_opts)
+-- what names the figures in the message ('frequency spectrum'), and unset names the
+-- value a source that plays can be missing ('frequency range').
+local function export_per_section(r, proj, layout, prefix, what, unset, layout_opts)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
@@ -254,21 +265,29 @@ local function export_per_section(r, proj, layout, prefix, what, layout_opts)
   if #missing > 0 then
     local parts = {}
     for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
-    msg = msg .. ' No frequency range set yet for: ' .. table.concat(parts, '; ') .. '.'
+    msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
   end
   return true, msg, { dir = dir, files = files, missing = missing }
 end
 
 -- Frequency spectrum snapshots, one per section. opts.panels: 'single' or 'tiers'.
 function M.export_frequency(r, proj, opts)
-  return export_per_section(r, proj, layout_freq, M.FREQ_PREFIX, 'frequency spectrum',
+  return export_per_section(r, proj, layout_freq, M.FREQ_PREFIX, 'frequency spectrum', 'frequency range',
     { panels = opts and opts.panels or 'single' })
 end
 
 -- Frequency over time. opts.cover: 'sections' (default, one per section), 'song', or
 -- 'range' with opts.from / opts.to section indices (see layout_freq_time.build_all).
 function M.export_frequency_time(r, proj, opts)
-  return export_per_section(r, proj, layout_freq_time, M.FREQ_TIME_PREFIX, 'frequency over time', opts or {})
+  return export_per_section(r, proj, layout_freq_time, M.FREQ_TIME_PREFIX, 'frequency over time',
+    'frequency range', opts or {})
+end
+
+-- Stereo location over time. opts.cover / from / to as for export_frequency_time, and
+-- opts.panels: 'single' or 'tiers'.
+function M.export_stereo(r, proj, opts)
+  return export_per_section(r, proj, layout_stereo_time, M.STEREO_PREFIX, 'stereo location',
+    'stereo location', opts or {})
 end
 
 -- ---------------------------------------------------------------- settings

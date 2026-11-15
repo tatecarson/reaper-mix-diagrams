@@ -1496,6 +1496,15 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
   assert(source_named(proj, 'Vocals').hide_freq_time and source_named(proj, 'Pad').hide_freq_time)
   assert(actions.set_in_freq_time(r, proj, all, true))
   assert(not source_named(proj, 'Vocals').hide_freq_time and not source_named(proj, 'Pad').hide_freq_time)
+  -- Stereo location keeps its own choice.
+  assert(actions.set_in_stereo_time(r, proj, { source_named(proj, 'Pad').track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose stereo location sources')
+  assert(source_named(proj, 'Pad').hide_stereo_time and not source_named(proj, 'Pad').hide_freq_time,
+    'hiding from stereo location leaves frequency over time alone')
+  assert(actions.set_in_freq_time(r, proj, all, false))
+  assert(not source_named(proj, 'Vocals').hide_stereo_time, 'and the other way round')
+  assert(actions.set_in_stereo_time(r, proj, all, true))
+  assert(not source_named(proj, 'Pad').hide_stereo_time)
 end)
 
 local function file_text(path)
@@ -1506,7 +1515,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart and one frequency figure per section', function(proj)
+in_scratch_project('actions export the form chart, frequency and stereo location figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -1569,6 +1578,22 @@ in_scratch_project('actions export the form chart and one frequency figure per s
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'per-section figures survive')
   assert(actions.export_frequency_time(r, proj))
   assert(file_text(dir .. sep .. 'Frequency over time - Intro to Chorus.svg'), 'a per-section export keeps chosen-sections figures')
+
+  -- Stereo location: Vocals and Bass have no position yet, so the message names them.
+  ok, msg, info = actions.export_stereo(r, proj)
+  assert(ok and #info.files == 2 * #export.FORMATS and msg:find('Saved 2 stereo location figures', 1, true), msg)
+  assert(msg:find('No stereo location set yet for: Vocals (Intro, Chorus); Bass (Intro, Chorus); Pad (Chorus)', 1, true), msg)
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name == 'Vocals' then model.write_attrs(r, s.states[1].item, { pan_l = -5, pan_r = 5 }) end
+  end
+  ok, msg, info = actions.export_stereo(r, proj, { cover = 'song', panels = 'tiers' })
+  assert(ok and #info.files == #export.FORMATS and msg:find('Saved 1 stereo location figure', 1, true), msg)
+  local song = file_text(dir .. sep .. 'Stereo location - whole song.svg') or ''
+  assert(song:find('Stereo Location', 1, true) and song:find('>Vocals<', 1, true), 'whole-song stereo figure')
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg'), 'per-section stereo figures stay')
+  assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
+  ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
+  assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
 end)
 
 local function finish()

@@ -14,6 +14,7 @@ M.ROOT_NAME = 'ANALYSIS'
 M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
+local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
 
 -- ---------------------------------------------------------------- helpers
 
@@ -164,6 +165,11 @@ function M.rename_track(r, tr, name) set_str(r, tr, 'P_NAME', name) end
 -- survives renames and tier moves).
 function M.set_in_freq_time(r, tr, include)
   set_str(r, tr, FREQ_TIME, include and '' or 'hide')
+end
+
+-- The same for stereo location figures.
+function M.set_in_stereo_time(r, tr, include)
+  set_str(r, tr, STEREO_TIME, include and '' or 'hide')
 end
 
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
@@ -419,6 +425,7 @@ function M.read(r, proj)
         tier = k.level > 1 and folder_names[k.level - 1] or nil,
         states = read_states(r, k.track),
         hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
+        hide_stereo_time = get_str(r, k.track, STEREO_TIME) == 'hide',
       }
     end
   end

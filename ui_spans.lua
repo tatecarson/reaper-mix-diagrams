@@ -58,10 +58,13 @@ function M.new(r, ImGui, ctx, env)
 
   -- A small white page sketching what an export produces, in the figures' own pastel
   -- colors, so students can tell the figures apart before reading the labels.
-  -- Shapes are {x0, y0, x1, y1} as fractions of the plot area (y = 0 is the top, high Hz).
+  -- Shapes are {x0, y0, x1, y1} as fractions of the plot area (y = 0 is the top: high Hz,
+  -- or left on the stereo graph), or {x0, top0, bottom0, x1, top1, bottom1} for a band
+  -- that slants (a gradual pan).
   local SKETCHES = {
     spectrum = { { 0.04, 0.62, 0.20, 0.96 }, { 0.28, 0.22, 0.44, 0.74 }, { 0.52, 0.04, 0.68, 0.44 }, { 0.76, 0.40, 0.92, 0.70 } },
     over_time = { { 0.00, 0.70, 0.92, 0.94 }, { 0.30, 0.30, 1.00, 0.66 }, { 0.06, 0.08, 0.62, 0.40 } },
+    stereo = { { 0.00, 0.40, 1.00, 0.60 }, { 0.04, 0.04, 0.56, 0.24 }, { 0.40, 0.08, 0.26, 1.00, 0.74, 0.96 } },
   }
   local SKETCH_COLORS = { 3, 1, 2, 4 }   -- red, yellow, blue, purple from palette.DEFAULTS
   function thumbnail(kind)
@@ -71,17 +74,32 @@ function M.new(r, ImGui, ctx, env)
     ImGui.DrawList_AddRectFilled(dl, x, y, x + THUMB_W, y + THUMB_H, 0xFFFFFFFF, 3)
     local guide = geom.rgba(palette.GUIDE, 1)
     local px0, py0, px1, py1 = x + 11, y + 6, x + THUMB_W - 6, y + THUMB_H - 8
-    ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)            -- frequency axis
-    if kind == 'over_time' then
+    ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)            -- frequency or L/C/R axis
+    if kind ~= 'spectrum' then
       ImGui.DrawList_AddLine(dl, px0 - 4, py1 + 3, px1, py1 + 3, guide, 1)      -- time axis
     end
-    local alpha = kind == 'over_time' and 0.8 or 1
+    if kind == 'stereo' then
+      local cy = (py0 + py1) / 2
+      ImGui.DrawList_AddLine(dl, px0, cy, px1, cy, geom.rgba(palette.GUIDE, 0.5), 1) -- center
+    end
+    local alpha = kind == 'spectrum' and 1 or 0.8
+    local function at(fx, fy) return px0 + fx * (px1 - px0), py0 + fy * (py1 - py0) end
     for i, b in ipairs(SKETCHES[kind]) do
       local pair = palette.DEFAULTS[SKETCH_COLORS[i]]
-      local bx0, by0 = px0 + b[1] * (px1 - px0), py0 + b[2] * (py1 - py0)
-      local bx1, by1 = px0 + b[3] * (px1 - px0), py0 + b[4] * (py1 - py0)
-      ImGui.DrawList_AddRectFilled(dl, bx0, by0, bx1, by1, geom.rgba(pair.fill, alpha))
-      ImGui.DrawList_AddRect(dl, bx0, by0, bx1, by1, geom.rgba(pair.stroke, 1), 0, 0, 1)
+      local fill, stroke = geom.rgba(pair.fill, alpha), geom.rgba(pair.stroke, 1)
+      if #b == 6 then
+        local ax, at_ = at(b[1], b[2])
+        local _, ab = at(b[1], b[3])
+        local zx, zt = at(b[4], b[5])
+        local _, zb = at(b[4], b[6])
+        ImGui.DrawList_AddQuadFilled(dl, ax, at_, zx, zt, zx, zb, ax, ab, fill)
+        ImGui.DrawList_AddQuad(dl, ax, at_, zx, zt, zx, zb, ax, ab, stroke, 1)
+      else
+        local bx0, by0 = at(b[1], b[2])
+        local bx1, by1 = at(b[3], b[4])
+        ImGui.DrawList_AddRectFilled(dl, bx0, by0, bx1, by1, fill)
+        ImGui.DrawList_AddRect(dl, bx0, by0, bx1, by1, stroke, 0, 0, 1)
+      end
     end
   end
 
@@ -334,6 +352,120 @@ function M.new(r, ImGui, ctx, env)
     ImGui.TableNextColumn(ctx)
   end
 
+  -- ------------------------------------------------------------ export options
+
+  -- "Put each tier in its own panel", shown only when the project has tiers. setting:
+  -- the project setting that stores it ('freq_panels'). Returns 'single' or 'tiers'.
+  local function panels_option(project, setting)
+    local tiers = model.get_setting(r, proj, setting, 'single') == 'tiers'
+    if #project.tiers > 0 then
+      local changed, v = ImGui.Checkbox(ctx, ('Put each tier in its own panel (%s)##%s'):format(
+        table.concat(project.tiers, ', '), setting), tiers)
+      if changed then tiers = v; model.set_setting(r, proj, setting, v and 'tiers' or 'single') end
+    end
+    return tiers and 'tiers' or 'single'
+  end
+
+  -- What an over-time figure covers: each section on its own, the whole song, or a run of
+  -- sections. key names the settings (<key>_cover, <key>_from, <key>_to); the run is
+  -- stored by region number so it survives renames. Returns cover, from, to (indices).
+  local function cover_option(project, key)
+    local secs = project.sections
+    if #secs == 0 then return 'sections', 1, 0 end
+    local cover = model.get_setting(r, proj, key .. '_cover', 'sections')
+    local function index_of(name, fallback)
+      local num = model.get_setting(r, proj, key .. name, '')
+      for i, s in ipairs(secs) do if tostring(s.number) == num then return i end end
+      return fallback
+    end
+    local from_i = index_of('_from', 1)
+    local to_i = math.max(from_i, index_of('_to', #secs))
+    ImGui.AlignTextToFramePadding(ctx)
+    ImGui.Text(ctx, 'Covers')
+    for _, c in ipairs({ { 'sections', 'Each section' }, { 'song', 'Whole song' }, { 'range', 'Some sections' } }) do
+      ImGui.SameLine(ctx)
+      if ImGui.RadioButton(ctx, c[2] .. '##cover_' .. key, cover == c[1]) then
+        cover = c[1]
+        model.set_setting(r, proj, key .. '_cover', cover)
+      end
+    end
+    if cover == 'range' then
+      local function pick(id, current, first_allowed, on_pick)
+        ImGui.SetNextItemWidth(ctx, 120)
+        if ImGui.BeginCombo(ctx, id, secs[current].name) then
+          for i = first_allowed, #secs do
+            if ImGui.Selectable(ctx, secs[i].name .. '##' .. i, i == current) then on_pick(i) end
+          end
+          ImGui.EndCombo(ctx)
+        end
+      end
+      ImGui.AlignTextToFramePadding(ctx)
+      ImGui.Text(ctx, 'From')
+      ImGui.SameLine(ctx)
+      pick('##from_' .. key, from_i, 1, function(i)
+        from_i = i
+        model.set_setting(r, proj, key .. '_from', secs[i].number)
+        if to_i < i then to_i = i; model.set_setting(r, proj, key .. '_to', secs[i].number) end
+      end)
+      ImGui.SameLine(ctx)
+      ImGui.Text(ctx, 'to')
+      ImGui.SameLine(ctx)
+      pick('##to_' .. key, to_i, from_i, function(i)
+        to_i = i
+        model.set_setting(r, proj, key .. '_to', secs[i].number)
+      end)
+    end
+    return cover, from_i, to_i
+  end
+
+  -- The export button's wording, matching the status message's count.
+  local function cover_button(project, cover)
+    local count = cover == 'sections' and math.max(#project.sections, 1) or 1
+    return #project.sections == 0 and 'Export whole song'
+      or ('Export %d figure%s'):format(count, count == 1 and '' or 's')
+  end
+
+  -- "Includes N of M sources  Choose…": a busy section reads better with only the sources
+  -- the analysis is about. hidden: the source field ('hide_freq_time'); set_in: the action
+  -- that stores the choice; figure: the figure's name. Returns how many are included.
+  local function sources_option(project, hidden, set_in, figure)
+    local shown = 0
+    for _, s in ipairs(project.sources) do if not s[hidden] then shown = shown + 1 end end
+    ImGui.AlignTextToFramePadding(ctx)
+    ImGui.Text(ctx, ('Includes %d of %d sources'):format(shown, #project.sources))
+    ImGui.SameLine(ctx)
+    if ImGui.Button(ctx, 'Choose…##' .. hidden) then ImGui.OpenPopup(ctx, 'sources_' .. hidden) end
+    if ImGui.BeginPopup(ctx, 'sources_' .. hidden) then
+      ImGui.Text(ctx, ('Include in %s:'):format(figure))
+      local all = {}
+      for _, s in ipairs(project.sources) do all[#all + 1] = s.track end
+      if ImGui.SmallButton(ctx, 'All') then env.report(set_in(r, proj, all, true)) end
+      ImGui.SameLine(ctx)
+      if ImGui.SmallButton(ctx, 'None') then env.report(set_in(r, proj, all, false)) end
+      for _, s in ipairs(project.sources) do
+        local changed, v = ImGui.Checkbox(ctx, s.name .. '##' .. hidden .. s.guid, not s[hidden])
+        if changed then env.report(set_in(r, proj, { s.track }, v)) end
+      end
+      ImGui.EndPopup(ctx)
+    end
+    return shown
+  end
+
+  -- Starts the step 3 table: one row per figure with a thumbnail, its name and options,
+  -- and its export button.
+  local function begin_exports(id)
+    if not ImGui.BeginTable(ctx, id, 3, ImGui.TableFlags_SizingFixedFit) then return false end
+    ImGui.TableSetupColumn(ctx, 'thumb', ImGui.TableColumnFlags_WidthFixed, THUMB_W)
+    ImGui.TableSetupColumn(ctx, 'about', ImGui.TableColumnFlags_WidthStretch, 1)
+    ImGui.TableSetupColumn(ctx, 'go', ImGui.TableColumnFlags_WidthFixed, 0)
+    return true
+  end
+
+  local function end_exports()
+    ImGui.EndTable(ctx)
+    ImGui.TextDisabled(ctx, 'Each figure is saved twice: an SVG for Word and a .drawio file to edit in draw.io.')
+  end
+
   -- ------------------------------------------------------------ mark / split
 
   local function draw_mark(project, spans)
@@ -388,6 +520,30 @@ function M.new(r, ImGui, ctx, env)
   local KINDS = {
     space = {
       used_in = 'Used in the holistic environment and stereo location diagrams.',
+      export = function(project)
+        if not begin_exports('space_exports') then return end
+        -- Stereo location over time.
+        ImGui.TableNextRow(ctx)
+        ImGui.TableNextColumn(ctx)
+        thumbnail('stereo')
+        ImGui.SetItemTooltip(ctx, 'Like Moylan\'s stereo location graphs (Figures 8.4 and 8.5).')
+        ImGui.TableNextColumn(ctx)
+        ImGui.Text(ctx, 'Stereo location')
+        ImGui.TextDisabled(ctx, 'Where each source sits between the speakers as the song goes on, with a key.')
+        local cover, from_i, to_i = cover_option(project, 'stereo_time')
+        local panels = panels_option(project, 'stereo_panels')
+        local shown = sources_option(project, 'hide_stereo_time', actions.set_in_stereo_time, 'Stereo location')
+        ImGui.TableNextColumn(ctx)
+        ImGui.BeginDisabled(ctx, shown == 0)
+        env.export_row(cover_button(project, cover) .. '##stereo', cover == 'sections'
+            and 'Saves to the Diagrams folder as "Stereo location 01 …", one file per section.'
+            or 'Saves to the Diagrams folder as "Stereo location - …", named for what it covers.',
+          function()
+            return actions.export_stereo(r, proj, { cover = cover, from = from_i, to = to_i, panels = panels })
+          end)
+        ImGui.EndDisabled(ctx)
+        end_exports()
+      end,
       rows = function()
         label('Stereo', 'Where the sound sits between the speakers, and how wide its image is.')
         stereo_row()
@@ -403,13 +559,9 @@ function M.new(r, ImGui, ctx, env)
         local n = math.max(#project.sections, 1)
         local button = n == 1 and #project.sections == 0 and 'Export whole song'
           or ('Export %d figure%s'):format(n, n == 1 and '' or 's')
-        if not ImGui.BeginTable(ctx, 'freq_exports', 3, ImGui.TableFlags_SizingFixedFit) then return end
-        ImGui.TableSetupColumn(ctx, 'thumb', ImGui.TableColumnFlags_WidthFixed, THUMB_W)
-        ImGui.TableSetupColumn(ctx, 'about', ImGui.TableColumnFlags_WidthStretch, 1)
-        ImGui.TableSetupColumn(ctx, 'go', ImGui.TableColumnFlags_WidthFixed, 0)
+        if not begin_exports('freq_exports') then return end
 
         -- Frequency spectrum (snapshot).
-        local tiers = model.get_setting(r, proj, 'freq_panels', 'single') == 'tiers'
         ImGui.TableNextRow(ctx)
         ImGui.TableNextColumn(ctx)
         thumbnail('spectrum')
@@ -417,17 +569,12 @@ function M.new(r, ImGui, ctx, env)
         ImGui.TableNextColumn(ctx)
         ImGui.Text(ctx, 'Frequency spectrum')
         ImGui.TextDisabled(ctx, 'Each source\'s range side by side, one figure per section.')
-        if #project.tiers > 0 then
-          local changed, v = ImGui.Checkbox(ctx, ('Put each tier in its own panel (%s)'):format(
-            table.concat(project.tiers, ', ')), tiers)
-          if changed then model.set_setting(r, proj, 'freq_panels', v and 'tiers' or 'single') end
-        end
+        local panels = panels_option(project, 'freq_panels')
         ImGui.TableNextColumn(ctx)
         env.export_row(button .. '##spectrum', 'Saves to the Diagrams folder as "Frequency spectrum 01 …".',
-          function() return actions.export_frequency(r, proj, { panels = tiers and 'tiers' or 'single' }) end)
+          function() return actions.export_frequency(r, proj, { panels = panels }) end)
 
-        -- Frequency over time. A busy section reads better with only the sources the
-        -- analysis is about, so students choose which ones it includes.
+        -- Frequency over time.
         ImGui.TableNextRow(ctx)
         ImGui.TableNextColumn(ctx)
         ImGui.Dummy(ctx, 0, 4)
@@ -437,87 +584,17 @@ function M.new(r, ImGui, ctx, env)
         ImGui.Dummy(ctx, 0, 4)
         ImGui.Text(ctx, 'Frequency over time')
         ImGui.TextDisabled(ctx, 'When each source plays and where its range sits, with a key.')
-        -- What the figures cover: each section on its own, the whole song, or a run of
-        -- sections. The run is stored by region number so it survives renames.
-        local secs = project.sections
-        local cover, from_i, to_i = 'sections', 1, #secs
-        if #secs > 0 then
-          cover = model.get_setting(r, proj, 'freq_time_cover', 'sections')
-          local function index_of(key, fallback)
-            local num = model.get_setting(r, proj, key, '')
-            for i, s in ipairs(secs) do if tostring(s.number) == num then return i end end
-            return fallback
-          end
-          from_i = index_of('freq_time_from', 1)
-          to_i = math.max(from_i, index_of('freq_time_to', #secs))
-          ImGui.AlignTextToFramePadding(ctx)
-          ImGui.Text(ctx, 'Covers')
-          for _, c in ipairs({ { 'sections', 'Each section' }, { 'song', 'Whole song' }, { 'range', 'Some sections' } }) do
-            ImGui.SameLine(ctx)
-            if ImGui.RadioButton(ctx, c[2] .. '##cover', cover == c[1]) then
-              cover = c[1]
-              model.set_setting(r, proj, 'freq_time_cover', cover)
-            end
-          end
-          if cover == 'range' then
-            local function pick(id, current, first_allowed, on_pick)
-              ImGui.SetNextItemWidth(ctx, 120)
-              if ImGui.BeginCombo(ctx, id, secs[current].name) then
-                for i = first_allowed, #secs do
-                  if ImGui.Selectable(ctx, secs[i].name .. '##' .. i, i == current) then on_pick(i) end
-                end
-                ImGui.EndCombo(ctx)
-              end
-            end
-            ImGui.AlignTextToFramePadding(ctx)
-            ImGui.Text(ctx, 'From')
-            ImGui.SameLine(ctx)
-            pick('##cover_from', from_i, 1, function(i)
-              from_i = i
-              model.set_setting(r, proj, 'freq_time_from', secs[i].number)
-              if to_i < i then to_i = i; model.set_setting(r, proj, 'freq_time_to', secs[i].number) end
-            end)
-            ImGui.SameLine(ctx)
-            ImGui.Text(ctx, 'to')
-            ImGui.SameLine(ctx)
-            pick('##cover_to', to_i, from_i, function(i)
-              to_i = i
-              model.set_setting(r, proj, 'freq_time_to', secs[i].number)
-            end)
-          end
-        end
-        local count = cover == 'sections' and math.max(#secs, 1) or 1
-        local over_button = #secs == 0 and 'Export whole song'
-          or ('Export %d figure%s'):format(count, count == 1 and '' or 's')
-        local shown = 0
-        for _, s in ipairs(project.sources) do if not s.hide_freq_time then shown = shown + 1 end end
-        ImGui.AlignTextToFramePadding(ctx)
-        ImGui.Text(ctx, ('Includes %d of %d sources'):format(shown, #project.sources))
-        ImGui.SameLine(ctx)
-        if ImGui.Button(ctx, 'Choose…##freqtime') then ImGui.OpenPopup(ctx, 'freq_time_sources') end
-        if ImGui.BeginPopup(ctx, 'freq_time_sources') then
-          ImGui.Text(ctx, 'Include in Frequency over time:')
-          local all = {}
-          for _, s in ipairs(project.sources) do all[#all + 1] = s.track end
-          if ImGui.SmallButton(ctx, 'All') then env.report(actions.set_in_freq_time(r, proj, all, true)) end
-          ImGui.SameLine(ctx)
-          if ImGui.SmallButton(ctx, 'None') then env.report(actions.set_in_freq_time(r, proj, all, false)) end
-          for _, s in ipairs(project.sources) do
-            local changed, v = ImGui.Checkbox(ctx, s.name .. '##ft' .. s.guid, not s.hide_freq_time)
-            if changed then env.report(actions.set_in_freq_time(r, proj, { s.track }, v)) end
-          end
-          ImGui.EndPopup(ctx)
-        end
+        local cover, from_i, to_i = cover_option(project, 'freq_time')
+        local shown = sources_option(project, 'hide_freq_time', actions.set_in_freq_time, 'Frequency over time')
         ImGui.TableNextColumn(ctx)
         ImGui.Dummy(ctx, 0, 4)
         ImGui.BeginDisabled(ctx, shown == 0)
-        env.export_row(over_button .. '##over_time', cover == 'sections'
+        env.export_row(cover_button(project, cover) .. '##over_time', cover == 'sections'
             and 'Saves to the Diagrams folder as "Frequency over time 01 …", one file per section.'
             or 'Saves to the Diagrams folder as "Frequency over time - …", named for what it covers.',
           function() return actions.export_frequency_time(r, proj, { cover = cover, from = from_i, to = to_i }) end)
         ImGui.EndDisabled(ctx)
-        ImGui.EndTable(ctx)
-        ImGui.TextDisabled(ctx, 'Each figure is saved twice: an SVG for Word and a .drawio file to edit in draw.io.')
+        end_exports()
       end,
       rows = function()
         label('Frequency', 'The range where most of the sound\'s energy sits.')
