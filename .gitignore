@@ -14,3 +14,6 @@ Media/
 tests/tmp/
 demo/Diagrams/
 demo/Backups/
+
+# Release ZIPs built by tools/make_release.sh
+dist/
