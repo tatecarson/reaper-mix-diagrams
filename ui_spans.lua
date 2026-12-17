@@ -374,11 +374,12 @@ function M.new(r, ImGui, ctx, env)
 
   -- What an over-time figure covers: each section on its own, the whole song, or a run of
   -- sections. key names the settings (<key>_cover, <key>_from, <key>_to); the run is
-  -- stored by region number so it survives renames. Returns cover, from, to (indices).
-  local function cover_option(project, key)
+  -- stored by region number so it survives renames. default: the cover before the
+  -- student picks one ('sections' unless given). Returns cover, from, to (indices).
+  local function cover_option(project, key, default)
     local secs = project.sections
     if #secs == 0 then return 'sections', 1, 0 end
-    local cover = model.get_setting(r, proj, key .. '_cover', 'sections')
+    local cover = model.get_setting(r, proj, key .. '_cover', default or 'sections')
     local function index_of(name, fallback)
       local num = model.get_setting(r, proj, key .. name, '')
       for i, s in ipairs(secs) do if tostring(s.number) == num then return i end end
@@ -672,6 +673,14 @@ function M.new(r, ImGui, ctx, env)
       ImGui.SeparatorText(ctx, '3. Export')
       spec.export(project)
     end
+  end
+
+  -- For ui_contour.lua: the same export-table pieces, so every figure's row matches.
+  -- Each needs tab.draw's project handle, so call them while drawing a tab.
+  function tab.export_helpers(current_proj)
+    proj = current_proj
+    return { cover_option = cover_option, cover_button = cover_button, begin_exports = begin_exports,
+             end_exports = end_exports, THUMB_W = THUMB_W, THUMB_H = THUMB_H }
   end
 
   return tab

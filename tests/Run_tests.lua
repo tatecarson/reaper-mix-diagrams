@@ -96,7 +96,7 @@ test('entry script parses', function() assert(loadfile(bundle .. 'MUS109_Mix_Dia
 -- InputTextFlags_EnterReturnsTrue, ImGui only hands back typed text on Enter, and the
 -- Add buttons saw an empty name.
 test('panel text boxes never use EnterReturnsTrue', function()
-  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua' }) do
+  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua', 'ui_contour.lua' }) do
     local n = 0
     for line in io.lines(bundle .. file) do
       if not line:match('^%s*%-%-') and line:find('EnterReturnsTrue', 1, true) then n = n + 1 end
@@ -110,7 +110,7 @@ end)
 -- this span" checkbox for good. Every argument must be an expression that is always a
 -- boolean: `not x`, a comparison, or a literal.
 test('panel BeginDisabled calls always pass a boolean', function()
-  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua' }) do
+  for _, file in ipairs({ 'ui.lua', 'ui_spans.lua', 'ui_contour.lua' }) do
     for line in io.lines(bundle .. file) do
       local arg = not line:match('^%s*%-%-') and line:match('BeginDisabled%(ctx,%s*([^%)]*)%)')
       if arg then
@@ -1406,6 +1406,153 @@ test('stereo over time slants a band where the image moves', function()
   write_file('stereo-moving.drawio', out)
 end)
 
+-- ---------------------------------------------------------------- dynamic contour (pure)
+
+local contour = dofile(bundle .. 'contour.lua')
+local layout_contour = dofile(bundle .. 'layout_dynamic_contour.lua')
+
+local function pt(time, value, shape) return { time = time, value = value, shape = shape or 1, tension = 0 } end
+
+test('contour scale names levels and reads its envelope out of a track chunk', function()
+  assert(contour.level_name(0) == 'pp' and contour.level_name(6) == 'mf' and contour.level_name(10) == 'ff')
+  assert(contour.level_name(5) == 'between mp and mf' and contour.level_name(4.6) == 'between mp and mf')
+  assert(contour.coerce('12') == 10 and contour.coerce(-1) == 0 and contour.coerce('loud') == nil)
+  -- The JSFX's slider must list the same names in the same order.
+  local jsfx = assert(io.open(bundle .. contour.FX_FILE)):read('a')
+  assert(jsfx:find('<0,10,1{' .. table.concat(contour.LEVELS, ',') .. '}>', 1, true), 'JSFX slider names differ')
+  -- Another FX's envelope 0 and our envelope 1 are not the contour.
+  local chunk = table.concat({
+    '<TRACK', 'NAME "DYNAMIC CONTOUR"', '<FXCHAIN', 'BYPASS 0 0 0',
+    '<JS utility/volume ""', '0 0 - - -', '>',
+    '<PARMENV 0 -150 24 0', 'ACT 1 -1', 'PT 0 -3 0', '>',
+    'FXID {A}', 'BYPASS 0 0 0',
+    '<JS MUS109/mus109_dynamic_contour.jsfx ""', '6 - - -', '>',
+    '<PARMENV 0 0.000000 10.000000 5.000000', 'EGUID {B}', 'ACT 1 -1', 'VIS 1 1 1', 'DEFSHAPE 1 -1 -1',
+    'PT 12.5 8 1', 'PT 0 2 0 0 1', 'PT 20 5.5 5 0.3', '>',
+    '<PARMENV 1 0 1 0', 'PT 3 1 0', '>',
+    'FXID {C}', '>', '>' }, '\n')
+  local pts = contour.parse_chunk(chunk)
+  assert(pts and #pts == 3, 'three points, got ' .. tostring(pts and #pts))
+  assert(pts[1].time == 0 and pts[1].value == 2 and pts[1].shape == 0, 'sorted by time')
+  assert(pts[2].time == 12.5 and pts[2].shape == 1 and pts[3].shape == 5 and pts[3].tension == 0.3)
+  assert(contour.parse_chunk('<TRACK\nNAME x\n>') == nil, 'no contour FX: nil')
+  local empty = contour.parse_chunk('<FXCHAIN\n<JS MUS109/mus109_dynamic_contour.jsfx ""\n>\n>')
+  assert(empty and #empty == 0, 'FX without an envelope: no points')
+end)
+
+test('contour line steps at square points, ramps at linear ones and holds past the ends', function()
+  local pts = { pt(0, 2, 1), pt(10, 8, 0), pt(20, 5.5, 1) }
+  local function same(path, want)
+    local got = {}
+    for _, p in ipairs(path) do got[#got + 1] = ('%g:%g'):format(p.t, p.v) end
+    assert(table.concat(got, ' ') == want, 'got ' .. table.concat(got, ' '))
+  end
+  same(contour.path(pts, -5, 25), '-5:2 0:2 10:2 10:8 20:5.5 25:5.5')
+  assert(contour.value_at(pts, -1) == 2 and contour.value_at(pts, 5) == 2 and contour.value_at(pts, 15) == 6.75)
+  assert(contour.value_at(pts, 30) == 5.5 and contour.value_at({}, 3) == nil)
+  same(contour.path(pts, 5, 15), '5:2 10:2 10:8 15:6.75')
+  -- A jump right at the window's start begins the line after the jump.
+  same(contour.path(pts, 10, 15), '10:8 15:6.75')
+  same(contour.path({ pt(4, 6) }, 0, 8), '0:6 4:6 8:6')
+  assert(#contour.path({}, 0, 8) == 0)
+  -- A curve gets corners along the way, rising throughout.
+  local curve = contour.path({ pt(0, 0, 2), pt(10, 10, 1) }, 0, 10)
+  assert(#curve > 10, 'curve corners')
+  for i = 2, #curve do assert(curve[i].v >= curve[i - 1].v and curve[i].t >= curve[i - 1].t, 'curve rises') end
+end)
+
+-- "Fire" with a contour like the Waxahatchee loudness graph and barlines every 2 s.
+local function contour_project(timebase, rdl)
+  local p = fire_project(timebase)
+  for _, s in ipairs(p.sections) do
+    s.barlines = {}
+    for t = s.start, s.finish, 2 do s.barlines[#s.barlines + 1] = { measure = math.floor(t / 2) + 1, time = t } end
+  end
+  p.contour = { fx = 'ok', points = { pt(0, 1), pt(8, 1, 0), pt(10, 2), pt(20, 4), pt(45, 5), pt(91, 7),
+                                       pt(105, 7.5), pt(118, 8), pt(140, 6), pt(158, 6, 0), pt(170, 4.5) } }
+  p.rdl = rdl
+  return p
+end
+
+local function contour_line(doc) return find_all(doc, function(s) return s.id == 'contour' end)[1] end
+
+test('dynamic contour figure draws the line on a pp-ff axis with a dashed RDL and the sections', function()
+  local p = contour_project('time', 5)
+  local doc = layout_contour.build(p, { whole = true })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Dynamic Contour: Whole song' and not doc.no_rdl)
+  for _, l in ipairs({ 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'RDL', 'Intro', 'Outro', 'Sections', 'Time', 'Fire' }) do
+    assert(has_text(doc, l), 'missing label ' .. l)
+  end
+  local line = contour_line(doc)
+  assert(line and line.kind == 'polyline' and line.stroke_width == 2)
+  -- Levels: ff at the top. The line starts at the axis and ends at the right edge.
+  local function text_y(t) return find_all(doc, function(s) return s.kind == 'text' and s.text == t end)[1].y end
+  local y_pp, y_mp, y_mf, y_ff = text_y('pp'), text_y('mp'), text_y('mf'), text_y('ff')
+  assert(y_ff < y_mf and y_mf < y_mp and y_mp < y_pp, 'ff at the top')
+  local axis = find_all(doc, function(s) return s.kind == 'line' and s.x1 == s.x2 end)[1]
+  local pts = line.points
+  assert(pts[1] == axis.x1, 'line starts at the axis')
+  -- Corners: (0, pp-p) (8, pp-p) ramp to (10, p), hold to (20, p), jump to (20, mp).
+  assert(pts[2] == pts[4], 'a square point holds')
+  assert(pts[5] > pts[3] and pts[6] < pts[4], 'a linear point ramps up to the next one')
+  assert(pts[8] == pts[6] and pts[9] == pts[7] and pts[10] < pts[8], 'then holds and jumps straight up')
+  local rdl = find_all(doc, function(s) return s.id == 'rdl' end)[1]
+  assert(rdl and rdl.dash and math.abs(rdl.y1 - (y_mp + y_mf) / 2) < 0.01, 'RDL halfway between mp and mf')
+  -- Between two levels the dashes run from the RDL box across the label column.
+  local box = find_all(doc, function(s) return s.id == 'rdl_label' end)[1]
+  assert(box and math.abs(box.y + box.h / 2 - rdl.y1) < 0.01)
+  assert(#find_all(doc, function(s) return s.kind == 'line' and s.dash and s.x1 == box.x + box.w end) == 1, 'connector')
+  assert(section_labels_fit(doc))
+  write_svg(doc, 'dynamic-contour.svg')
+  local out = drawio.render(doc)
+  assert(out:find('>RDL<', 1, true) or out:find('value="RDL"', 1, true), 'draw.io RDL label')
+  write_file('dynamic-contour.drawio', out)
+
+  -- At a level, the box sits beside that level's name with no dashes through it.
+  p.rdl = 6
+  doc = layout_contour.build(p, { whole = true })
+  box = find_all(doc, function(s) return s.id == 'rdl_label' end)[1]
+  assert(math.abs(box.y + box.h / 2 - text_y('mf')) < 0.01, 'RDL box level with mf')
+  assert(#find_all(doc, function(s) return s.kind == 'line' and s.dash and s.x1 == box.x + box.w end) == 0)
+  -- No RDL: no dashed line, and the doc says so for the export message.
+  p.rdl = nil
+  doc = layout_contour.build(p, { whole = true })
+  assert(doc.no_rdl and #find_all(doc, function(s) return s.dash end) == 0 and not has_text(doc, 'RDL'))
+end)
+
+test('dynamic contour figure covers a section or a run and labels measures', function()
+  local p = contour_project('measures', 7)
+  local doc = layout_contour.build(p, { section = 2 })
+  assert(doc.title == 'Dynamic Contour: Verse 1, mm. 11-31 (0:20-1:02)', doc.title)
+  assert(has_text(doc, 'Measures') and has_text(doc, '11') and not has_text(doc, 'Intro'))
+  -- Inside Verse 1 the contour runs from mp (4 at 20 s) toward mf.
+  local pts = contour_line(doc).points
+  local axis_x = find_all(doc, function(s) return s.kind == 'line' and s.x1 == s.x2 end)[1].x1
+  assert(pts[1] == axis_x and pts[#pts - 1] > pts[1])
+  local figs = layout_contour.build_all(p, { cover = 'song' })
+  assert(#figs == 1 and figs[1].label == 'whole song')
+  figs = layout_contour.build_all(p, { cover = 'sections' })
+  assert(#figs == 6 and figs[6].section.name == 'Outro')
+  figs = layout_contour.build_all(p, { cover = 'range', from = 2, to = 4 })
+  assert(#figs == 1 and figs[1].label == 'Verse 1 to Verse 3' and has_text(figs[1].doc, 'Verse 2'))
+  write_svg(figs[1].doc, 'dynamic-contour-range.svg')
+end)
+
+test('dynamic contour figure says what is missing', function()
+  local p = contour_project()
+  p.contour = nil
+  local doc = layout_contour.build(p, { whole = true })
+  assert(#find_all(doc, function(s) return s.kind == 'text' and s.text:find('Create the dynamic contour track', 1, true) end) == 1)
+  p.contour = { fx = 'ok', points = {} }
+  doc = layout_contour.build(p, { whole = true })
+  assert(#find_all(doc, function(s) return s.kind == 'text' and s.text:find('Draw the contour', 1, true) end) == 1)
+  -- Without sections or spans the contour's own points set the time span.
+  doc = layout_contour.build({ sections = {}, sources = {}, tiers = {},
+    contour = { fx = 'ok', points = { pt(5, 2), pt(25, 8) } } }, {})
+  assert(shapes.validate(doc) and contour_line(doc) and not has_text(doc, 'Sections'))
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1844,6 +1991,96 @@ in_scratch_project('actions export the form chart, frequency and stereo location
   assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
 end)
 
+-- ---------------------------------------------------------------- dynamic contour (scratch project tab)
+-- Making the contour track installs mus109_dynamic_contour.jsfx into REAPER's Effects
+-- folder (only when it is missing or different), as the panel does.
+
+local function add_points(env, list)
+  for _, p in ipairs(list) do real.InsertEnvelopePoint(env, p[1], p[2], p[3] or 1, 0, false, true) end
+  real.Envelope_SortPoints(env)
+end
+
+in_scratch_project('model makes the dynamic contour track and reads its points and the RDL', function(proj)
+  local r = real
+  assert(model.read(r, proj).contour == nil, 'no contour track yet')
+  model.add_source(r, proj, 'Vocals')
+  local tr, env = model.ensure_contour(r, proj)
+  assert(tr and env, 'contour track and envelope')
+  local _, name = r.GetSetMediaTrackInfo_String(tr, 'P_NAME', '', false)
+  assert(name == 'DYNAMIC CONTOUR' and depth_sum(proj) == 0)
+  local fx = model.contour_fx(r, tr)
+  local _, env_name = r.GetEnvelopeName(env)
+  assert(fx and env_name:find('Dynamic level', 1, true), env_name)
+  local _, vis = r.GetSetEnvelopeInfo_String(env, 'VISIBLE', '', false)
+  assert(vis == '1', 'lane showing')
+  local _, shown = r.Envelope_FormatValue(env, 5, '')
+  assert(shown == 'between mp and mf', 'the lane reads levels by name, got ' .. tostring(shown))
+  add_points(env, { { 0, 2 }, { 10, 8, 0 }, { 20, 5.5 } })
+  local p = model.read(r, proj)
+  assert(#p.sources == 1 and p.sources[1].name == 'Vocals', 'the contour track is not a source')
+  assert(p.contour.fx == 'ok' and #p.contour.points == 3)
+  local q = p.contour.points[2]
+  assert(q.time == 10 and q.value == 8 and q.shape == 0, 'point read in slider units with its shape')
+  -- Making it again finds the same track and effect.
+  local tr2 = model.ensure_contour(r, proj)
+  assert(tr2 == tr and r.TrackFX_GetCount(tr) == 1 and r.CountTracks(proj) == 3, 'no duplicates')
+  -- With the effect offline (as when REAPER can't load it), the points come from the chunk.
+  r.TrackFX_SetOffline(tr, fx, true)
+  local off = model.read_contour(r, proj)
+  assert(off.fx == 'offline' and #off.points == 3 and off.points[3].value == 5.5, 'chunk fallback')
+  model.ensure_contour(r, proj)
+  assert(model.read_contour(r, proj).fx == 'ok', 'making it again loads the effect')
+  -- RDL.
+  assert(p.rdl == nil)
+  model.set_rdl(r, proj, 5)
+  assert(model.read(r, proj).rdl == 5)
+  model.set_rdl(r, proj, nil)
+  assert(model.get_rdl(r, proj) == nil)
+end)
+
+in_scratch_project('actions make the contour track, set the RDL and export the contour', function(proj)
+  local r = real
+  local ok, msg = actions.export_contour(r, proj)
+  assert(not ok and msg:find('Create the dynamic contour track', 1, true), msg)
+  ok, msg = actions.create_contour(r, proj)
+  assert(ok and msg:find('Created', 1, true), msg)
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Create dynamic contour track', r.Undo_CanUndo2(proj))
+  r.Undo_DoUndo2(proj)
+  assert(model.contour_track(r, proj) == nil, 'undo removes the track')
+  r.Undo_DoRedo2(proj)
+  local tr = model.contour_track(r, proj)
+  assert(tr and model.contour_fx(r, tr), 'redo brings it back')
+  ok, msg = actions.create_contour(r, proj)
+  assert(ok and msg:find('selected', 1, true) and r.CountTracks(proj) == 1, 'a second click shows it')
+  ok, msg = actions.export_contour(r, proj)
+  assert(not ok and msg:find('Draw the contour first', 1, true), msg)
+
+  add_points(r.GetFXEnvelope(tr, model.contour_fx(r, tr), 0, false), { { 0, 4 }, { 30, 8, 0 }, { 50, 6 } })
+  model.add_section(r, proj, 'Verse', 0, 30)
+  model.add_section(r, proj, 'Chorus', 30, 60)
+  ok, msg = actions.set_rdl(r, proj, 5)
+  assert(ok and msg == 'RDL set to between mp and mf.', msg)
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Set reference dynamic level')
+  r.Undo_DoUndo2(proj)
+  assert(model.get_rdl(r, proj) == nil, 'undo clears the RDL')
+  r.Undo_DoRedo2(proj)
+  assert(model.get_rdl(r, proj) == 5)
+
+  local info
+  ok, msg, info = actions.export_contour(r, proj, { cover = 'song' })
+  assert(ok and msg == 'Saved 1 dynamic contour figure to the Diagrams folder.', msg)
+  local sep = export.sep(r)
+  local dir = export.project_dir(r, proj) .. sep .. export.FOLDER
+  local text = file_text(dir .. sep .. 'Dynamic contour - whole song.svg')
+  assert(text and text:find('Dynamic Contour: Whole song', 1, true) and text:find('>RDL<', 1, true), 'whole-song figure')
+  assert(#info.files == #export.FORMATS)
+  ok, msg = actions.export_contour(r, proj, { cover = 'sections' })
+  assert(ok and file_text(dir .. sep .. 'Dynamic contour 02 Chorus.drawio'), msg)
+  assert(actions.set_rdl(r, proj, nil))
+  ok, msg = actions.export_contour(r, proj, { cover = 'song' })
+  assert(ok and msg:find("The RDL isn't set yet", 1, true), msg)
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
@@ -1888,6 +2125,19 @@ end
 for i, s in ipairs({ { 'Intro', 0, 20 }, { 'Verse 1', 20, 62 }, { 'Verse 2', 62, 91 } }) do
   model.add_section(real, smoke_proj, s[1], s[2], s[3], i == 2 and '#3366cc' or nil)
 end
+-- The Loudness tab's Whole track part draws its preview from a drawn contour and RDL.
+do
+  local ok_contour, tr, env = pcall(model.ensure_contour, real, smoke_proj)
+  if ok_contour and env then
+    for _, p in ipairs({ { 0, 2 }, { 20, 5, 0 }, { 40, 7 }, { 75, 6 } }) do
+      real.InsertEnvelopePoint(env, p[1], p[2], p[3] or 1, 0, false, true)
+    end
+    real.Envelope_SortPoints(env)
+    model.set_rdl(real, smoke_proj, 5)
+  else
+    result[#result + 1] = 'FAIL panel test contour track: ' .. tostring(tr)
+  end
+end
 
 -- Never raise here: an error in a deferred callback opens a blocking dialog in REAPER.
 local function close_smoke_project()
@@ -1898,7 +2148,7 @@ end
 local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
 local total_frames = math.max(20, math.floor(hold * 30))
 local tabs_drawn = {}
-local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness' }
+local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness/Each source', 'Loudness/Whole track' }
 MIX_DIAGRAMS_SMOKE = { frames = total_frames,
   -- An equal share of the run on each tab, so every tab's drawing code runs.
   on_frame = function(n, ui)

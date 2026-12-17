@@ -36,7 +36,7 @@ Course site: `~/course_websites/s-26-mus-109-musicianship-II/content/`
 | Sound source | Track in an `ANALYSIS` folder | Track name = source, track color = diagram color. Optional subfolder = tier/group (Drums, Vox). |
 | Source state over time | Empty item on the source track | Item span = when the source sounds. Split the item to mark a change. |
 | State attributes | Item `P_EXT:mus109_*` | `pan_l`, `pan_r` (degrees, -45..45 as in Fig 8.4), `distance` (1 front to 5 rear), `freq_lo`, `freq_hi` (Hz), `density` (1–5), `dynamic` (pp–ff). |
-| Dynamic contour (later) | Envelope on a `DYNAMIC CONTOUR` track | pp–ff scale. RDL stored in project ext state. |
+| Dynamic contour | "Dynamic level" envelope of `mus109_dynamic_contour.jsfx` on a `DYNAMIC CONTOUR` track | pp–ff in 11 steps (odd = between two levels); the script installs the JSFX into `Effects/MUS109/`. RDL is the project setting `rdl` on the same scale. |
 
 ## Panel
 
@@ -52,6 +52,7 @@ Course site: `~/course_websites/s-26-mus-109-musicianship-II/content/`
 3. **Frequency spectrum, over time:** sources as boxes across time or measures, with a key (In Your Eyes).
 4. **Holistic environment:** trapezoid stage with a listener figure, x = stereo position and width, y = distance (Waxahatchee Fig 2). One per section.
 5. **Stereo location graph:** L/C/R (and degrees) over time, optional tiers, section labels underneath (Fig 8.5).
+6. **Program dynamic contour:** one pp–ff line for the whole track with a dashed RDL, section labels underneath (Fig 9.2, Waxahatchee loudness graph).
 
 ## Code layout (mirrors reaper-adr-cue)
 

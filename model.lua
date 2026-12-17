@@ -7,7 +7,12 @@
 --               ANALYSIS is a tier (e.g. Drums) and its tracks are that tier's sources.
 --   States    = items on a source track; each item's span is when that state holds,
 --               and its attributes live in P_EXT:mus109_* (see attrs.lua).
-local attrs = dofile(debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])') .. 'attrs.lua')
+--   Dynamic contour = the "Dynamic level" envelope of mus109_dynamic_contour.jsfx on a
+--               DYNAMIC CONTOUR track (role 'contour', outside ANALYSIS); the reference
+--               dynamic level (RDL) is the project setting 'rdl'. See contour.lua.
+local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
+local attrs = dofile(here .. 'attrs.lua')
+local contour = dofile(here .. 'contour.lua')
 
 local M = {}
 M.ROOT_NAME = 'ANALYSIS'
@@ -388,8 +393,6 @@ function M.set_setting(r, proj, key, value)
   r.SetProjExtState(proj, M.EXT_SECTION, key, tostring(value))
 end
 
--- ---------------------------------------------------------------- whole project
-
 -- Song title for diagram headings: the 'title' setting, else the project file name.
 function M.title(r, proj)
   local t = M.get_setting(r, proj, 'title', nil)
@@ -399,7 +402,136 @@ function M.title(r, proj)
   return name ~= '' and name or nil
 end
 
--- Plain tables for layouts: {title, sections, sources, tiers, timebase}.
+-- ---------------------------------------------------------------- dynamic contour
+
+-- The DYNAMIC CONTOUR track and its index, or nil.
+function M.contour_track(r, proj)
+  for i = 0, r.CountTracks(proj) - 1 do
+    local tr = r.GetTrack(proj, i)
+    if get_str(r, tr, ROLE) == 'contour' then return tr, i end
+  end
+end
+
+-- Index of the contour JSFX on a track, or nil. Also finds it when REAPER couldn't load
+-- it (fx_ident still names the file).
+function M.contour_fx(r, tr)
+  local stem = contour.FX_FILE:gsub('%.jsfx$', '')
+  for i = 0, r.TrackFX_GetCount(tr) - 1 do
+    local ok, ident = r.TrackFX_GetNamedConfigParm(tr, i, 'fx_ident')
+    if ok and ident:find(stem, 1, true) then return i end
+    local _, name = r.TrackFX_GetFXName(tr, i, '')
+    if name:find('MUS 109 Dynamic contour', 1, true) then return i end
+  end
+end
+
+-- Where REAPER looks for the contour JSFX.
+function M.contour_fx_path(r)
+  local sep = (r.GetOS() or ''):match('^Win') and '\\' or '/'
+  return table.concat({ r.GetResourcePath(), 'Effects', contour.FX_DIR, contour.FX_FILE }, sep),
+    table.concat({ r.GetResourcePath(), 'Effects', contour.FX_DIR }, sep)
+end
+
+-- Copy the contour JSFX that ships next to this script into REAPER's Effects folder, so
+-- a computer that never had it can load it. Writes only when the file is missing or
+-- different. Returns true, or nil and an error.
+function M.install_contour_fx(r)
+  local src = io.open(here .. contour.FX_FILE, 'rb')
+  if not src then return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder' end
+  local text = src:read('a')
+  src:close()
+  local path, dir = M.contour_fx_path(r)
+  local cur = io.open(path, 'rb')
+  if cur then
+    local same = cur:read('a') == text
+    cur:close()
+    if same then return true end
+  end
+  r.RecursiveCreateDirectory(dir, 0)
+  local out, err = io.open(path, 'wb')
+  if not out then return nil, err end
+  out:write(text)
+  out:close()
+  return true
+end
+
+-- The Dynamic level envelope, created if needed, with its lane shown.
+local function contour_envelope(r, tr, fx)
+  local env = r.GetFXEnvelope(tr, fx, 0, true)
+  if env then
+    r.GetSetEnvelopeInfo_String(env, 'VISIBLE', '1', true)
+    r.GetSetEnvelopeInfo_String(env, 'SHOWLANE', '1', true)
+  end
+  return env
+end
+
+-- Find or make the DYNAMIC CONTOUR track (at the end, outside any folder) with the
+-- contour JSFX and its envelope lane showing. Returns track, envelope; errors if the
+-- JSFX can't be installed or loaded.
+function M.ensure_contour(r, proj)
+  local ok, err = M.install_contour_fx(r)
+  if not ok then error('could not install the dynamic contour effect: ' .. tostring(err)) end
+  local tr = M.contour_track(r, proj)
+  if not tr then
+    local n = r.CountTracks(proj)
+    local open = 0
+    for i = 0, n - 1 do open = open + depth(r, r.GetTrack(proj, i)) end
+    if open > 0 then
+      local last = r.GetTrack(proj, n - 1)
+      set_depth(r, last, depth(r, last) - open)
+    end
+    r.InsertTrackAtIndex(n, true)
+    tr = r.GetTrack(proj, n)
+    set_str(r, tr, 'P_NAME', contour.TRACK_NAME)
+    set_str(r, tr, ROLE, 'contour')
+    set_depth(r, tr, 0)
+  end
+  local fx = M.contour_fx(r, tr)
+  if fx and r.TrackFX_GetOffline(tr, fx) then
+    -- Saved on a computer without the JSFX: it is installed now, so load it again.
+    r.TrackFX_SetOffline(tr, fx, false)
+  end
+  if not fx then
+    fx = r.TrackFX_AddByName(tr, contour.FX_NAME, false, -1)
+    if fx < 0 then error('REAPER could not load ' .. contour.FX_NAME) end
+  end
+  return tr, contour_envelope(r, tr, fx)
+end
+
+-- The contour as drawn: {track, points = {{time, value, shape, tension}}, fx} or nil
+-- when there is no DYNAMIC CONTOUR track. fx: 'ok', 'offline' (REAPER couldn't load the
+-- JSFX; points come from the saved chunk) or 'none' (the effect was removed).
+function M.read_contour(r, proj)
+  local tr = M.contour_track(r, proj)
+  if not tr then return nil end
+  local fx = M.contour_fx(r, tr)
+  local env = fx and r.GetFXEnvelope(tr, fx, 0, false)
+  local offline = fx and r.TrackFX_GetOffline(tr, fx)
+  if env and not offline then
+    local points = {}
+    for i = 0, r.CountEnvelopePoints(env) - 1 do
+      local ok, time, value, shape, tension = r.GetEnvelopePoint(env, i)
+      if ok then points[#points + 1] = { time = time, value = value, shape = shape, tension = tension } end
+    end
+    table.sort(points, function(a, b) return a.time < b.time end)
+    return { track = tr, points = points, fx = 'ok' }
+  end
+  local _, chunk = r.GetTrackStateChunk(tr, '', false)
+  local points = contour.parse_chunk(chunk)
+  return { track = tr, points = points or {}, fx = points and 'offline' or 'none' }
+end
+
+-- The reference dynamic level on the contour scale (0 = pp ... 10 = ff), or nil.
+function M.get_rdl(r, proj) return contour.coerce(M.get_setting(r, proj, 'rdl', nil)) end
+
+-- level: on the contour scale, or nil to clear it.
+function M.set_rdl(r, proj, level)
+  M.set_setting(r, proj, 'rdl', level and contour.coerce(level) or '')
+end
+
+-- ---------------------------------------------------------------- whole project
+
+-- Plain tables for layouts: {title, sections, sources, tiers, timebase, contour, rdl}.
+-- contour: from M.read_contour (nil without a DYNAMIC CONTOUR track); rdl: M.get_rdl.
 -- Each section: {name, start, finish, color, number, start_measure, end_measure,
 --   barlines = {{measure, time}, ...}} (barlines inside the section, in order).
 -- Each source: {guid, name, color, tier, index, track, states}.
@@ -409,6 +541,8 @@ function M.read(r, proj)
     sections = M.read_sections(r, proj),
     sources = {}, tiers = {},
     timebase = M.get_setting(r, proj, 'timebase', 'time'),
+    contour = M.read_contour(r, proj),
+    rdl = M.get_rdl(r, proj),
   }
   local root_idx = M.root_index(r, proj)
   if not root_idx then return project end
@@ -418,6 +552,8 @@ function M.read(r, proj)
     if k.depth == 1 or get_str(r, k.track, ROLE) == 'tier' then
       folder_names[k.level] = name
       if k.level == 1 then project.tiers[#project.tiers + 1] = name end
+    elseif get_str(r, k.track, ROLE) == 'contour' then
+      -- The DYNAMIC CONTOUR track dragged into ANALYSIS is still not a source.
     else
       project.sources[#project.sources + 1] = {
         guid = r.GetTrackGUID(k.track), name = name, track = k.track, index = k.index,

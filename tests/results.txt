@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-15 10:25
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:05
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -7,10 +7,12 @@ PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
 PASS panel text boxes never use EnterReturnsTrue
+PASS panel BeginDisabled calls always pass a boolean
 PASS without ReaImGui the entry script shows install steps and opens no window
 PASS attrs coerce clamps, rounds ints and reads dynamics
 PASS attrs encode/decode round-trips
 PASS attrs normalize fills defaults, flags unset, orders ranges
+PASS attrs record a gradual pan as an end position
 PASS svg renders a known shape list exactly
 PASS svg formats numbers compactly
 PASS svg escapes text and attribute values
@@ -40,9 +42,26 @@ PASS freq over time draws boxes across the section with a key and a missing note
 PASS freq over time gives sources looks that do not rely on color
 PASS freq over time leaves out sources the student unchecked
 PASS freq over time covers a run of sections or the whole song
+PASS holistic stage places sources by distance and stereo position
+PASS holistic stage scales stereo position by the stage width at each depth
+PASS holistic stage notes sources missing only one value, and builds one figure per section
+PASS holistic stage keeps a long name inside the front edge and in draw.io
 PASS drawio merges a centered label into its box and draws dashed lines
 PASS drawio escapes text, joins lines with <br>, and draws polygons and polylines
 PASS drawio form chart keeps row labels separate and merges section names
+PASS shared figure parts: section shading keeps song position, notes wrap, figures cover runs
+PASS stereo over time merges touching spans in the same place and clips to the window
+PASS stereo over time puts left at the top and labels L / C / R and degrees
+PASS stereo over time draws bands across the section with a key, section bar and missing note
+PASS stereo over time tells sources apart without color and labels bands without collisions
+PASS stereo over time can stack one panel per tier
+PASS stereo over time covers a run of sections or the whole song
+PASS stereo over time slants a band where the image moves
+PASS contour scale names levels and reads its envelope out of a track chunk
+PASS contour line steps at square points, ramps at linear ones and holds past the ends
+PASS dynamic contour figure draws the line on a pp-ff axis with a dashed RDL and the sections
+PASS dynamic contour figure covers a section or a run and labels measures
+PASS dynamic contour figure says what is missing
 PASS export makes file names safe on Windows and macOS
 PASS export asks for a saved project first
 PASS editor arc maps angles both ways
@@ -56,8 +75,10 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
-PASS actions export the form chart and one frequency figure per section
+PASS actions export the form chart, frequency and stereo location figures
+FAIL model makes the dynamic contour track and reads its points and the RDL: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2012: attempt to index a boolean value
+FAIL actions make the contour track, set the RDL and export the contour: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2051: redo brings it back
 PASS panel draws a populated project (20 frames)
-PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
+PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness/Each source, Loudness/Whole track)
 PASS panel reads the project it shows
 PASS window docking is enabled
