@@ -8,6 +8,7 @@ local layout_form = dofile(here .. 'layout_form.lua')
 local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
 local layout_freq_time = dofile(here .. 'layout_freq_time.lua')
 local layout_stereo_time = dofile(here .. 'layout_stereo_time.lua')
+local layout_loudness = dofile(here .. 'layout_loudness_balance.lua')
 
 local M = {}
 
@@ -107,6 +108,14 @@ end
 function M.set_in_stereo_time(r, proj, tracks, include)
   return edit(r, proj, 'Choose stereo location sources', function()
     for _, tr in ipairs(tracks) do model.set_in_stereo_time(r, tr, include) end
+    return ''
+  end)
+end
+
+-- Show or leave out sources in loudness balance figures. tracks: list of tracks.
+function M.set_in_loudness(r, proj, tracks, include)
+  return edit(r, proj, 'Choose loudness balance sources', function()
+    for _, tr in ipairs(tracks) do model.set_in_loudness(r, tr, include) end
     return ''
   end)
 end
@@ -225,6 +234,7 @@ M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
 M.FREQ_TIME_PREFIX = 'Frequency over time'
 M.STEREO_PREFIX = 'Stereo location'
+M.LOUDNESS_PREFIX = 'Loudness balance'
 
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -288,6 +298,13 @@ end
 function M.export_stereo(r, proj, opts)
   return export_per_section(r, proj, layout_stereo_time, M.STEREO_PREFIX, 'stereo location',
     'stereo location', opts or {})
+end
+
+-- Loudness balance (each source's dynamic level over time). opts.cover / from / to as
+-- for export_frequency_time, and opts.panels: 'single' or 'tiers'.
+function M.export_loudness(r, proj, opts)
+  return export_per_section(r, proj, layout_loudness, M.LOUDNESS_PREFIX, 'loudness balance',
+    'dynamic level', opts or {})
 end
 
 -- ---------------------------------------------------------------- settings

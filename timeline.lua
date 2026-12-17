@@ -220,6 +220,50 @@ function M.time_ticks(project, sec, t0, t1, plot_w)
   return ticks, 'Time'
 end
 
+-- Under a figure's plot: the time axis (ticks with times or measure numbers, and the
+-- Time / Measures caption left of them), then the section bar with boundary times or
+-- measures (Moylan Fig 8.5). secs: from M.span. x0, plot_w: the plot's left edge and
+-- width; bottom: its lower edge. Returns the y below everything added.
+function M.axis_below(add, project, secs, t0, t1, x_of, x0, plot_w, bottom, bar_h)
+  local ticks, caption = M.time_ticks(project, { barlines = M.barlines(secs) }, t0, t1, plot_w)
+  for _, tk in ipairs(ticks) do
+    local x = x_of(tk.t)
+    add({ kind = 'line', x1 = x, y1 = bottom, x2 = x, y2 = bottom + (tk.label and 6 or 3), stroke = palette.MUTED })
+    if tk.label then
+      add({ kind = 'text', x = x, y = bottom + 8, text = tk.label, size = 10, anchor = 'middle', baseline = 'top',
+            color = palette.MUTED })
+    end
+  end
+  -- Keep the caption clear of a time label centered on the axis itself.
+  local gap = 9
+  local tk1 = ticks[1]
+  if tk1 and tk1.label and x_of(tk1.t) - x0 < shapes.text_width(tk1.label, 10) / 2 + 4 then
+    gap = math.max(gap, shapes.text_width(tk1.label, 10) / 2 - (x_of(tk1.t) - x0) + 6)
+  end
+  add({ kind = 'text', x = x0 - gap, y = bottom + 8, text = caption, size = 10, anchor = 'end', baseline = 'top' })
+
+  local below = bottom + 28
+  if #secs > 0 then
+    local covered = {}
+    for k, s in ipairs(secs) do covered[k] = s.sec end
+    local bar_y = below
+    local bar
+    bar, below = M.section_bar({ sections = covered, timebase = project.timebase },
+      { x_of = x_of, y = bar_y, h = bar_h or 26, size = 11, first_index = secs[1].index })
+    for _, s in ipairs(bar) do add(s) end
+    add({ kind = 'text', x = x0 - 9, y = bar_y + (bar_h or 26) / 2, text = 'Sections', size = 11, weight = 'bold',
+          anchor = 'end', baseline = 'middle' })
+  end
+  return below
+end
+
+-- Room the 'Time' / 'Measures' and 'Sections' captions need left of the plot (the time
+-- caption sits left of the first time label, which is centered on the axis).
+function M.caption_width()
+  return math.max(shapes.text_width('Measures', 10) + shapes.text_width('0:00', 10) / 2,
+    shapes.text_width('Sections', 11, 'bold'))
+end
+
 -- The figures one export makes, with build(project, opts) drawing each. opts.cover:
 -- 'sections' (default, one figure each), 'song' (one figure), or 'range' (one figure
 -- from opts.from to opts.to). Each figure is {section?, label?, doc}; label names a

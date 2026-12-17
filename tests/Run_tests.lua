@@ -1406,6 +1406,216 @@ test('stereo over time slants a band where the image moves', function()
   write_file('stereo-moving.drawio', out)
 end)
 
+-- ---------------------------------------------------------------- loudness balance (pure)
+
+local layout_loudness = dofile(bundle .. 'layout_loudness_balance.lua')
+
+-- "Fire" with dynamic levels: the vocal grows from mf to f, the guitars push up in Verse 4.
+local function loudness_project(timebase)
+  local p = stereo_project(timebase)
+  local values = {
+    ['Keys'] = { { dynamic = 'mp' }, { dynamic = 'mf' } },
+    ['String Synth'] = { { dynamic = 'p' } },
+    ['Low Synth'] = { { pan_l = -20, pan_r = 20 } }, -- plays, but no dynamic level set yet
+    ['Guitar 1'] = { { dynamic = 'mf' } },
+    ['Guitar 2'] = { { dynamic = 'mf' } },
+    ['Vocals DT'] = { { dynamic = 'mf' } },
+    ['Vocals BG'] = { { dynamic = 'mp' } },
+    ['Bass'] = { { dynamic = 'mp' } },
+    ['Kick'] = { { dynamic = 'f' } },
+    ['Snare'] = { { dynamic = 'mf' } },
+    ['Hi-hat'] = { { dynamic = 'mp' }, { dynamic = 'mp' } },
+    ['Toms'] = { { dynamic = 'mf' } },
+  }
+  for _, src in ipairs(p.sources) do
+    if src.name == 'Vocals' then
+      src.states = { st(62, 75, { dynamic = 'mf' }), st(75, 140, { dynamic = 'f' }), st(140, 165, { dynamic = 'f' }) }
+    else
+      for i, state in ipairs(src.states) do
+        state.attrs, state.unset = attrs.normalize((values[src.name] or {})[i] or {})
+      end
+    end
+  end
+  return p
+end
+
+-- Each source's lines, left to right.
+local function source_lines(doc)
+  local out = {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      assert(s.kind == 'polyline', 'sources are drawn as lines, got ' .. s.kind)
+      local n = s.id:sub(8)
+      out[n] = out[n] or {}
+      table.insert(out[n], s)
+    end
+  end
+  for _, list in pairs(out) do table.sort(list, function(a, b) return a.points[1] < b.points[1] end) end
+  return out
+end
+
+-- The y of a source's line at time x (its flat stretch covering x), or nil.
+local function line_y_at(line, x)
+  local p = line.points
+  for i = 1, #p - 2, 2 do
+    if p[i + 1] == p[i + 3] and p[i] <= x and x <= p[i + 2] then return p[i + 1] end
+  end
+end
+
+test('loudness balance merges touching spans at the same level and clips to the window', function()
+  local states = { st(0, 10, { dynamic = 'mp' }), st(10, 20, { dynamic = 'mp', freq_lo = 100 }),
+                   st(20, 30, { dynamic = 'f' }), st(30, 40, { freq_lo = 100 }), st(45, 50, { dynamic = 'f' }) }
+  local b, sounds = layout_loudness.blocks(states, 5, 47)
+  assert(sounds and #b == 3, 'blocks: ' .. #b)
+  assert(b[1].start == 5 and b[1].finish == 20 and b[1].level == 3 and b[2].level == 5 and b[3].start == 45
+    and b[3].finish == 47)
+  local runs = layout_loudness.runs(b)
+  assert(#runs == 2 and #runs[1] == 2 and #runs[2] == 1, 'an unset span breaks the line')
+  b, sounds = layout_loudness.blocks(states, 60, 70)
+  assert(#b == 0 and not sounds)
+  b, sounds = layout_loudness.blocks(states, 31, 35)
+  assert(#b == 0 and sounds, 'a span with no dynamic level still counts as sounding')
+  -- Lanes: every band has a lane per source, in the same order, ff at the top.
+  local band_h, band_top, lane_y = layout_loudness.bands(100, 4, 7, 30)
+  assert(band_h == 35 and band_top(6) == 100 and band_top(1) == 100 + 5 * 35)
+  assert(lane_y(3, 1) < lane_y(3, 4) and lane_y(3, 4) < band_top(2) and lane_y(3, 1) > band_top(3))
+  assert(lane_y(4, 2) - band_top(4) == lane_y(1, 2) - band_top(1))
+end)
+
+test('loudness balance draws a line per source on a shared pp-ff axis with a key and section bar', function()
+  local p = loudness_project()
+  local doc = layout_loudness.build(p, { whole = true })
+  assert(shapes.validate(doc))
+  assert(doc.title == 'Loudness Balance: Whole song', doc.title)
+  for _, name in ipairs({ 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'Key', 'Time', 'Sections', 'Intro', 'Outro', 'Fire' }) do
+    assert(has_text(doc, name), 'missing text ' .. name)
+  end
+  local lines = source_lines(doc)
+  assert(not lines['Low Synth'] and #doc.missing == 1 and doc.missing[1] == 'Low Synth'
+    and has_text(doc, 'No dynamic level set for: Low Synth'))
+  -- The vocal steps up from mf to f partway through Verse 2: one line with a rise.
+  local vocal = lines['Vocals']
+  assert(#vocal == 1, 'the vocal is one unbroken line')
+  local vp = vocal[1].points
+  assert(#vp == 8 and vp[3] == vp[5] and vp[6] < vp[4], 'flat, straight up, flat: ' .. #vp / 2 .. ' points')
+  -- Louder is higher, and sources at the same level keep their own lanes.
+  local x = (vp[5] + vp[7]) / 2 -- during the vocal's f
+  local y = {}
+  for _, name in ipairs({ 'Vocals', 'Kick', 'Keys', 'Guitar 1', 'Guitar 2', 'Bass', 'String Synth' }) do
+    y[name] = line_y_at(lines[name][1], x)
+    assert(y[name], name .. ' should play at the vocal\'s f')
+  end
+  assert(y.Vocals < y.Keys and y.Kick < y.Keys and y.Keys < y.Bass and y.Bass < y['String Synth'])
+  assert(y.Keys ~= y['Guitar 1'] and y['Guitar 1'] ~= y['Guitar 2'] and y.Vocals ~= y.Kick, 'same level, own lanes')
+  assert(math.abs(y['Guitar 1'] - y['Guitar 2']) < math.abs(y.Keys - y.Bass), 'lanes sit closer than levels')
+  -- A split at the same level doesn't break or step the line; a gap does.
+  assert(#lines['Hi-hat'] == 2, 'the Hi-hat gap shows')
+  assert(#lines['Keys'] == 1 and #lines['Keys'][1].points == 8, 'Keys steps once (mp to mf)')
+  -- Lines stay inside the plot, above the section bar.
+  local bar = find_all(doc, function(s) return s.id == 'section:Intro' end)[1]
+  for _, list in pairs(lines) do
+    for _, l in ipairs(list) do
+      for i = 1, #l.points, 2 do
+        assert(l.points[i] >= bar.x - 0.01 and l.points[i + 1] < bar.y, 'line outside the plot')
+      end
+    end
+  end
+  assert(section_labels_fit(doc))
+  write_svg(doc, 'loudness-whole-song.svg')
+  write_file('loudness-whole-song.drawio', drawio.render(doc))
+  local one = layout_loudness.build(p, { section = 3 })
+  assert(shapes.validate(one) and one.title == 'Loudness Balance: Verse 2 (1:02-1:31)', one.title)
+  write_svg(one, 'loudness-verse2.svg')
+  local m = layout_loudness.build(loudness_project('measures'), { section = 3 })
+  assert(has_text(m, 'Measures') and has_text(m, 'm. 32') and m.title:find('mm. 32-45', 1, true))
+  assert(shapes.validate(layout_loudness.build({ sections = {}, sources = {}, tiers = {} })))
+  local quiet = layout_loudness.build({ sections = { { name = 'Intro', start = 0, finish = 10 } }, sources = {}, tiers = {} })
+  assert(shapes.validate(quiet) and #quiet.missing == 0 and has_text(quiet, 'No source plays in this section yet. Mark spans on the Loudness tab.'))
+end)
+
+test('loudness balance tells sources apart without color and names lines without collisions', function()
+  local doc = layout_loudness.build(loudness_project(), { whole = true })
+  local look_of, looks = {}, {}
+  for _, s in ipairs(doc.shapes) do
+    if (s.id or ''):match('^source:') then
+      local name = s.id:sub(8)
+      local look = s.stroke_width .. '/' .. tostring(s.dash and table.concat(s.dash, ' '))
+      assert(look_of[name] == nil or look_of[name] == look, name .. ' lines disagree on their look')
+      look_of[name] = look
+    end
+  end
+  local swatches = 0
+  for i, s in ipairs(doc.shapes) do
+    local prev = doc.shapes[i - 1]
+    if s.kind == 'text' and look_of[s.text] and prev and prev.kind == 'line' and prev.x2 - prev.x1 == 24 then
+      assert(prev.stroke_width .. '/' .. tostring(prev.dash and table.concat(prev.dash, ' ')) == look_of[s.text],
+        'key sample for ' .. s.text .. ' does not match its line')
+      swatches = swatches + 1
+      looks[look_of[s.text]] = (looks[look_of[s.text]] or 0) + 1
+    end
+  end
+  assert(swatches == 12, 'key samples: ' .. swatches)
+  local distinct = 0
+  for _ in pairs(looks) do distinct = distinct + 1 end
+  assert(distinct == #layout_loudness.LINE_LOOKS, 'looks used: ' .. distinct)
+  -- Names sit on their own line and never overlap each other.
+  local lines = source_lines(doc)
+  local labels = find_all(doc, function(s) return s.kind == 'text' and s.halo end)
+  assert(#labels >= 8, 'expected most lines named, got ' .. #labels)
+  for i, a in ipairs(labels) do
+    local on = false
+    for _, l in ipairs(lines[a.text] or {}) do
+      local ly = line_y_at(l, a.x)
+      local ry = line_y_at(l, a.x + shapes.text_width(a.text, a.size))
+      if ly and ry and math.abs(ly - a.y) < 0.01 and math.abs(ry - a.y) < 0.01 then on = true end
+    end
+    assert(on, a.text .. ' label is not on its line')
+    for j = i + 1, #labels do
+      local b = labels[j]
+      local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
+      assert(not (a.x < b.x + wb and b.x < a.x + wa and math.abs(a.y - b.y) < a.size + 2),
+        ('labels overlap: %s / %s'):format(a.text, b.text))
+    end
+  end
+
+  local p = loudness_project()
+  for _, s in ipairs(p.sources) do
+    if s.name ~= 'Vocals' and s.name ~= 'Bass' then s.hide_loudness = true end
+  end
+  local picked = layout_loudness.build(p, { whole = true })
+  lines = source_lines(picked)
+  assert(lines.Vocals and lines.Bass and not lines.Keys and not has_text(picked, 'Keys') and #picked.missing == 0)
+  assert(picked.height < doc.height, 'fewer sources, narrower level bands')
+end)
+
+test('loudness balance can stack one panel per tier and covers sections like the other figures', function()
+  local p = loudness_project('measures')
+  local doc = layout_loudness.build(p, { whole = true, panels = 'tiers' })
+  assert(shapes.validate(doc))
+  assert(has_text(doc, 'Drums') and has_text(doc, 'Other sources'), 'tier headings')
+  assert(#find_all(doc, function(s) return s.kind == 'text' and s.text == 'ff' end) == 2, 'a pp-ff axis per tier')
+  local lines = source_lines(doc)
+  local lowest = 0
+  for name, list in pairs(lines) do
+    if name ~= 'Kick' and name ~= 'Snare' and name ~= 'Hi-hat' and name ~= 'Toms' then
+      for _, l in ipairs(list) do for i = 2, #l.points, 2 do lowest = math.max(lowest, l.points[i]) end end
+    end
+  end
+  for _, name in ipairs({ 'Kick', 'Snare', 'Hi-hat', 'Toms' }) do
+    assert(lines[name][1].points[2] > lowest, name .. ' should sit in the Drums panel below')
+  end
+  write_svg(doc, 'loudness-tiers.svg')
+  write_file('loudness-tiers.drawio', drawio.render(doc))
+
+  local figs = layout_loudness.build_all(p, { cover = 'song' })
+  assert(#figs == 1 and figs[1].label == 'whole song')
+  figs = layout_loudness.build_all(p, { cover = 'range', from = 2, to = 3 })
+  assert(#figs == 1 and figs[1].label == 'Verse 1 to Verse 2' and figs[1].doc.title:find('Verse 1 to Verse 2, mm. ', 1, true))
+  write_svg(figs[1].doc, 'loudness-run.svg')
+  figs = layout_loudness.build_all(p, { cover = 'sections', from = 1, to = 2 })
+  assert(#figs == #p.sections and figs[3].doc.title:find('Balance: Verse 2, mm. ', 1, true))
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1753,6 +1963,16 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
   assert(not source_named(proj, 'Vocals').hide_stereo_time, 'and the other way round')
   assert(actions.set_in_stereo_time(r, proj, all, true))
   assert(not source_named(proj, 'Pad').hide_stereo_time)
+  -- Loudness balance keeps its own choice too, and every choice survives a tier move.
+  assert(actions.set_in_loudness(r, proj, { source_named(proj, 'Pad').track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose loudness balance sources')
+  assert(source_named(proj, 'Pad').hide_loudness and not source_named(proj, 'Pad').hide_stereo_time
+    and not source_named(proj, 'Vocals').hide_loudness)
+  assert(actions.set_in_stereo_time(r, proj, { source_named(proj, 'Pad').track }, false))
+  assert(actions.set_source_tier(r, proj, source_named(proj, 'Pad').track, 'Synths'))
+  local moved = source_named(proj, 'Pad')
+  assert(moved.tier == 'Synths' and moved.hide_loudness and moved.hide_stereo_time and moved.hide_freq_time,
+    'every figure\'s choice should survive a tier move')
 end)
 
 local function file_text(path)
@@ -1763,7 +1983,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart, frequency and stereo location figures', function(proj)
+in_scratch_project('actions export the form chart, frequency, stereo location and loudness balance figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -1842,6 +2062,21 @@ in_scratch_project('actions export the form chart, frequency and stereo location
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
   ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
   assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
+
+  -- Loudness balance: nobody has a dynamic level yet, so the message names them all.
+  ok, msg, info = actions.export_loudness(r, proj, { cover = 'song' })
+  assert(ok and #info.files == #export.FORMATS and msg:find('Saved 1 loudness balance figure', 1, true), msg)
+  assert(msg:find('No dynamic level set yet for: Vocals (whole song); Bass (whole song); Pad (whole song)', 1, true), msg)
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name == 'Vocals' then model.write_attrs(r, s.states[1].item, { dynamic = 'f' }) end
+  end
+  ok, msg, info = actions.export_loudness(r, proj, { panels = 'tiers' })
+  assert(ok and #info.files == 2 * #export.FORMATS and msg:find('Saved 2 loudness balance figures', 1, true), msg)
+  local chorus = file_text(dir .. sep .. 'Loudness balance 02 Chorus.svg') or ''
+  assert(chorus:find('Loudness Balance', 1, true) and chorus:find('>Vocals<', 1, true) and chorus:find('>ff<', 1, true),
+    'per-section loudness figure')
+  assert(file_text(dir .. sep .. 'Loudness balance - whole song.drawio'), 'the whole-song figure stays')
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg'), 'a loudness export leaves the stereo figures')
 end)
 
 local function finish()

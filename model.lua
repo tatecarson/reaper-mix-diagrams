@@ -15,6 +15,7 @@ M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
 local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
+local LOUDNESS = 'P_EXT:' .. attrs.PREFIX .. 'loudness' -- 'hide' leaves it out of loudness balance figures
 
 -- ---------------------------------------------------------------- helpers
 
@@ -172,6 +173,11 @@ function M.set_in_stereo_time(r, tr, include)
   set_str(r, tr, STEREO_TIME, include and '' or 'hide')
 end
 
+-- The same for loudness balance figures.
+function M.set_in_loudness(r, tr, include)
+  set_str(r, tr, LOUDNESS, include and '' or 'hide')
+end
+
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
 -- closed are closed by the track before it instead.
 local function remove_track(r, proj, tr)
@@ -215,8 +221,11 @@ function M.set_source_tier(r, proj, tr, tier)
   if old == tier then return tr end
   local new = M.add_source(r, proj, get_str(r, tr, 'P_NAME'), { tier = tier })
   r.SetMediaTrackInfo_Value(new, 'I_CUSTOMCOLOR', r.GetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR'))
-  local hide = get_str(r, tr, FREQ_TIME)
-  if hide ~= '' then set_str(r, new, FREQ_TIME, hide) end
+  -- Which figures leave the source out goes with it.
+  for _, key in ipairs({ FREQ_TIME, STEREO_TIME, LOUDNESS }) do
+    local hide = get_str(r, tr, key)
+    if hide ~= '' then set_str(r, new, key, hide) end
+  end
   for i = r.CountTrackMediaItems(tr) - 1, 0, -1 do
     r.MoveMediaItemToTrack(r.GetTrackMediaItem(tr, i), new)
   end
@@ -426,6 +435,7 @@ function M.read(r, proj)
         states = read_states(r, k.track),
         hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
         hide_stereo_time = get_str(r, k.track, STEREO_TIME) == 'hide',
+        hide_loudness = get_str(r, k.track, LOUDNESS) == 'hide',
       }
     end
   end
