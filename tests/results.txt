@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:05
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:11
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -76,8 +76,8 @@ PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
 PASS actions export the form chart, frequency and stereo location figures
-FAIL model makes the dynamic contour track and reads its points and the RDL: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2012: attempt to index a boolean value
-FAIL actions make the contour track, set the RDL and export the contour: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2051: redo brings it back
+FAIL model makes the dynamic contour track and reads its points and the RDL: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2017: the lane reads levels by name, got nil
+FAIL actions make the contour track, set the RDL and export the contour: ...eat-dynamic-contour-327437ee9c021587/tests/Run_tests.lua:2056: Saved 1 dynamic contour figure to the Diagrams folder. The RDL isn't set yet, so the figures leave it out.
 PASS panel draws a populated project (20 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness/Each source, Loudness/Whole track)
 PASS panel reads the project it shows

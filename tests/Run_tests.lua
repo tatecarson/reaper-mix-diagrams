@@ -2013,9 +2013,13 @@ in_scratch_project('model makes the dynamic contour track and reads its points a
   assert(fx and env_name:find('Dynamic level', 1, true), env_name)
   local _, vis = r.GetSetEnvelopeInfo_String(env, 'VISIBLE', '', false)
   assert(vis == '1', 'lane showing')
-  local _, shown = r.Envelope_FormatValue(env, 5, '')
+  local shown = r.Envelope_FormatValue(env, 5, '')
   assert(shown == 'between mp and mf', 'the lane reads levels by name, got ' .. tostring(shown))
-  add_points(env, { { 0, 2 }, { 10, 8, 0 }, { 20, 5.5 } })
+  -- A new contour starts on mf at 0:00, for the student to drag.
+  local start = model.read_contour(r, proj).points
+  assert(#start == 1 and start[1].time == 0 and start[1].value == 6, 'one starting point on mf')
+  r.SetEnvelopePoint(env, 0, 0, 2, 1, 0, false, true)
+  add_points(env, { { 10, 8, 0 }, { 20, 5.5 } })
   local p = model.read(r, proj)
   assert(#p.sources == 1 and p.sources[1].name == 'Vocals', 'the contour track is not a source')
   assert(p.contour.fx == 'ok' and #p.contour.points == 3)
@@ -2052,10 +2056,14 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   assert(tr and model.contour_fx(r, tr), 'redo brings it back')
   ok, msg = actions.create_contour(r, proj)
   assert(ok and msg:find('selected', 1, true) and r.CountTracks(proj) == 1, 'a second click shows it')
+  -- The starting point REAPER puts on a new envelope; with none left there is nothing to draw.
+  local env = r.GetFXEnvelope(tr, model.contour_fx(r, tr), 0, false)
+  assert(#model.read_contour(r, proj).points == 1, 'starts with one point')
+  r.DeleteEnvelopePointRange(env, -1, 1e9)
   ok, msg = actions.export_contour(r, proj)
   assert(not ok and msg:find('Draw the contour first', 1, true), msg)
 
-  add_points(r.GetFXEnvelope(tr, model.contour_fx(r, tr), 0, false), { { 0, 4 }, { 30, 8, 0 }, { 50, 6 } })
+  add_points(env, { { 0, 4 }, { 30, 8, 0 }, { 50, 6 } })
   model.add_section(r, proj, 'Verse', 0, 30)
   model.add_section(r, proj, 'Chorus', 30, 60)
   ok, msg = actions.set_rdl(r, proj, 5)
@@ -2129,7 +2137,8 @@ end
 do
   local ok_contour, tr, env = pcall(model.ensure_contour, real, smoke_proj)
   if ok_contour and env then
-    for _, p in ipairs({ { 0, 2 }, { 20, 5, 0 }, { 40, 7 }, { 75, 6 } }) do
+    real.SetEnvelopePoint(env, 0, 0, 2, 1, 0, false, true) -- the starting point
+    for _, p in ipairs({ { 20, 5, 0 }, { 40, 7 }, { 75, 6 } }) do
       real.InsertEnvelopePoint(env, p[1], p[2], p[3] or 1, 0, false, true)
     end
     real.Envelope_SortPoints(env)

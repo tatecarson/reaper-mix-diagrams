@@ -143,7 +143,8 @@ function M.new(r, ImGui, ctx, env)
       return
     end
     ImGui.TextWrapped(ctx, 'Listen to the whole track and draw how loud it feels on the Dynamic level lane under '
-      .. 'DYNAMIC CONTOUR: Shift-click to add a point, then drag it up or down. pp is at the bottom, ff at the top; '
+      .. 'DYNAMIC CONTOUR. Drag the first point to the level the track starts at. Then Shift-click on the lane '
+      .. 'wherever the level changes and drag the new point up or down. pp is at the bottom, ff at the top; '
       .. 'hover over a point to see its level.')
     ImGui.TextDisabled(ctx, 'A point holds its level until the next one. For a gradual change (a crescendo),')
     ImGui.TextDisabled(ctx, 'right-click the point where it starts and set its shape to Linear.')
@@ -151,6 +152,9 @@ function M.new(r, ImGui, ctx, env)
     local pts = c.points
     if #pts == 0 then
       ImGui.TextDisabled(ctx, 'No points yet.')
+    elseif #pts == 1 then
+      ImGui.TextDisabled(ctx, ('1 point: the whole track stays at %s. Add a point where the level changes.'):format(
+        contour.level_name(pts[1].value)))
     else
       local lo, hi = math.huge, -math.huge
       for _, p in ipairs(pts) do lo, hi = math.min(lo, p.value), math.max(hi, p.value) end

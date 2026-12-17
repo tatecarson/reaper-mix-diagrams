@@ -454,12 +454,21 @@ function M.install_contour_fx(r)
   return true
 end
 
--- The Dynamic level envelope, created if needed, with its lane shown.
+M.CONTOUR_START = 6 -- mf, the JSFX slider's default
+
+-- The Dynamic level envelope, created if needed, with its lane shown. A new envelope
+-- starts with one point at 0:00 on mf for the student to drag to where the track starts.
+-- REAPER adds that point itself when an undo block closes; adding it here makes it the
+-- same with or without one.
 local function contour_envelope(r, tr, fx)
   local env = r.GetFXEnvelope(tr, fx, 0, true)
   if env then
     r.GetSetEnvelopeInfo_String(env, 'VISIBLE', '1', true)
     r.GetSetEnvelopeInfo_String(env, 'SHOWLANE', '1', true)
+    if r.CountEnvelopePoints(env) == 0 then
+      r.InsertEnvelopePoint(env, 0, M.CONTOUR_START, contour.SHAPE.square, 0, false, true)
+      r.Envelope_SortPoints(env)
+    end
   end
   return env
 end

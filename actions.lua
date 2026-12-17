@@ -323,7 +323,7 @@ function M.export_contour(r, proj, opts)
   local c = model.read_contour(r, proj)
   if not c then return false, 'Create the dynamic contour track first (step 1).' end
   if #c.points == 0 then
-    return false, 'Draw the contour first: click on the DYNAMIC CONTOUR track\'s Dynamic level lane to add points.'
+    return false, 'Draw the contour first: Shift-click on the DYNAMIC CONTOUR track\'s Dynamic level lane to add points.'
   end
   local ok, msg, info = export_per_section(r, proj, layout_contour, M.CONTOUR_PREFIX, 'dynamic contour', '',
     opts or { cover = 'song' })
