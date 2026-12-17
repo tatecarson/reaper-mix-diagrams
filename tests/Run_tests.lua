@@ -33,6 +33,7 @@ local geom = dofile(bundle .. 'editor_geom.lua')
 local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
 local export = dofile(bundle .. 'export.lua')
 local drawio = dofile(bundle .. 'drawio.lua')
+local report = dofile(bundle .. 'report.lua')
 local layout_freq_time = dofile(bundle .. 'layout_freq_time.lua')
 local real = reaper
 local result = {}
@@ -1428,6 +1429,101 @@ test('export asks for a saved project first', function()
   assert(dir == nil and msg:find('Save the project first', 1, true))
 end)
 
+-- ---------------------------------------------------------------- report page (pure)
+
+local function base64_decode(s)
+  local alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  local out, buffer, bits = {}, 0, 0
+  for c in s:gsub('=', ''):gmatch('.') do
+    buffer, bits = ((buffer << 6) | (alphabet:find(c, 1, true) - 1)) & 0xFFFFFF, bits + 6
+    if bits >= 8 then
+      bits = bits - 8
+      out[#out + 1] = string.char((buffer >> bits) & 255)
+    end
+  end
+  return table.concat(out)
+end
+
+local function count(s, plain)
+  local n, at = 0, 1
+  while true do
+    local i = s:find(plain, at, true)
+    if not i then return n end
+    n, at = n + 1, i + #plain
+  end
+end
+
+test('report encodes base64 with padding and any bytes', function()
+  for plain, coded in pairs({ [''] = '', f = 'Zg==', fo = 'Zm8=', foo = 'Zm9v', foobar = 'Zm9vYmFy' }) do
+    assert(report.base64(plain) == coded, plain .. ' -> ' .. report.base64(plain))
+  end
+  local bytes = {}
+  for i = 0, 255 do bytes[#bytes + 1] = string.char(i) end
+  local all = table.concat(bytes) .. 'é'
+  assert(base64_decode(report.base64(all)) == all)
+end)
+
+test('report reads a figure\'s heading and size from its SVG', function()
+  local doc = layout_form.build(fire_project())
+  doc.title = 'Form: "Fire" & <Rain>'
+  local info = report.info(svg.render(doc))
+  assert(info.title == doc.title, info.title)
+  assert(info.width == tonumber(svg.num(doc.width)) and info.height == tonumber(svg.num(doc.height)))
+  local bare = report.info('<svg xmlns="http://www.w3.org/2000/svg"><rect stroke-width="3"/></svg>')
+  assert(bare.title == nil and bare.width == nil and bare.height == nil)
+end)
+
+test('report shows every figure in course order, embedded, with a download button', function()
+  local project = freq_project()
+  local form = svg.render(layout_form.build(project))
+  local snap = svg.render(layout_freq.build_all(project)[1].doc)
+  local mine = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'
+  local page = report.render({
+    { name = 'My "own" <figure> & co', svg = mine },
+    { name = 'Stereo location 01 Intro', svg = mine },
+    { name = 'Frequency spectrum 02 Verse', svg = snap },
+    { name = 'Frequency spectrum 01 Intro', svg = snap },
+    { name = 'Form chart', svg = form },
+  }, { title = 'Fire & <Ice>' })
+  assert(page:sub(1, 15) == '<!DOCTYPE html>' and page:find('<meta charset="utf-8">', 1, true))
+  assert(page:find('<h1>Mix diagrams: Fire &amp; &lt;Ice&gt;</h1>', 1, true), 'song title, escaped')
+  local at = 0
+  for _, text in ipairs({ 'data-name="Form chart"', 'data-name="Frequency spectrum 01 Intro"',
+                          'data-name="Frequency spectrum 02 Verse"', 'data-name="Stereo location 01 Intro"',
+                          'data-name="My &quot;own&quot; &lt;figure&gt; &amp; co"' }) do
+    local i = page:find(text, 1, true)
+    assert(i and i > at, 'missing or out of order: ' .. text)
+    at = i
+  end
+  assert(count(page, '>Download PNG</button>') == 5 and count(page, '<figure>') == 5)
+  assert(count(page, '<h2>') == 4 and page:find('<h2>Other figures</h2>', 1, true))
+  assert(page:find('<span class="caption">Form: Fire</span>', 1, true), 'the diagram heading is the caption')
+  assert(page:find('<span class="caption">My &quot;own&quot; &lt;figure&gt; &amp; co</span>', 1, true),
+    'a figure with no heading is captioned with its file name')
+  local embedded = page:match('src="data:image/svg%+xml;base64,([%w%+/=]+)"')
+  assert(base64_decode(embedded) == form, 'the whole SVG is inside the page')
+  assert(page:find('const SCALE = 2;', 1, true) and page:find('toBlob', 1, true))
+  -- Opened from disk with no network: nothing may be loaded from anywhere else.
+  for _, outside in ipairs({ '<script src', '<link', '@import', 'url(http', 'src="http', 'href="', 'fetch(' }) do
+    assert(not page:find(outside, 1, true), 'the page refers outside itself: ' .. outside)
+  end
+  write_file('report.html', page)
+end)
+
+test('report says so when there are no figures', function()
+  local page = report.render({}, { title = '' })
+  assert(page:find('No figures yet', 1, true) and page:find('<h1>Mix diagrams</h1>', 1, true))
+  assert(not page:find('<figure>', 1, true))
+end)
+
+test('report orders every kind of figure the panel exports', function()
+  local known = {}
+  for _, kind in ipairs(report.KINDS) do known[kind] = true end
+  for _, name in ipairs({ actions.FORM_FILE, actions.FREQ_PREFIX, actions.FREQ_TIME_PREFIX, actions.STEREO_PREFIX }) do
+    assert(known[name], 'report.KINDS is missing ' .. name)
+  end
+end)
+
 -- ---------------------------------------------------------------- span editor geometry (pure)
 
 local function near(a, b, eps) return math.abs(a - b) < (eps or 1e-6) end
@@ -1842,6 +1938,63 @@ in_scratch_project('actions export the form chart, frequency and stereo location
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
   ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
   assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
+end)
+
+in_scratch_project('each export rebuilds the report from every SVG in the folder', function(proj)
+  local r = real
+  -- Scratch projects share tests/tmp, so start without the previous test's figures.
+  local sep = export.sep(r)
+  local dir = assert(export.diagram_dir(r, proj))
+  for _, fig in ipairs(export.read_figures(r, dir)) do os.remove(dir .. sep .. fig.name .. '.svg') end
+  os.remove(dir .. sep .. 'index.html')
+
+  local opened = {}
+  local spy = fake({ ExecProcess = function(cmd) opened[#opened + 1] = cmd end })
+  local ok, msg = actions.open_report(spy, proj)
+  assert(not ok and msg:find('Export a diagram first', 1, true) and #opened == 0, msg)
+
+  local vocals = model.add_source(r, proj, 'Vocals')
+  model.add_state(r, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5 })
+  model.add_section(r, proj, 'Intro', 0, 20)
+  model.add_section(r, proj, 'Verse', 20, 40)
+  model.set_setting(r, proj, 'title', 'Fire')
+  local function page() return file_text(dir .. sep .. 'index.html') or '' end
+  local function shows(name) return page():find('data-name="' .. name .. '"', 1, true) ~= nil end
+
+  ok, msg = actions.export_form(r, proj)
+  assert(ok and not msg:find('report', 1, true), msg)
+  assert(shows('Form chart') and page():find('<h1>Mix diagrams: Fire</h1>', 1, true))
+  -- Figures from earlier exports stay on the page.
+  assert(actions.export_frequency(r, proj))
+  assert(shows('Form chart') and shows('Frequency spectrum 01 Intro') and shows('Frequency spectrum 02 Verse'))
+  -- A file added since the last listing is picked up; hidden and non-SVG files are not.
+  local mine = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'
+  for _, name in ipairs({ 'My sketch.SVG', '._Form chart.svg', 'sketch notes.txt' }) do
+    local f = assert(io.open(dir .. sep .. name, 'w')); f:write(mine); f:close()
+  end
+  assert(actions.export_stereo(r, proj))
+  assert(shows('My sketch') and shows('Stereo location 01 Intro') and shows('Frequency spectrum 01 Intro'))
+  local n = count(page(), '<figure>')
+  assert(not shows('._Form chart') and not shows('sketch notes') and n == 6, n .. ' figures')
+  -- A renamed section leaves no stale figure on the page.
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Chorus' })
+  assert(actions.export_frequency(r, proj))
+  assert(shows('Frequency spectrum 02 Chorus') and not shows('Frequency spectrum 02 Verse'))
+
+  -- Open report rebuilds the page first, then opens it.
+  os.remove(dir .. sep .. 'My sketch.SVG')
+  ok, msg = actions.open_report(spy, proj)
+  assert(ok and msg == '' and #opened == 1 and opened[1]:find('index.html"', 1, true), tostring(opened[1] or msg))
+  assert(not shows('My sketch'))
+  os.remove(dir .. sep .. '._Form chart.svg')
+  os.remove(dir .. sep .. 'sketch notes.txt')
+end)
+
+test('open report asks for a saved project first', function()
+  local unsaved = {}
+  local ok, msg = actions.open_report(fake({ EnumProjects = function(i) if i == 0 then return unsaved, '' end end,
+    ExecProcess = function() error('nothing to open') end }), unsaved)
+  assert(not ok and msg:find('Save the project first', 1, true), msg)
 end)
 
 local function finish()

@@ -219,12 +219,36 @@ end
 
 -- ---------------------------------------------------------------- export
 -- Exports don't change the project, so they aren't undo steps. Each returns
--- ok, message, info where info = {dir, files, missing}.
+-- ok, message, info where info = {dir, files, missing}. Each also rebuilds the folder's
+-- report page (index.html).
 
 M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
 M.FREQ_TIME_PREFIX = 'Frequency over time'
 M.STEREO_PREFIX = 'Stereo location'
+
+local function write_report(r, proj, dir)
+  return export.write_report(r, dir, model.get_setting(r, proj, 'title', ''))
+end
+
+-- Rebuild the report after an export. The figures are saved either way, so a failure
+-- only adds to the message.
+local function with_report(r, proj, dir, msg)
+  local path, err = write_report(r, proj, dir)
+  if path then return msg end
+  return msg .. ' Could not update the report: ' .. tostring(err)
+end
+
+-- Open the report page, rebuilt first so it matches the folder. Not an undo step.
+function M.open_report(r, proj)
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then return false, err end
+  local path, n = write_report(r, proj, dir)
+  if not path then return false, 'Could not save the report: ' .. tostring(n) end
+  if n == 0 then return false, 'Export a diagram first. The report shows your exported figures.' end
+  export.open_path(r, path)
+  return true, ''
+end
 
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -233,7 +257,8 @@ function M.export_form(r, proj)
   export.clear(r, dir, M.FORM_FILE)
   local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project))
   if not files then return false, 'Could not save the form chart: ' .. tostring(werr) end
-  return true, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE), { dir = dir, files = files, missing = {} }
+  local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
+  return true, msg, { dir = dir, files = files, missing = {} }
 end
 
 -- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
@@ -267,6 +292,7 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
     for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
     msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
   end
+  msg = with_report(r, proj, dir, msg)
   return true, msg, { dir = dir, files = files, missing = missing }
 end
 
