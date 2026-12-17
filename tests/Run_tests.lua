@@ -1763,7 +1763,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart, frequency and stereo location figures', function(proj)
+in_scratch_project('actions export the form chart, frequency, stereo location and holistic figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -1842,6 +1842,47 @@ in_scratch_project('actions export the form chart, frequency and stereo location
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
   ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
   assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
+
+  -- Holistic environment: one sound stage per section. Nothing has a distance yet.
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.files == 2 * #export.FORMATS and msg:find('Saved 2 holistic environment figures', 1, true), msg)
+  assert(msg:find('No stereo position or distance set yet for: Vocals (Intro, Chorus); Bass (Intro, Chorus); Pad (Chorus)',
+    1, true), msg)
+  local stage = dir .. sep .. 'Holistic environment 02 Chorus'
+  assert((file_text(stage .. '.svg') or ''):find('Holistic Environment: Chorus', 1, true), 'sound stage SVG')
+  assert((file_text(stage .. '.drawio') or ''):sub(1, 7) == '<mxfile', 'sound stage .drawio')
+  assert(file_text(dir .. sep .. 'Holistic environment 01 Intro.svg'))
+
+  -- Place Vocals and Bass, rename a section and re-export: the stale figures go, the
+  -- message only names what is still unplaced, and every other figure stays.
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name ~= 'Pad' then model.write_attrs(r, s.states[1].item, { pan_l = -5, pan_r = 5, distance = 2 }) end
+  end
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Outro' })
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.missing == 1 and info.missing[1] == 'Pad' and msg:find('for: Pad (Outro).', 1, true), msg)
+  assert(not file_text(stage .. '.svg') and not file_text(stage .. '.drawio'), 'stale sound stage should be removed')
+  assert((file_text(dir .. sep .. 'Holistic environment 02 Outro.svg') or ''):find('>Vocals<', 1, true))
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg') and file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg')
+    and file_text(dir .. sep .. 'Form chart.svg'), 'a holistic export leaves the other figures')
+  assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
+  assert(actions.export_stereo(r, proj))
+  assert(file_text(dir .. sep .. 'Holistic environment 02 Outro.drawio'), 'a stereo export leaves the sound stages')
+end)
+
+in_scratch_project('actions export one holistic figure for a project without sections', function(proj)
+  local r = real
+  local vocals = model.add_source(r, proj, 'Vocals')
+  model.add_state(r, vocals, 0, 30, { pan_l = -5, pan_r = 5, distance = 1 })
+  local whole = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER .. export.sep(r)
+    .. 'Holistic environment - whole song.svg'
+  os.remove(whole) -- tests/tmp/Diagrams outlives a run
+  local ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok and msg == 'Saved 1 holistic environment figure to the Diagrams folder.', msg)
+  assert(#info.files == #export.FORMATS and #info.missing == 0)
+  assert((file_text(whole) or ''):find('Holistic Environment: Whole song', 1, true), 'whole-song sound stage')
 end)
 
 local function finish()
