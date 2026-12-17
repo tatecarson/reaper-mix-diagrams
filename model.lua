@@ -270,6 +270,28 @@ function M.add_state(r, source_track, start, finish, values)
   return item
 end
 
+-- The stored attribute text of a state, {name = text}; unset attributes are absent.
+local function stored_attrs(r, item)
+  local out = {}
+  for _, spec in ipairs(attrs.SPEC) do
+    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
+    if ok and v ~= '' then out[spec.name] = v end
+  end
+  return out
+end
+
+-- A new state on source_track from start to finish that sounds like item does where it
+-- ends: the same set values, and after a gradual pan, still at the end position.
+function M.copy_state(r, source_track, item, start, finish)
+  local saved = stored_attrs(r, item)
+  local values, unset = attrs.normalize(saved)
+  if attrs.moves(values, unset) then
+    saved.pan_l, saved.pan_r = saved.pan_l_end, saved.pan_r_end
+  end
+  saved.pan_l_end, saved.pan_r_end = nil, nil
+  return M.add_state(r, source_track, start, finish, saved)
+end
+
 -- Split a state at time t (strictly inside it). The right-hand part keeps the left
 -- part's attributes, so a student only edits what changed. A gradual pan is cut where it
 -- is at t: the left part ends there and the right part starts there, so the move reads
@@ -278,11 +300,7 @@ function M.split_state(r, item, t)
   local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
   local finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH')
   if t <= start + 1e-6 or t >= finish - 1e-6 then return nil end
-  local saved = {}
-  for _, spec in ipairs(attrs.SPEC) do
-    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
-    if ok and v ~= '' then saved[spec.name] = v end
-  end
+  local saved = stored_attrs(r, item)
   local right = r.SplitMediaItem(item, t)
   if not right then return nil end
   for name, text in pairs(saved) do

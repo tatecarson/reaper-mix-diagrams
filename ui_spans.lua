@@ -8,6 +8,7 @@
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
+local carry = dofile(here .. 'carry.lua')
 local palette = dofile(here .. 'palette.lua')
 local attrs = dofile(here .. 'attrs.lua')
 local geom = dofile(here .. 'editor_geom.lua')
@@ -472,7 +473,31 @@ function M.new(r, ImGui, ctx, env)
     ImGui.TextDisabled(ctx, 'Each figure is saved twice: an SVG for Word and a .drawio file to edit in draw.io.')
   end
 
-  -- ------------------------------------------------------------ mark / split
+  -- ------------------------------------------------------------ mark / split / carry
+
+  -- "Carry Verse 1 into Verse 2", from the section the edit cursor is in. source: the one
+  -- picked in "Mark when", whose new span gets selected.
+  local function carry_button(project, source)
+    local current, nxt = carry.sections_at(project.sections, r.GetCursorPositionEx(proj))
+    ImGui.BeginDisabled(ctx, not nxt)
+    local label = nxt and ('Carry %s into %s'):format(current.name, nxt.name) or 'Carry into the next section'
+    if ImGui.Button(ctx, label .. '##carry') then
+      env.report(actions.carry_states(r, proj, r.GetCursorPositionEx(proj), source.track))
+    end
+    ImGui.EndDisabled(ctx)
+    local tip
+    if nxt then
+      tip = ('Copies every source still playing at the end of %s into %s, with its values, so you only change '
+        .. 'what is different. Sources already marked in %s are left alone.'):format(current.name, nxt.name, nxt.name)
+    elseif #project.sections == 0 then
+      tip = 'Add sections on the Sections tab first.'
+    elseif current then
+      tip = current.name .. ' is the last section.'
+    else
+      tip = 'Put the edit cursor inside the section you want to copy from.'
+    end
+    ImGui.SetItemTooltip(ctx, tip)
+  end
 
   local function draw_mark(project, spans)
     -- A source picked from the list holds only until the selection changes; then the list
@@ -518,6 +543,7 @@ function M.new(r, ImGui, ctx, env)
       ImGui.EndDisabled(ctx)
       ImGui.SetItemTooltip(ctx, 'Use when something changes partway through: the part after the cursor keeps these values for you to adjust.')
     end
+    carry_button(project, chosen)
   end
 
   -- ------------------------------------------------------------ tabs
