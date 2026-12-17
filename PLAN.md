@@ -63,6 +63,8 @@ layout_*.lua              one pure module per diagram: model -> shape list
 svg.lua                   shape list -> SVG text
 drawio.lua                shape list -> .drawio XML
 report.lua                index.html with SVG->PNG download
+batch_export.lua          instructor mode: every diagram for a folder of student projects
+MUS109_Export_All_Projects.lua  instructor action that asks for the folder
 tests/Run_tests.lua       pure-module tests, run inside REAPER
 ```
 

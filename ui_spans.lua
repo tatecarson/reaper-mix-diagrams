@@ -363,7 +363,7 @@ function M.new(r, ImGui, ctx, env)
   -- "Put each tier in its own panel", shown only when the project has tiers. setting:
   -- the project setting that stores it ('freq_panels'). Returns 'single' or 'tiers'.
   local function panels_option(project, setting)
-    local tiers = model.get_setting(r, proj, setting, 'single') == 'tiers'
+    local tiers = actions.saved_panels(r, proj, setting) == 'tiers'
     if #project.tiers > 0 then
       local changed, v = ImGui.Checkbox(ctx, ('Put each tier in its own panel (%s)##%s'):format(
         table.concat(project.tiers, ', '), setting), tiers)
@@ -378,14 +378,7 @@ function M.new(r, ImGui, ctx, env)
   local function cover_option(project, key)
     local secs = project.sections
     if #secs == 0 then return 'sections', 1, 0 end
-    local cover = model.get_setting(r, proj, key .. '_cover', 'sections')
-    local function index_of(name, fallback)
-      local num = model.get_setting(r, proj, key .. name, '')
-      for i, s in ipairs(secs) do if tostring(s.number) == num then return i end end
-      return fallback
-    end
-    local from_i = index_of('_from', 1)
-    local to_i = math.max(from_i, index_of('_to', #secs))
+    local cover, from_i, to_i = actions.saved_cover(r, proj, secs, key)
     ImGui.AlignTextToFramePadding(ctx)
     ImGui.Text(ctx, 'Covers')
     for _, c in ipairs({ { 'sections', 'Each section' }, { 'song', 'Whole song' }, { 'range', 'Some sections' } }) do

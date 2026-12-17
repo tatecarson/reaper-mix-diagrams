@@ -48,8 +48,17 @@ function M.project_dir(r, proj)
   end
 end
 
+-- While set, every export writes here instead of next to the project. actions.export_all
+-- sets it for the instructor's batch export, which opens a copy of each project but saves
+-- the figures next to the student's own file.
+M.out_dir = nil
+
 -- Returns the Diagrams folder (created if needed), or nil and a message for the student.
 function M.diagram_dir(r, proj)
+  if M.out_dir then
+    r.RecursiveCreateDirectory(M.out_dir, 0)
+    return M.out_dir
+  end
   local base = M.project_dir(r, proj)
   if not base then
     return nil, 'Save the project first. Diagrams are saved next to it, in a Diagrams folder.'
