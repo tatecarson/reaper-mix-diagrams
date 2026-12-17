@@ -1406,6 +1406,11 @@ test('stereo over time slants a band where the image moves', function()
   write_file('stereo-moving.drawio', out)
 end)
 
+-- ---------------------------------------------------------------- live preview (pure)
+
+dofile(testdir .. 'preview_tests.lua')(test, bundle, { space_project = space_project,
+  stereo_project = stereo_project, freq_time_project = freq_time_project })
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1874,13 +1879,17 @@ model.set_setting(real, smoke_proj, 'title', 'Fire')
 for _, spec in ipairs({ { 'Vocals', nil, '#b85450' }, { 'Keys', nil, '#d6b656' }, { 'Guitar 1', nil, '#6c8ebf' },
                         { 'Kick', 'Drums', nil }, { 'Snare', 'Drums', nil }, { 'Hi-hat', 'Drums', nil } }) do
   local tr = model.add_source(real, smoke_proj, spec[1], { tier = spec[2], color = spec[3] })
-  local item = model.add_state(real, tr, 20, 60, { pan_l = -10, pan_r = 10 })
+  -- Varied positions, distances and ranges, so the Space and Frequency previews have
+  -- something to draw.
+  local i = #model.read(real, smoke_proj).sources
+  local item = model.add_state(real, tr, 20, 60, { pan_l = -46 + 12 * i, pan_r = -38 + 12 * i, distance = i % 5 + 1,
+                                                   freq_lo = 50 * i, freq_hi = 900 * i, density = i % 5 + 1 })
   if spec[1] == 'Vocals' then
     -- The Space, Frequency and Loudness tabs draw their controls for the selection: a
     -- part-set span shows both set values (stereo, frequency, dynamic) and 'not set'
     -- ones (distance, density). Its stereo image moves, so the move controls draw too.
     model.write_attrs(real, item, { pan_l = -18, pan_r = 6, pan_l_end = 4, pan_r_end = 30, freq_lo = 180,
-                                    freq_hi = 4200, dynamic = 'mf' })
+                                    freq_hi = 4200, dynamic = 'mf', distance = false, density = false })
     real.SelectAllMediaItems(smoke_proj, false)
     real.SetMediaItemSelected(item, true)
   end
@@ -1888,6 +1897,7 @@ end
 for i, s in ipairs({ { 'Intro', 0, 20 }, { 'Verse 1', 20, 62 }, { 'Verse 2', 62, 91 } }) do
   model.add_section(real, smoke_proj, s[1], s[2], s[3], i == 2 and '#3366cc' or nil)
 end
+real.SetEditCurPos2(smoke_proj, 30, false, false) -- in Verse 1, so the previews show the spans
 
 -- Never raise here: an error in a deferred callback opens a blocking dialog in REAPER.
 local function close_smoke_project()
@@ -1899,7 +1909,8 @@ local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
 local total_frames = math.max(20, math.floor(hold * 30))
 local tabs_drawn = {}
 local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness' }
-MIX_DIAGRAMS_SMOKE = { frames = total_frames,
+local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
+MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews,
   -- An equal share of the run on each tab, so every tab's drawing code runs.
   on_frame = function(n, ui)
     if n > 1 and ui.drawn_tab() then tabs_drawn[ui.drawn_tab()] = true end
@@ -1913,6 +1924,8 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames,
     end
     if stay then plan[2 * #PANEL_TABS + 1] = stay end
     if plan[n] then ui.select_tab(plan[n]) end
+    -- Each tab's preview alternates between its figures; MIX_TEST_PREVIEW=2 holds the second.
+    MIX_DIAGRAMS_SMOKE.preview_figure = tonumber(os.getenv('MIX_TEST_PREVIEW') or '') or (n % 2 + 1)
   end,
   done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
@@ -1929,6 +1942,14 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames,
   local sees = shown and #shown.sources == 6 and #shown.sections == 3 and shown.tiers[1] == 'Drums'
   result[#result + 1] = (sees and 'PASS ' or 'FAIL ') .. 'panel reads the project it shows'
   result[#result + 1] = (rep.dockable and 'PASS ' or 'FAIL ') .. 'window docking is enabled'
+  local bad = {}
+  for _, key in ipairs({ 'holistic', 'stereo', 'spectrum', 'over_time' }) do
+    local v = smoke_previews[key]
+    if os.getenv('MIX_TEST_PREVIEW') then v = v or 1 end -- held on one figure for screenshots
+    if type(v) ~= 'number' or v == 0 then bad[#bad + 1] = key .. ': ' .. tostring(v) end
+  end
+  result[#result + 1] = (#bad == 0 and 'PASS ' or 'FAIL ') .. 'panel previews every figure'
+    .. (#bad == 0 and '' or (' (' .. table.concat(bad, '; ') .. ')'))
   finish()
 end }
 local ok, err = pcall(dofile, bundle .. 'MUS109_Mix_Diagrams.lua')

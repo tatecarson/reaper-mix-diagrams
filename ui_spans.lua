@@ -11,6 +11,7 @@ local actions = dofile(here .. 'actions.lua')
 local palette = dofile(here .. 'palette.lua')
 local attrs = dofile(here .. 'attrs.lua')
 local geom = dofile(here .. 'editor_geom.lua')
+local ui_preview = dofile(here .. 'ui_preview.lua')
 
 local M = {}
 
@@ -31,6 +32,7 @@ function M.new(r, ImGui, ctx, env)
   local proj, items, first, color
   local THUMB_W, THUMB_H = 64, 48
   local thumbnail      -- defined below; draws an export's thumbnail
+  local preview = ui_preview.new(r, ImGui, ctx) -- the live figure under step 3
 
   local function commit(values) env.report(actions.set_span_values(r, proj, items, values)) end
 
@@ -672,6 +674,7 @@ function M.new(r, ImGui, ctx, env)
       ImGui.SeparatorText(ctx, '3. Export')
       spec.export(project)
     end
+    preview.draw(kind, proj, project)
   end
 
   return tab
