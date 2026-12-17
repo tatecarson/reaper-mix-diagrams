@@ -8,8 +8,8 @@
 --   States    = items on a source track; each item's span is when that state holds,
 --               and its attributes live in P_EXT:mus109_* (see attrs.lua).
 --   Dynamic contour = the "Dynamic level" envelope of mus109_dynamic_contour.jsfx on a
---               DYNAMIC CONTOUR track (role 'contour', outside ANALYSIS); the reference
---               dynamic level (RDL) is the project setting 'rdl'. See contour.lua.
+--               DYNAMIC CONTOUR track (role 'contour', outside ANALYSIS), which also
+--               holds the reference dynamic level (RDL) in P_EXT:mus109_rdl. See contour.lua.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local attrs = dofile(here .. 'attrs.lua')
 local contour = dofile(here .. 'contour.lua')
@@ -20,6 +20,7 @@ M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
 local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
+local RDL = 'P_EXT:' .. attrs.PREFIX .. 'rdl' -- on the contour track: the reference dynamic level
 
 -- ---------------------------------------------------------------- helpers
 
@@ -529,12 +530,20 @@ function M.read_contour(r, proj)
   return { track = tr, points = points or {}, fx = points and 'offline' or 'none' }
 end
 
--- The reference dynamic level on the contour scale (0 = pp ... 10 = ff), or nil.
-function M.get_rdl(r, proj) return contour.coerce(M.get_setting(r, proj, 'rdl', nil)) end
+-- The reference dynamic level on the contour scale (0 = pp ... 10 = ff), or nil. It is
+-- stored on the DYNAMIC CONTOUR track rather than in project ext state, because REAPER's
+-- undo doesn't restore project ext state and a track's P_EXT it does.
+function M.get_rdl(r, proj)
+  local tr = M.contour_track(r, proj)
+  return tr and contour.coerce(get_str(r, tr, RDL)) or nil
+end
 
--- level: on the contour scale, or nil to clear it.
+-- level: on the contour scale, or nil to clear it. Needs the contour track.
 function M.set_rdl(r, proj, level)
-  M.set_setting(r, proj, 'rdl', level and contour.coerce(level) or '')
+  local tr = M.contour_track(r, proj)
+  if not tr then error('there is no DYNAMIC CONTOUR track') end
+  local v = level and contour.coerce(level)
+  set_str(r, tr, RDL, v and ('%.10g'):format(v) or '')
 end
 
 -- ---------------------------------------------------------------- whole project

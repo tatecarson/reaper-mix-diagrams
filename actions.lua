@@ -309,6 +309,7 @@ end
 
 -- level: on the contour scale (0 = pp ... 10 = ff), or nil to clear the RDL.
 function M.set_rdl(r, proj, level)
+  if not model.contour_track(r, proj) then return false, 'Create the dynamic contour track first (step 1).' end
   return edit(r, proj, level and 'Set reference dynamic level' or 'Clear reference dynamic level', function()
     model.set_rdl(r, proj, level)
     return level and ('RDL set to %s.'):format(contour.level_name(level)) or 'RDL cleared.'

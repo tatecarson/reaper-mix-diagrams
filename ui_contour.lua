@@ -163,8 +163,12 @@ function M.new(r, ImGui, ctx, env)
     end
   end
 
-  local function step_rdl(project)
+  local function step_rdl(project, c)
     ImGui.SeparatorText(ctx, '3. Set the reference dynamic level (RDL)')
+    if not c then
+      ImGui.TextDisabled(ctx, 'Make the contour track first.')
+      return
+    end
     ImGui.AlignTextToFramePadding(ctx)
     ImGui.Text(ctx, 'RDL')
     ImGui.SetItemTooltip(ctx, 'The track\'s home level: the overall intensity you feel across the whole track. '
@@ -218,7 +222,7 @@ function M.new(r, ImGui, ctx, env)
     ImGui.Spacing(ctx)
     step_draw(project, c)
     ImGui.Spacing(ctx)
-    step_rdl(project)
+    step_rdl(project, c)
     ImGui.Spacing(ctx)
     step_export(project, c)
   end

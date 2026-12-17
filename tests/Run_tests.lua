@@ -2046,6 +2046,8 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   local r = real
   local ok, msg = actions.export_contour(r, proj)
   assert(not ok and msg:find('Create the dynamic contour track', 1, true), msg)
+  ok, msg = actions.set_rdl(r, proj, 5)
+  assert(not ok and msg:find('Create the dynamic contour track', 1, true), 'the RDL lives on the contour track')
   ok, msg = actions.create_contour(r, proj)
   assert(ok and msg:find('Created', 1, true), msg)
   assert(r.Undo_CanUndo2(proj) == 'MUS 109: Create dynamic contour track', r.Undo_CanUndo2(proj))
@@ -2059,7 +2061,8 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   -- The starting point REAPER puts on a new envelope; with none left there is nothing to draw.
   local env = r.GetFXEnvelope(tr, model.contour_fx(r, tr), 0, false)
   assert(#model.read_contour(r, proj).points == 1, 'starts with one point')
-  r.DeleteEnvelopePointRange(env, -1, 1e9)
+  for i = r.CountEnvelopePoints(env) - 1, 0, -1 do r.DeleteEnvelopePointEx(env, -1, i) end
+  assert(r.CountEnvelopePoints(env) == 0, 'points deleted')
   ok, msg = actions.export_contour(r, proj)
   assert(not ok and msg:find('Draw the contour first', 1, true), msg)
 
