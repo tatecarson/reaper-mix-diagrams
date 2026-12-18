@@ -33,6 +33,17 @@ function M.reaimgui_version(r)
   return nil
 end
 
+-- What is wrong with ReaImGui, whatever REAPER's version: 'imgui_missing', 'imgui_old', or
+-- nil. version is M.reaimgui_version(r).
+function M.reaimgui_problem(r, version)
+  if not (r.ImGui_GetBuiltinPath and r.ImGui_CreateContext) then
+    -- ReaImGui before 0.9 lacks GetBuiltinPath; treat it like a missing install.
+    return version and 'imgui_old' or 'imgui_missing'
+  end
+  if not (version and M.at_least(version, M.MIN_REAIMGUI)) then return 'imgui_old' end
+  return nil
+end
+
 -- Returns {ok, reaper_version, imgui_version, problem}. problem is one of
 -- 'reaper_old', 'imgui_missing', 'imgui_old', or nil.
 function M.check(r)
@@ -40,11 +51,8 @@ function M.check(r)
   status.imgui_version = M.reaimgui_version(r)
   if not M.at_least(status.reaper_version, M.MIN_REAPER) then
     status.problem = 'reaper_old'
-  elseif not (r.ImGui_GetBuiltinPath and r.ImGui_CreateContext) then
-    -- ReaImGui before 0.9 lacks GetBuiltinPath; treat it like a missing install.
-    status.problem = status.imgui_version and 'imgui_old' or 'imgui_missing'
-  elseif not (status.imgui_version and M.at_least(status.imgui_version, M.MIN_REAIMGUI)) then
-    status.problem = 'imgui_old'
+  else
+    status.problem = M.reaimgui_problem(r, status.imgui_version)
   end
   status.ok = status.problem == nil
   return status

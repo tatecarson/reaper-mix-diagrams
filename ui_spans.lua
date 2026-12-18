@@ -8,9 +8,11 @@
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
+local carry = dofile(here .. 'carry.lua')
 local palette = dofile(here .. 'palette.lua')
 local attrs = dofile(here .. 'attrs.lua')
 local geom = dofile(here .. 'editor_geom.lua')
+local ui_preview = dofile(here .. 'ui_preview.lua')
 
 local M = {}
 
@@ -31,6 +33,7 @@ function M.new(r, ImGui, ctx, env)
   local proj, items, first, color
   local THUMB_W, THUMB_H = 64, 48
   local thumbnail      -- defined below; draws an export's thumbnail
+  local preview = ui_preview.new(r, ImGui, ctx) -- the live figure beside the steps
 
   local function commit(values) env.report(actions.set_span_values(r, proj, items, values)) end
 
@@ -60,11 +63,19 @@ function M.new(r, ImGui, ctx, env)
   -- colors, so students can tell the figures apart before reading the labels.
   -- Shapes are {x0, y0, x1, y1} as fractions of the plot area (y = 0 is the top: high Hz,
   -- or left on the stereo graph), or {x0, top0, bottom0, x1, top1, bottom1} for a band
-  -- that slants (a gradual pan).
+  -- that slants (a gradual pan). The sound stage is seen from above instead: left to right
+  -- across, far (top) to near (bottom), inside its trapezoid walls.
   local SKETCHES = {
+    stage = { { 0.16, 0.08, 0.84, 0.28 }, { 0.14, 0.40, 0.36, 0.62 }, { 0.64, 0.40, 0.86, 0.62 }, { 0.36, 0.72, 0.64, 0.94 } },
     spectrum = { { 0.04, 0.62, 0.20, 0.96 }, { 0.28, 0.22, 0.44, 0.74 }, { 0.52, 0.04, 0.68, 0.44 }, { 0.76, 0.40, 0.92, 0.70 } },
     over_time = { { 0.00, 0.70, 0.92, 0.94 }, { 0.30, 0.30, 1.00, 0.66 }, { 0.06, 0.08, 0.62, 0.40 } },
     stereo = { { 0.00, 0.40, 1.00, 0.60 }, { 0.04, 0.04, 0.56, 0.24 }, { 0.40, 0.08, 0.26, 1.00, 0.74, 0.96 } },
+  }
+  -- The loudness balance graph's step lines: {x, y, x, y, ...} in the same fractions.
+  local LOUDNESS_LINES = {
+    { 0.00, 0.62, 0.30, 0.62, 0.30, 0.22, 1.00, 0.22 },
+    { 0.10, 0.80, 0.55, 0.80, 0.55, 0.46, 0.88, 0.46 },
+    { 0.36, 0.30, 0.70, 0.30, 0.70, 0.62, 1.00, 0.62 },
   }
   local SKETCH_COLORS = { 3, 1, 2, 4 }   -- red, yellow, blue, purple from palette.DEFAULTS
   function thumbnail(kind)
@@ -74,16 +85,41 @@ function M.new(r, ImGui, ctx, env)
     ImGui.DrawList_AddRectFilled(dl, x, y, x + THUMB_W, y + THUMB_H, 0xFFFFFFFF, 3)
     local guide = geom.rgba(palette.GUIDE, 1)
     local px0, py0, px1, py1 = x + 11, y + 6, x + THUMB_W - 6, y + THUMB_H - 8
-    ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)            -- frequency or L/C/R axis
-    if kind ~= 'spectrum' then
+    if kind == 'stage' then
+      -- Wider at the back, with the listener below the front edge.
+      px0, py0, px1, py1 = x + 5, y + 5, x + THUMB_W - 5, y + THUMB_H - 11
+      local wall, inset = geom.rgba(palette.MUTED, 1), 7
+      ImGui.DrawList_AddQuad(dl, px0, py0, px1, py0, px1 - inset, py1, px0 + inset, py1, wall, 1)
+      ImGui.DrawList_AddCircleFilled(dl, x + THUMB_W / 2, y + THUMB_H - 5, 2.5, geom.rgba(palette.INK, 1))
+    else
+      ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)          -- frequency or L/C/R axis
+    end
+    if kind == 'over_time' or kind == 'stereo' or kind == 'loudness' then
       ImGui.DrawList_AddLine(dl, px0 - 4, py1 + 3, px1, py1 + 3, guide, 1)      -- time axis
     end
     if kind == 'stereo' then
       local cy = (py0 + py1) / 2
       ImGui.DrawList_AddLine(dl, px0, cy, px1, cy, geom.rgba(palette.GUIDE, 0.5), 1) -- center
     end
-    local alpha = kind == 'spectrum' and 1 or 0.8
     local function at(fx, fy) return px0 + fx * (px1 - px0), py0 + fy * (py1 - py0) end
+    if kind == 'loudness' then
+      -- Striped level bands behind each source's step line.
+      for i = 1, 5, 2 do
+        local _, sy0 = at(0, (i - 1) / 6)
+        local _, sy1 = at(0, i / 6)
+        ImGui.DrawList_AddRectFilled(dl, px0, sy0, px1, sy1, geom.rgba('#ececec', 1))
+      end
+      for i, line in ipairs(LOUDNESS_LINES) do
+        local stroke = geom.rgba(palette.DEFAULTS[SKETCH_COLORS[i + 1]].stroke, 1)
+        for j = 1, #line - 2, 2 do
+          local ax, ay = at(line[j], line[j + 1])
+          local bx, by = at(line[j + 2], line[j + 3])
+          ImGui.DrawList_AddLine(dl, ax, ay, bx, by, stroke, 2)
+        end
+      end
+      return
+    end
+    local alpha = (kind == 'spectrum' or kind == 'stage') and 1 or 0.8
     for i, b in ipairs(SKETCHES[kind]) do
       local pair = palette.DEFAULTS[SKETCH_COLORS[i]]
       local fill, stroke = geom.rgba(pair.fill, alpha), geom.rgba(pair.stroke, 1)
@@ -374,11 +410,12 @@ function M.new(r, ImGui, ctx, env)
 
   -- What an over-time figure covers: each section on its own, the whole song, or a run of
   -- sections. key names the settings (<key>_cover, <key>_from, <key>_to); the run is
-  -- stored by region number so it survives renames. Returns cover, from, to (indices).
-  local function cover_option(project, key)
+  -- stored by region number so it survives renames. default: the cover before the student
+  -- chooses ('sections' unless given). Returns cover, from, to (indices).
+  local function cover_option(project, key, default)
     local secs = project.sections
     if #secs == 0 then return 'sections', 1, 0 end
-    local cover, from_i, to_i = actions.saved_cover(r, proj, secs, key)
+    local cover, from_i, to_i = actions.saved_cover(r, proj, secs, key, default)
     ImGui.AlignTextToFramePadding(ctx)
     ImGui.Text(ctx, 'Covers')
     for _, c in ipairs({ { 'sections', 'Each section' }, { 'song', 'Whole song' }, { 'range', 'Some sections' } }) do
@@ -465,7 +502,31 @@ function M.new(r, ImGui, ctx, env)
     ImGui.TextDisabled(ctx, 'Each figure is saved twice: an SVG for Word and a .drawio file to edit in draw.io.')
   end
 
-  -- ------------------------------------------------------------ mark / split
+  -- ------------------------------------------------------------ mark / split / carry
+
+  -- "Carry Verse 1 into Verse 2", from the section the edit cursor is in. source: the one
+  -- picked in "Mark when", whose new span gets selected.
+  local function carry_button(project, source)
+    local current, nxt = carry.sections_at(project.sections, r.GetCursorPositionEx(proj))
+    ImGui.BeginDisabled(ctx, not nxt)
+    local label = nxt and ('Carry %s into %s'):format(current.name, nxt.name) or 'Carry into the next section'
+    if ImGui.Button(ctx, label .. '##carry') then
+      env.report(actions.carry_states(r, proj, r.GetCursorPositionEx(proj), source.track))
+    end
+    ImGui.EndDisabled(ctx)
+    local tip
+    if nxt then
+      tip = ('Copies every source still playing at the end of %s into %s, with its values, so you only change '
+        .. 'what is different. Sources already marked in %s are left alone.'):format(current.name, nxt.name, nxt.name)
+    elseif #project.sections == 0 then
+      tip = 'Add sections on the Sections tab first.'
+    elseif current then
+      tip = current.name .. ' is the last section.'
+    else
+      tip = 'Put the edit cursor inside the section you want to copy from.'
+    end
+    ImGui.SetItemTooltip(ctx, tip)
+  end
 
   local function draw_mark(project, spans)
     -- A source picked from the list holds only until the selection changes; then the list
@@ -511,6 +572,7 @@ function M.new(r, ImGui, ctx, env)
       ImGui.EndDisabled(ctx)
       ImGui.SetItemTooltip(ctx, 'Use when something changes partway through: the part after the cursor keeps these values for you to adjust.')
     end
+    carry_button(project, chosen)
   end
 
   -- ------------------------------------------------------------ tabs
@@ -521,18 +583,35 @@ function M.new(r, ImGui, ctx, env)
       used_in = 'Used in the holistic environment and stereo location diagrams.',
       export = function(project)
         if not begin_exports('space_exports') then return end
+
+        -- Holistic environment (sound stage).
+        ImGui.TableNextRow(ctx)
+        ImGui.TableNextColumn(ctx)
+        thumbnail('stage')
+        ImGui.SetItemTooltip(ctx, 'Like Figure 2 in the Waxahatchee "Fire" analysis.')
+        ImGui.TableNextColumn(ctx)
+        ImGui.Text(ctx, 'Holistic environment')
+        ImGui.TextDisabled(ctx, 'Where each source sits on the sound stage, one figure per section.')
+        ImGui.TableNextColumn(ctx)
+        env.export_row(cover_button(project, 'sections') .. '##holistic',
+          'Saves to the Diagrams folder as "Holistic environment 01 …".',
+          function() return actions.export_holistic(r, proj) end)
+
         -- Stereo location over time.
         ImGui.TableNextRow(ctx)
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         thumbnail('stereo')
         ImGui.SetItemTooltip(ctx, 'Like Moylan\'s stereo location graphs (Figures 8.4 and 8.5).')
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         ImGui.Text(ctx, 'Stereo location')
         ImGui.TextDisabled(ctx, 'Where each source sits between the speakers as the song goes on, with a key.')
         local cover, from_i, to_i = cover_option(project, 'stereo_time')
         local panels = panels_option(project, 'stereo_panels')
         local shown = sources_option(project, 'hide_stereo_time', actions.set_in_stereo_time, 'Stereo location')
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         ImGui.BeginDisabled(ctx, shown == 0)
         env.export_row(cover_button(project, cover) .. '##stereo', cover == 'sections'
             and 'Saves to the Diagrams folder as "Stereo location 01 …", one file per section.'
@@ -603,7 +682,32 @@ function M.new(r, ImGui, ctx, env)
       end,
     },
     loudness = {
-      used_in = 'How loud each source seems compared with the others (loudness balance).',
+      used_in = 'Used in the loudness balance graph: how loud each source seems next to the others.',
+      export = function(project)
+        if not begin_exports('loudness_exports') then return end
+        -- Loudness balance over time. It shows how the balance changes from section to
+        -- section, so it covers the whole song until the student picks otherwise.
+        ImGui.TableNextRow(ctx)
+        ImGui.TableNextColumn(ctx)
+        thumbnail('loudness')
+        ImGui.SetItemTooltip(ctx, 'Like Moylan\'s musical balance graph, and the loudness graph in the Waxahatchee "Fire" analysis.')
+        ImGui.TableNextColumn(ctx)
+        ImGui.Text(ctx, 'Loudness balance')
+        ImGui.TextDisabled(ctx, 'Each source\'s dynamic level, pp to ff, as the song goes on, with a key.')
+        local cover, from_i, to_i = cover_option(project, 'loudness', 'song')
+        local panels = panels_option(project, 'loudness_panels')
+        local shown = sources_option(project, 'hide_loudness', actions.set_in_loudness, 'Loudness balance')
+        ImGui.TableNextColumn(ctx)
+        ImGui.BeginDisabled(ctx, shown == 0)
+        env.export_row(cover_button(project, cover) .. '##loudness', cover == 'sections'
+            and 'Saves to the Diagrams folder as "Loudness balance 01 …", one file per section.'
+            or 'Saves to the Diagrams folder as "Loudness balance - …", named for what it covers.',
+          function()
+            return actions.export_loudness(r, proj, { cover = cover, from = from_i, to = to_i, panels = panels })
+          end)
+        ImGui.EndDisabled(ctx)
+        end_exports()
+      end,
       rows = function()
         label('Dynamic', 'How loud the sound seems in the mix, from pp to ff.')
         choice_row('dynamic', attrs.DYNAMICS, attrs.DYNAMICS)
@@ -644,12 +748,9 @@ function M.new(r, ImGui, ctx, env)
     ImGui.EndTable(ctx)
   end
 
-  -- kind: 'space' | 'frequency' | 'loudness'.
   -- Each tab reads top to bottom in the order a student works: 1. mark when a source
   -- plays, 2. describe the selected span, 3. export (on tabs that have a figure to export).
-  function tab.draw(kind, current_proj, project)
-    proj = current_proj
-    local spec = KINDS[kind]
+  local function draw_steps(spec, project)
     ImGui.TextDisabled(ctx, spec.used_in)
     if #project.sources == 0 then
       ImGui.TextWrapped(ctx, 'Add sources on the Sources tab first. Then mark when each one plays and describe what you hear.')
@@ -665,6 +766,20 @@ function M.new(r, ImGui, ctx, env)
       ImGui.SeparatorText(ctx, '3. Export')
       spec.export(project)
     end
+  end
+
+  -- kind: 'space' | 'frequency' | 'loudness'. The steps, with the figure's preview beside them.
+  function tab.draw(kind, current_proj, project)
+    proj = current_proj
+    preview.layout(kind, proj, project, function() draw_steps(KINDS[kind], project) end)
+  end
+
+  -- For ui_contour.lua: the same export-table pieces, so every figure's row matches.
+  -- Each needs tab.draw's project handle, so call them while drawing a tab.
+  function tab.export_helpers(current_proj)
+    proj = current_proj
+    return { cover_option = cover_option, cover_button = cover_button, begin_exports = begin_exports,
+             end_exports = end_exports, THUMB_W = THUMB_W, THUMB_H = THUMB_H }
   end
 
   return tab

@@ -81,6 +81,20 @@ You only load the script once. Next time, open **Actions > Show action list...**
 
 If you move the tool's folder later, REAPER loses track of it. Load it again from the new place (steps 3 to 5).
 
+## Check your setup
+
+Do this in week 1, before the first diagram assignment. **MUS 109 Check Setup** is a second small script in the same folder. It doesn't need ReaImGui, so you can run it at any point, even when the panel won't open.
+
+1. In REAPER, choose **Actions > Show action list...**, click **New action...** and choose **Load ReaScript...**.
+2. Select `MUS109_Check_Setup.lua` in the tool's folder and click **Open**.
+3. Select **Script: MUS109_Check_Setup.lua** and click **Run**.
+
+A message says **PASS** or **FAIL**. Each line that says FAIL has a **Fix** and names the part of this page with more help. Fix them, then run the check again. A line that says SKIP is checked once the problem above it is fixed.
+
+It looks at your REAPER version, ReaImGui and its `imgui.lua` helper file, the tool's own files, and whether REAPER can save files (in your project's folder, or a temporary folder if you haven't saved the project yet).
+
+**To ask for help**, send Tate the whole report. It's in the **ReaScript console output** window that opens with the message. Close the message, click inside that window, press **Cmd+A** then **Cmd+C** (on Windows, **Ctrl+A** then **Ctrl+C**), and paste into your email or message.
+
 ## If you see a setup message
 
 When something is missing, the tool shows a message titled **MUS 109 Mix Diagrams** instead of opening. The last line always says what it found, for example `Found: REAPER 7.82/macOS-arm64, ReaImGui not installed.` Find the first line of your message below.

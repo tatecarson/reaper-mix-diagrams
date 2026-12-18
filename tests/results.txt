@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:13
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 14:34
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -6,6 +6,14 @@ PASS check reports missing ReaImGui
 PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
+PASS check setup passes on this REAPER and reports versions to paste
+PASS check setup tells a student without ReaImGui what to do
+PASS check setup reports old installs, each on its own line
+PASS check setup catches a missing or broken imgui.lua
+PASS check setup names missing and damaged tool files
+PASS check setup can see every file the tool loads
+PASS check setup tests saving in the project folder, or a temporary one
+PASS check setup points at headings that are in INSTALL.md
 PASS panel text boxes never use EnterReturnsTrue
 PASS panel BeginDisabled calls always pass a boolean
 PASS without ReaImGui the entry script shows install steps and opens no window
@@ -57,8 +65,38 @@ PASS stereo over time tells sources apart without color and labels bands without
 PASS stereo over time can stack one panel per tier
 PASS stereo over time covers a run of sections or the whole song
 PASS stereo over time slants a band where the image moves
+PASS preview fit scales a figure down to the box and never enlarges it
+PASS preview colors convert to ImGui RGBA with opacity
+PASS preview dashes follow the dash list and carry on round corners
+PASS preview clips lines to concave shapes and through corners
+PASS preview hatching stays inside the shape at 45 degrees
+PASS preview dots stay inside the shape and thin out on big shapes
+PASS preview plan places text by anchor and baseline
+PASS preview plan draws halos, bold, opacity, dashes, patterns and turned text
+PASS preview paint replays planned ops at the given corner
+PASS panel code uses only ImGui functions the 0.10 API has
+PASS preview sits beside the steps when there is room, else below
+PASS preview follows the section at the edit cursor
+PASS preview covers what the export covers
+PASS preview builds and plans every figure it offers
+PASS contour scale names levels and reads its envelope out of a track chunk
+PASS contour line steps at square points, ramps at linear ones and holds past the ends
+PASS dynamic contour figure draws the line on a pp-ff axis with a dashed RDL and the sections
+PASS dynamic contour figure covers a section or a run and labels measures
+PASS dynamic contour figure says what is missing
+PASS loudness balance merges touching spans at the same level and clips to the window
+PASS loudness balance draws a line per source on a shared pp-ff axis with a key and section bar
+PASS loudness balance tells sources apart without color and names lines without collisions
+PASS loudness balance can stack one panel per tier and covers sections like the other figures
+PASS carry finds the section around the cursor and the one after it
+PASS carry plans a span for each source sounding at the end, and never where one exists
 PASS export makes file names safe on Windows and macOS
 PASS export asks for a saved project first
+PASS report encodes base64 with padding and any bytes
+PASS report reads a figure's heading and size from its SVG
+PASS report shows every figure in course order, embedded, with a download button
+PASS report says so when there are no figures
+PASS report orders every kind of figure the panel exports
 PASS editor arc maps angles both ways
 PASS editor stereo ranges snap and keep a minimum width
 PASS editor frequency axis is logarithmic and snaps to round numbers
@@ -70,12 +108,21 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
-PASS actions export the form chart, frequency and stereo location figures
+PASS actions carry states into the next section as one undo step
+PASS actions export the form chart, frequency, stereo location, holistic and loudness balance figures
+PASS actions export one holistic figure for a project without sections
+PASS each export rebuilds the report from every SVG in the folder
+PASS open report asks for a saved project first
+PASS model makes the dynamic contour track and reads its points and the RDL
+PASS actions make the contour track, set the RDL and export the contour
 PASS export all lists every export action
 PASS actions export all follows the saved choices and survives a failing export
 PASS batch export strips audio and FX from the copy it opens
 PASS batch export regenerates every submission without touching the students' files
-PASS panel draws a populated project (20 frames)
-PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
+PASS panel draws a populated project (48 frames)
+PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness/Each source, Loudness/Whole track)
 PASS panel reads the project it shows
 PASS window docking is enabled
+PASS panel previews every figure
+PASS panel draws previews beside and below the steps
+PASS preview stays put when rows beside it go away (958,264; steps ended at 633.0 625.0 625.0 625.0)
