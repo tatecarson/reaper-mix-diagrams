@@ -313,7 +313,6 @@ function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
-  export.clear(r, dir, M.FORM_FILE)
   local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project))
   if not files then return false, 'Could not save the form chart: ' .. tostring(werr) end
   local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
@@ -329,9 +328,10 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
   local project = model.read(r, proj)
   local figures = layout.build_all(project, layout_opts)
   -- A one-per-section export replaces the earlier numbered figures, so renamed or deleted
-  -- sections leave none behind. Whole-song and chosen-sections figures are named for
-  -- what they cover and only overwrite themselves, so a student can keep several.
-  if figures[1] and figures[1].section then export.clear(r, dir, prefix, '^ %d%d ') end
+  -- sections leave none behind, even when no sections are left. Whole-song and
+  -- chosen-sections figures (the ones with a label) are named for what they cover and only
+  -- overwrite themselves, so a student can keep several.
+  if figures[1] and not figures[1].label then export.clear_numbered(r, dir, prefix) end
   local files, missing, where = {}, {}, {}
   for i, fig in ipairs(figures) do
     local base = fig.section
