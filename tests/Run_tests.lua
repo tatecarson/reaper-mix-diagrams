@@ -1982,6 +1982,122 @@ test('the two loudness figures share one pp-ff axis', function()
   assert(band == 50 and band_top(4) + band / 2 == y_of(6), 'mf band is centered on the mf step')
 end)
 
+-- Ten sources that can all be drawn in every figure that uses looks. The first is silent
+-- in section 2.
+local function looks_project()
+  local p = { title = 'Looks', timebase = 'time', tiers = { 'Drums' }, sources = {}, sections = {
+    { name = 'Verse', start = 0, finish = 20 }, { name = 'Chorus', start = 20, finish = 40 } } }
+  for i = 1, 10 do
+    local function values()
+      return { pan_l = -45 + 8 * i, pan_r = -40 + 8 * i, freq_lo = 50 * i, freq_hi = 400 * i,
+               dynamic = attrs.DYNAMICS[(i - 1) % 6 + 1] }
+    end
+    p.sources[i] = { name = 'S' .. i, tier = i > 6 and 'Drums' or nil,
+                     states = { st(0, 20, values()), i > 1 and st(20, 40, values()) or nil } }
+  end
+  return p
+end
+
+local LOOK_FIGURES = {
+  { name = 'frequency over time', layout = layout_freq_time, hide = 'hide_freq_time', unset = { 'freq_lo', 'freq_hi' } },
+  { name = 'stereo location', layout = layout_stereo_time, hide = 'hide_stereo_time', unset = { 'pan_l', 'pan_r' } },
+  { name = 'loudness balance', layout = layout_loudness, hide = 'hide_loudness', unset = { 'dynamic' }, line = true },
+}
+
+-- Each source's look and stroke color as drawn, after checking its key swatch matches.
+local function drawn_looks(doc, line)
+  local function key(s)
+    return (line and s.stroke_width .. '/' or '') .. look_key(s) .. '/' .. s.stroke
+  end
+  local out, swatches = {}, 0
+  for _, s in ipairs(find_all(doc, function(s) return (s.id or ''):match('^source:') end)) do
+    local n = s.id:sub(8)
+    assert(out[n] == nil or out[n] == key(s), n .. ' is drawn two ways in one figure')
+    out[n] = key(s)
+  end
+  local drawn = 0
+  for _ in pairs(out) do drawn = drawn + 1 end
+  for i, t in ipairs(doc.shapes) do
+    local sw = doc.shapes[i - 1]
+    if t.kind == 'text' and t.baseline == 'middle' and out[t.text] and not t.halo and not sw.id then
+      assert(key(sw) == out[t.text], 'key swatch differs for ' .. t.text)
+      swatches = swatches + 1
+    end
+  end
+  assert(swatches == drawn, ('%d swatches for %d sources'):format(swatches, drawn))
+  return out, drawn
+end
+
+test('a source keeps its look when others are silent, hidden or unset, and in every section and panel', function()
+  for _, f in ipairs(LOOK_FIGURES) do
+    local full, count = drawn_looks(f.layout.build(looks_project(), { section = 1 }), f.line)
+    assert(count == 10, f.name .. ' draws all ten sources')
+    for i = 1, 10 do
+      local look = f.layout.look(i)
+      local want = (f.line and look.width .. '/' or '') .. look_key(look)
+      assert(full['S' .. i]:sub(1, #want + 1) == want .. '/', ('%s: S%d should have look %d'):format(f.name, i, i))
+    end
+    local function same(what, project, opts, n)
+      local doc = f.layout.build(project, opts)
+      assert(shapes.validate(doc))
+      local looks, drawn = drawn_looks(doc, f.line)
+      assert(drawn == n, ('%s, %s: drew %d sources'):format(f.name, what, drawn))
+      for name, l in pairs(looks) do
+        assert(l == full[name], ('%s, %s: %s changed from %s to %s'):format(f.name, what, name, full[name], l))
+      end
+    end
+    same('first source silent', looks_project(), { section = 2 }, 9)
+    same('whole song', looks_project(), { whole = true }, 10)
+    same('tier panels', looks_project(), { section = 2, panels = 'tiers' }, 9)
+    local p = looks_project()
+    p.sources[2][f.hide] = true
+    same('a hidden source', p, { section = 1 }, 9)
+    p = looks_project()
+    for _, state in ipairs(p.sources[3].states) do
+      state.attrs, state.unset = attrs.normalize({})
+    end
+    same('a source without values', p, { section = 1 }, 9)
+  end
+end)
+
+test('a source has the same pattern, outline and color in frequency over time and stereo location', function()
+  local p = looks_project()
+  p.sources[2].hide_freq_time = true    -- left out of one figure only
+  p.sources[4].hide_stereo_time = true
+  local freq = drawn_looks(layout_freq_time.build(p, { section = 1 }))
+  local stereo = drawn_looks(layout_stereo_time.build(p, { section = 2 }))
+  local shared = 0
+  for name, l in pairs(freq) do
+    if stereo[name] then
+      shared = shared + 1
+      assert(stereo[name] == l, ('%s is %s in one figure and %s in the other'):format(name, l, stereo[name]))
+    end
+  end
+  assert(shared == 7, 'sources in both figures: ' .. shared)
+end)
+
+test('sources without a track color keep one fallback color in every figure', function()
+  local p = looks_project()
+  p.sources[2].hide_freq_time = true
+  local want = {}
+  for i, src in ipairs(p.sources) do
+    for _, state in ipairs(src.states) do state.attrs.distance, state.unset.distance = 3, nil end
+    local fill, stroke = palette.for_source(src, i)
+    want[src.name] = { fill = fill, stroke = stroke }
+  end
+  for name, layout in pairs({ form = layout_form, spectrum = layout_freq, holistic = layout_holistic,
+                              over_time = layout_freq_time, stereo = layout_stereo_time, loudness = layout_loudness }) do
+    local n = 0
+    for _, s in ipairs(find_all(layout.build(p, { section = 2 }), function(s) return (s.id or ''):match('^source:') end)) do
+      local w = want[s.id:sub(8)]
+      assert(s.stroke == w.stroke, name .. ': outline of ' .. s.id)
+      assert(s.kind == 'polyline' or s.fill == w.fill, name .. ': fill of ' .. s.id)
+      n = n + 1
+    end
+    assert(n >= 8, name .. ' draws the sources, got ' .. n)
+  end
+end)
+
 -- ---------------------------------------------------------------- carry into the next section (pure)
 
 local carry = dofile(bundle .. 'carry.lua')

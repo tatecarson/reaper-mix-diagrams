@@ -42,7 +42,11 @@ function M.missing_note(add, prefix, missing, x, y, width)
   return y
 end
 
--- Non-color looks, given to sources in folder order: 8 distinct before repeating.
+-- Non-color looks, 8 distinct before repeating. Pass look() a source's position among all
+-- the project's sources (its index in project.sources), not among the ones a figure
+-- draws: a silent, hidden or unset source still counts, so each source keeps its look in
+-- every figure. With more than 8 sources, two in one figure can share a look; their names
+-- and the key still tell them apart.
 M.LOOKS = {
   {},
   { pattern = 'hatch' },

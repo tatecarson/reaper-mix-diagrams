@@ -40,8 +40,8 @@ M.DEFAULTS = {
 
 M.LEVELS = attrs.DYNAMICS -- pp .. ff, quietest first
 
--- Line looks, given to sources in folder order: a dash pattern and a width, 8 distinct
--- before repeating (the line version of figure.LOOKS).
+-- Line looks: a dash pattern and a width, 8 distinct before repeating (the line version
+-- of figure.LOOKS, and given the same way: by position among all the project's sources).
 M.LINE_LOOKS = {
   { width = 2 },
   { width = 2, dash = { 7, 4 } },
@@ -198,7 +198,7 @@ function M.build(project, opts)
       local blocks, sounds = M.blocks(src.states, t0, t1)
       if #blocks > 0 then
         local _, stroke = palette.for_source(src, i)
-        local look = M.look(#entries + 1)
+        local look = M.look(i)
         entries[#entries + 1] = { name = src.name, tier = src.tier, stroke = stroke, blocks = blocks,
                                   line = look.width, dash = look.dash }
       elseif sounds then
