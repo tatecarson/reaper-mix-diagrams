@@ -74,17 +74,18 @@ To try the tool first, open `demo/Fire demo.rpp`. It is a sample analysis of Wax
 | Form chart | Which sources play in each section | Sections tab | `Form chart` |
 | Frequency spectrum | Each source's frequency range, one figure per section | Frequency tab | `Frequency spectrum 01 Intro`, and so on |
 | Frequency over time | When each source plays and where its range sits | Frequency tab | `Frequency over time 01 Intro`, or `Frequency over time - whole song` |
+| Holistic environment | Where each source sits on the sound stage, left to right and near to far, one figure per section | Space tab | `Holistic environment 01 Intro`, and so on |
 | Stereo location | Where each source sits from left to right as the song goes on | Space tab | `Stereo location 01 Intro`, or `Stereo location - whole song` |
 
 Each figure is saved twice, as an `.svg` for Word and a `.drawio` file you can edit. Both go in a `Diagrams` folder next to your `.rpp` file.
 
-The tool does not yet export a holistic environment (sound stage) or a loudness graph.
+The tool does not yet export a loudness graph.
 
 ## Course context
 
 The final analysis paper asks for at least four diagrams of at least three types. The types it names are frequency plot, holistic sound stage, stereo image graph and loudness graph. You also submit your REAPER files.
 
-This tool makes two of those types, the frequency plot and the stereo image graph. You need at least one more, which you draw yourself for now. [docs/WORKFLOW.md](docs/WORKFLOW.md#what-the-final-paper-asks-for) explains how.
+This tool makes three of those types: the frequency plot, the holistic sound stage and the stereo image graph. The loudness graph you draw yourself for now. [docs/WORKFLOW.md](docs/WORKFLOW.md#what-the-final-paper-asks-for) explains how.
 
 ## For developers
 

@@ -7,6 +7,7 @@ local export = dofile(here .. 'export.lua')
 local layout_form = dofile(here .. 'layout_form.lua')
 local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
 local layout_freq_time = dofile(here .. 'layout_freq_time.lua')
+local layout_holistic = dofile(here .. 'layout_holistic.lua')
 local layout_stereo_time = dofile(here .. 'layout_stereo_time.lua')
 
 local M = {}
@@ -225,6 +226,7 @@ M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
 M.FREQ_TIME_PREFIX = 'Frequency over time'
 M.STEREO_PREFIX = 'Stereo location'
+M.HOLISTIC_PREFIX = 'Holistic environment'
 
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -281,6 +283,12 @@ end
 function M.export_frequency_time(r, proj, opts)
   return export_per_section(r, proj, layout_freq_time, M.FREQ_TIME_PREFIX, 'frequency over time',
     'frequency range', opts or {})
+end
+
+-- Holistic environment sound stages, one per section.
+function M.export_holistic(r, proj)
+  return export_per_section(r, proj, layout_holistic, M.HOLISTIC_PREFIX, 'holistic environment',
+    'stereo position or distance')
 end
 
 -- Stereo location over time. opts.cover / from / to as for export_frequency_time, and

@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 09:30
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 10:38
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -6,6 +6,14 @@ PASS check reports missing ReaImGui
 PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
+PASS check setup passes on this REAPER and reports versions to paste
+PASS check setup tells a student without ReaImGui what to do
+PASS check setup reports old installs, each on its own line
+PASS check setup catches a missing or broken imgui.lua
+PASS check setup names missing and damaged tool files
+PASS check setup can see every file the tool loads
+PASS check setup tests saving in the project folder, or a temporary one
+PASS check setup points at headings that are in INSTALL.md
 PASS panel text boxes never use EnterReturnsTrue
 PASS panel BeginDisabled calls always pass a boolean
 PASS without ReaImGui the entry script shows install steps and opens no window
@@ -70,7 +78,8 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
-PASS actions export the form chart, frequency and stereo location figures
+PASS actions export the form chart, frequency, stereo location and holistic figures
+PASS actions export one holistic figure for a project without sections
 PASS panel draws a populated project (20 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
 PASS panel reads the project it shows

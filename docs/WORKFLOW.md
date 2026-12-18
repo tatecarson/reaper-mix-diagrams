@@ -22,8 +22,8 @@ Read the assignment page on the course site for the full instructions and rubric
 |---|---|---|
 | Frequency plot | **Frequency spectrum** or **Frequency over time** | Frequency, Density |
 | Stereo image graph | **Stereo location** | Stereo |
-| Holistic sound stage | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Stereo, Distance |
-| Loudness graph | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Dynamic |
+| Holistic sound stage | **Holistic environment** | Stereo, Distance |
+| Loudness graph | Draw it yourself ([below](#diagram-you-draw-yourself)) | Dynamic |
 
 The two frequency figures count as **one** type. The form chart counts as a type too.
 
@@ -121,7 +121,7 @@ In the demo, the first vocal span runs from 250 Hz to 5 kHz with density **3**.
 
 ## 7. Check your work
 
-Every span should have the values your figures need. A source that plays with no frequency range is listed under the frequency figure. The demo leaves Low Synth without a range so you can see this. The stereo location graph does the same for a source with no stereo position.
+Every span should have the values your figures need. A source that plays with no frequency range is listed under the frequency figure. The demo leaves Low Synth without a range so you can see this. The stereo location graph does the same for a source with no stereo position, and the holistic environment does it for a source with no stereo position or no distance.
 
 The panel also names those sources in a message at the bottom after you export.
 
@@ -141,6 +141,10 @@ On the **Frequency** tab, under **3. Export**, you have two rows.
 - **Frequency over time** shows when each source plays and where its range sits. After **Covers**, choose **Each section**, **Whole song** or **Some sections**. For **Some sections**, pick **From** and **to**. Next to **Includes N of M sources**, click **Choose…** to leave out sources you don't need.
 
 Then click the export button on that row. It says how many figures you will get, such as **Export 6 figures**.
+
+### Holistic environment
+
+On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts. Click the export button.
 
 ### Stereo location graph
 
@@ -173,14 +177,13 @@ Google Docs can't insert SVG files. Use Word.
 
 Fix wrong values in REAPER and export again. That way your `.rpp` file and your figures agree.
 
-## Diagrams you draw yourself
+## Diagram you draw yourself
 
-The tool does not export these yet. Draw them in [draw.io](https://app.diagrams.net/), using the class examples from the Waxahatchee "Fire" lecture in week 15 as models.
+The tool does not export a loudness graph yet. Draw it in [draw.io](https://app.diagrams.net/), using the class example from the Waxahatchee "Fire" lecture in week 15 as a model.
 
-- **Holistic sound stage.** Draw a stage seen from the listener. Put each source left to right using its **Stereo** value, and front to back using its **Distance** value. Make one for each section you compare.
 - **Loudness graph.** Draw loudness (pp to ff) going up and time going across. Use your **Dynamic** values and your listening.
 
-Your notes in the panel give you the numbers for both.
+Your notes in the panel give you the numbers.
 
 ## Before you submit
 

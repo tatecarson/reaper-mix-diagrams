@@ -18,6 +18,7 @@ The first version of MUS 109 Mix Diagrams.
 - Form chart.
 - Frequency spectrum, one figure per section.
 - Frequency over time, for each section, the whole song or a run of sections.
+- Holistic environment sound stage, one figure per section.
 - Stereo location graph over time.
 - Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures.
 - Tier panels, source selection, and time or measure labels.
