@@ -8,6 +8,7 @@
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
+local carry = dofile(here .. 'carry.lua')
 local palette = dofile(here .. 'palette.lua')
 local attrs = dofile(here .. 'attrs.lua')
 local geom = dofile(here .. 'editor_geom.lua')
@@ -60,8 +61,10 @@ function M.new(r, ImGui, ctx, env)
   -- colors, so students can tell the figures apart before reading the labels.
   -- Shapes are {x0, y0, x1, y1} as fractions of the plot area (y = 0 is the top: high Hz,
   -- or left on the stereo graph), or {x0, top0, bottom0, x1, top1, bottom1} for a band
-  -- that slants (a gradual pan).
+  -- that slants (a gradual pan). The sound stage is seen from above instead: left to right
+  -- across, far (top) to near (bottom), inside its trapezoid walls.
   local SKETCHES = {
+    stage = { { 0.16, 0.08, 0.84, 0.28 }, { 0.14, 0.40, 0.36, 0.62 }, { 0.64, 0.40, 0.86, 0.62 }, { 0.36, 0.72, 0.64, 0.94 } },
     spectrum = { { 0.04, 0.62, 0.20, 0.96 }, { 0.28, 0.22, 0.44, 0.74 }, { 0.52, 0.04, 0.68, 0.44 }, { 0.76, 0.40, 0.92, 0.70 } },
     over_time = { { 0.00, 0.70, 0.92, 0.94 }, { 0.30, 0.30, 1.00, 0.66 }, { 0.06, 0.08, 0.62, 0.40 } },
     stereo = { { 0.00, 0.40, 1.00, 0.60 }, { 0.04, 0.04, 0.56, 0.24 }, { 0.40, 0.08, 0.26, 1.00, 0.74, 0.96 } },
@@ -80,8 +83,16 @@ function M.new(r, ImGui, ctx, env)
     ImGui.DrawList_AddRectFilled(dl, x, y, x + THUMB_W, y + THUMB_H, 0xFFFFFFFF, 3)
     local guide = geom.rgba(palette.GUIDE, 1)
     local px0, py0, px1, py1 = x + 11, y + 6, x + THUMB_W - 6, y + THUMB_H - 8
-    ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)            -- frequency or L/C/R axis
-    if kind ~= 'spectrum' then
+    if kind == 'stage' then
+      -- Wider at the back, with the listener below the front edge.
+      px0, py0, px1, py1 = x + 5, y + 5, x + THUMB_W - 5, y + THUMB_H - 11
+      local wall, inset = geom.rgba(palette.MUTED, 1), 7
+      ImGui.DrawList_AddQuad(dl, px0, py0, px1, py0, px1 - inset, py1, px0 + inset, py1, wall, 1)
+      ImGui.DrawList_AddCircleFilled(dl, x + THUMB_W / 2, y + THUMB_H - 5, 2.5, geom.rgba(palette.INK, 1))
+    else
+      ImGui.DrawList_AddLine(dl, px0 - 4, py0, px0 - 4, py1, guide, 1)          -- frequency or L/C/R axis
+    end
+    if kind == 'over_time' or kind == 'stereo' or kind == 'loudness' then
       ImGui.DrawList_AddLine(dl, px0 - 4, py1 + 3, px1, py1 + 3, guide, 1)      -- time axis
     end
     if kind == 'stereo' then
@@ -106,7 +117,7 @@ function M.new(r, ImGui, ctx, env)
       end
       return
     end
-    local alpha = kind == 'spectrum' and 1 or 0.8
+    local alpha = (kind == 'spectrum' or kind == 'stage') and 1 or 0.8
     for i, b in ipairs(SKETCHES[kind]) do
       local pair = palette.DEFAULTS[SKETCH_COLORS[i]]
       local fill, stroke = geom.rgba(pair.fill, alpha), geom.rgba(pair.stroke, 1)
@@ -496,7 +507,31 @@ function M.new(r, ImGui, ctx, env)
     ImGui.TextDisabled(ctx, 'Each figure is saved twice: an SVG for Word and a .drawio file to edit in draw.io.')
   end
 
-  -- ------------------------------------------------------------ mark / split
+  -- ------------------------------------------------------------ mark / split / carry
+
+  -- "Carry Verse 1 into Verse 2", from the section the edit cursor is in. source: the one
+  -- picked in "Mark when", whose new span gets selected.
+  local function carry_button(project, source)
+    local current, nxt = carry.sections_at(project.sections, r.GetCursorPositionEx(proj))
+    ImGui.BeginDisabled(ctx, not nxt)
+    local label = nxt and ('Carry %s into %s'):format(current.name, nxt.name) or 'Carry into the next section'
+    if ImGui.Button(ctx, label .. '##carry') then
+      env.report(actions.carry_states(r, proj, r.GetCursorPositionEx(proj), source.track))
+    end
+    ImGui.EndDisabled(ctx)
+    local tip
+    if nxt then
+      tip = ('Copies every source still playing at the end of %s into %s, with its values, so you only change '
+        .. 'what is different. Sources already marked in %s are left alone.'):format(current.name, nxt.name, nxt.name)
+    elseif #project.sections == 0 then
+      tip = 'Add sections on the Sections tab first.'
+    elseif current then
+      tip = current.name .. ' is the last section.'
+    else
+      tip = 'Put the edit cursor inside the section you want to copy from.'
+    end
+    ImGui.SetItemTooltip(ctx, tip)
+  end
 
   local function draw_mark(project, spans)
     -- A source picked from the list holds only until the selection changes; then the list
@@ -542,6 +577,7 @@ function M.new(r, ImGui, ctx, env)
       ImGui.EndDisabled(ctx)
       ImGui.SetItemTooltip(ctx, 'Use when something changes partway through: the part after the cursor keeps these values for you to adjust.')
     end
+    carry_button(project, chosen)
   end
 
   -- ------------------------------------------------------------ tabs
@@ -552,18 +588,35 @@ function M.new(r, ImGui, ctx, env)
       used_in = 'Used in the holistic environment and stereo location diagrams.',
       export = function(project)
         if not begin_exports('space_exports') then return end
+
+        -- Holistic environment (sound stage).
+        ImGui.TableNextRow(ctx)
+        ImGui.TableNextColumn(ctx)
+        thumbnail('stage')
+        ImGui.SetItemTooltip(ctx, 'Like Figure 2 in the Waxahatchee "Fire" analysis.')
+        ImGui.TableNextColumn(ctx)
+        ImGui.Text(ctx, 'Holistic environment')
+        ImGui.TextDisabled(ctx, 'Where each source sits on the sound stage, one figure per section.')
+        ImGui.TableNextColumn(ctx)
+        env.export_row(cover_button(project, 'sections') .. '##holistic',
+          'Saves to the Diagrams folder as "Holistic environment 01 …".',
+          function() return actions.export_holistic(r, proj) end)
+
         -- Stereo location over time.
         ImGui.TableNextRow(ctx)
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         thumbnail('stereo')
         ImGui.SetItemTooltip(ctx, 'Like Moylan\'s stereo location graphs (Figures 8.4 and 8.5).')
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         ImGui.Text(ctx, 'Stereo location')
         ImGui.TextDisabled(ctx, 'Where each source sits between the speakers as the song goes on, with a key.')
         local cover, from_i, to_i = cover_option(project, 'stereo_time')
         local panels = panels_option(project, 'stereo_panels')
         local shown = sources_option(project, 'hide_stereo_time', actions.set_in_stereo_time, 'Stereo location')
         ImGui.TableNextColumn(ctx)
+        ImGui.Dummy(ctx, 0, 4)
         ImGui.BeginDisabled(ctx, shown == 0)
         env.export_row(cover_button(project, cover) .. '##stereo', cover == 'sections'
             and 'Saves to the Diagrams folder as "Stereo location 01 …", one file per section.'

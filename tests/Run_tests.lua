@@ -33,6 +33,7 @@ local geom = dofile(bundle .. 'editor_geom.lua')
 local layout_freq = dofile(bundle .. 'layout_freq_snapshot.lua')
 local export = dofile(bundle .. 'export.lua')
 local drawio = dofile(bundle .. 'drawio.lua')
+local report = dofile(bundle .. 'report.lua')
 local layout_freq_time = dofile(bundle .. 'layout_freq_time.lua')
 local real = reaper
 local result = {}
@@ -91,6 +92,154 @@ test('check reports old REAPER first', function()
 end)
 
 test('entry script parses', function() assert(loadfile(bundle .. 'MUS109_Mix_Diagrams.lua')) end)
+
+-- ---------------------------------------------------------------- Check Setup action
+
+local check_dir = testdir .. 'tmp/check/'
+real.RecursiveCreateDirectory(check_dir, 0)
+
+local function read_file(path)
+  local f = io.open(path, 'rb')
+  if not f then return nil end
+  local text = f:read('a')
+  f:close()
+  return text
+end
+
+local function put_file(path, text)
+  local f = assert(io.open(path, 'wb'))
+  f:write(text)
+  f:close()
+end
+
+-- Run the action against a fake reaper table that records the message box and console
+-- instead of showing them. opts: overrides, hide, dir, tmp, project (path of the saved project).
+local function run_check(opts)
+  opts = opts or {}
+  local shown = { boxes = 0, console = '' }
+  local over = {
+    MB = function(text) shown.boxes, shown.box = shown.boxes + 1, text return 1 end,
+    ShowConsoleMsg = function(text) shown.console = shown.console .. text end,
+    ClearConsole = function() end,
+    EnumProjects = function() return 'proj', opts.project or '' end,
+  }
+  for k, v in pairs(opts.overrides or {}) do over[k] = v end
+  MIX_CHECK_SETUP = { reaper = fake(over, opts.hide), dir = opts.dir or bundle, tmp = opts.tmp or check_dir }
+  local ok, report = pcall(dofile, bundle .. 'MUS109_Check_Setup.lua')
+  MIX_CHECK_SETUP = nil
+  if not ok then error(report, 0) end
+  assert(shown.boxes == 1 and shown.box == report.box and shown.console == report.text .. '\n')
+  local by = {}
+  for _, c in ipairs(report.checks) do by[c.name] = c end
+  return report, by
+end
+
+local HELPER = 'ReaImGui helper file (imgui.lua)'
+
+test('check setup passes on this REAPER and reports versions to paste', function()
+  local report = run_check()
+  assert(report.ok and report.failures == 0, report.text)
+  assert(report.text:find(real.GetAppVersion(), 1, true) and report.text:find(real.GetOS(), 1, true))
+  assert(report.text:find(setup.reaimgui_version(real), 1, true) and report.text:find('RESULT: PASS', 1, true))
+  assert(not io.open(check_dir .. 'MUS109_write_test.tmp'), 'write test left its file behind')
+end)
+
+test('check setup tells a student without ReaImGui what to do', function()
+  local report, by = run_check({ hide = { '^ImGui_', '^ReaPack_' } })
+  assert(not report.ok and report.failures == 1, report.text)
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.help == 'Step 1: install ReaPack')
+  assert(by[HELPER].status == 'SKIP' and report.box:find('ReaImGui: not installed', 1, true))
+  assert(report.box:find('docs/INSTALL.md', 1, true) and report.box:find('Tate', 1, true))
+  local _, with_reapack = run_check({ hide = { '^ImGui_' }, overrides = { ReaPack_BrowsePackages = function() end } })
+  assert(with_reapack.ReaImGui.help == 'Step 2: install ReaImGui with ReaPack')
+end)
+
+test('check setup reports old installs, each on its own line', function()
+  local report, by = run_check({ overrides = {
+    GetAppVersion = function() return '6.83/win64' end,
+    GetOS = function() return 'Win64' end,
+    ImGui_GetVersion = function() return '1.91', 19100, '0.9.3.3' end,
+  } })
+  assert(report.failures == 2, report.text)
+  assert(by['REAPER version'].status == 'FAIL' and by['REAPER version'].fix:find('reaper.fm'))
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.detail:find('0.9.3.3', 1, true))
+  assert(report.text:find('Computer: Windows', 1, true) and report.box:find('Ctrl+A', 1, true))
+end)
+
+test('check setup catches a missing or broken imgui.lua', function()
+  local function with_builtin(folder)
+    local _, by = run_check({ overrides = { ImGui_GetBuiltinPath = function() return folder end } })
+    return by[HELPER]
+  end
+  local c = with_builtin(check_dir .. 'nowhere')
+  assert(c.status == 'FAIL' and c.detail:find('not found', 1, true) and c.fix)
+  put_file(check_dir .. 'imgui.lua', 'return function( -- cut off')
+  c = with_builtin(check_dir)
+  assert(c.status == 'FAIL' and c.detail:find('does not load', 1, true), c.detail)
+  os.remove(check_dir .. 'imgui.lua')
+end)
+
+test('check setup names missing and damaged tool files', function()
+  local partial = check_dir .. 'partial/'
+  real.RecursiveCreateDirectory(partial, 0)
+  local names = { 'MUS109_Mix_Diagrams.lua', 'setup_check.lua', 'ui.lua' }
+  for _, name in ipairs(names) do put_file(partial .. name, read_file(bundle .. name)) end
+  put_file(partial .. 'model.lua', '')
+  local report, by = run_check({ dir = partial })
+  local c = by['Mix Diagrams files']
+  assert(c.status == 'FAIL' and c.detail:find('actions.lua', 1, true), report.text)
+  assert(c.detail:find('damaged: model.lua', 1, true), c.detail)
+
+  os.remove(partial .. 'setup_check.lua')
+  report, by = run_check({ dir = partial })
+  assert(by['Version checks'].status == 'FAIL' and by['Mix Diagrams files'].detail:find('setup_check.lua', 1, true))
+  for _, name in ipairs({ 'MUS109_Mix_Diagrams.lua', 'ui.lua', 'model.lua' }) do os.remove(partial .. name) end
+end)
+
+-- The action finds the tool's files by reading dofile lines, so every load must name its file there.
+test('check setup can see every file the tool loads', function()
+  local i = 0
+  real.EnumerateFiles(bundle, -1)
+  while true do
+    local name = real.EnumerateFiles(bundle, i)
+    if not name then break end
+    if name:match('%.lua$') and name ~= 'MUS109_Check_Setup.lua' then
+      for line in io.lines(bundle .. name) do
+        if not line:match('^%s*%-%-') and line:find('dofile%s*%(') then
+          assert(line:find("'[%w_%-]+%.lua'"), name .. ' has a dofile without a file name: ' .. line)
+        end
+      end
+    end
+    i = i + 1
+  end
+  assert(i > 10, 'listed no files')
+end)
+
+test('check setup tests saving in the project folder, or a temporary one', function()
+  local _, by = run_check({ project = check_dir .. 'song.rpp' })
+  assert(by['Saving files'].status == 'PASS' and by['Saving files'].detail:find('project folder', 1, true))
+  _, by = run_check({ project = check_dir .. 'nowhere/song.rpp' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].fix:find('Save project as', 1, true))
+  _, by = run_check({ tmp = check_dir .. 'nowhere' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].detail:find('temporary folder', 1, true))
+end)
+
+test('check setup points at headings that are in INSTALL.md', function()
+  local headings = {}
+  for line in io.lines(bundle .. 'docs/INSTALL.md') do
+    local h = line:match('^#+%s+(.-)%s*$')
+    if h then headings[h] = true end
+  end
+  local n = 0
+  local source = read_file(bundle .. 'MUS109_Check_Setup.lua')
+  for _, pattern in ipairs({ "'(Step %d: [^']+)'", "'(%d%. Copy [^']+)'", "'(If you see [^']+)'", "'(Check your setup)'" }) do
+    for h in source:gmatch(pattern) do
+      n = n + 1
+      assert(headings[h], 'no heading "' .. h .. '" in INSTALL.md')
+    end
+  end
+  assert(n >= 6, 'found only ' .. n .. ' references')
+end)
 
 -- Tests can't type into the panel, so guard the one way typing broke: with
 -- InputTextFlags_EnterReturnsTrue, ImGui only hands back typed text on Enter, and the
@@ -1616,6 +1765,62 @@ test('loudness balance can stack one panel per tier and covers sections like the
   assert(#figs == #p.sections and figs[3].doc.title:find('Balance: Verse 2, mm. ', 1, true))
 end)
 
+-- ---------------------------------------------------------------- carry into the next section (pure)
+
+local carry = dofile(bundle .. 'carry.lua')
+
+test('carry finds the section around the cursor and the one after it', function()
+  local secs = { { name = 'Intro', start = 0, finish = 10 }, { name = 'Verse', start = 10, finish = 20 },
+                 { name = 'Outro', start = 25, finish = 30 } }
+  local function at(t)
+    local a, b = carry.sections_at(secs, t)
+    return (a and a.name or '-') .. '>' .. (b and b.name or '-')
+  end
+  assert(at(0) == 'Intro>Verse' and at(9.9) == 'Intro>Verse', at(0))
+  assert(at(10) == 'Verse>Outro', 'a cursor on a boundary is in the later section: ' .. at(10))
+  assert(at(22) == '->-' and at(30) == '->-' and at(-1) == '->-', 'a gap or past the end is in no section')
+  assert(at(27) == 'Outro>-', 'the last section has nowhere to go')
+  assert(carry.sections_at({}, 0) == nil)
+  -- A region inside another one: the inner one is current, and the next one after both.
+  table.insert(secs, 2, { name = 'Pickup', start = 8, finish = 10 })
+  assert(at(9) == 'Pickup>Verse', 'the region that started last wins: ' .. at(9))
+end)
+
+test('carry plans a span for each source sounding at the end, and never where one exists', function()
+  local v1, v2 = { name = 'Verse 1', start = 10, finish = 20 }, { name = 'Verse 2', start = 20, finish = 40 }
+  local function src(name, ...)
+    local states = {}
+    for _, s in ipairs({ ... }) do states[#states + 1] = { start = s[1], finish = s[2], id = s[3] } end
+    return { name = name, states = states }
+  end
+  local project = { sources = {
+    src('Vocals', { 10, 14, 'a' }, { 14, 20, 'b' }),
+    src('Crosses', { 12, 30 }),
+    src('Enters later', { 10, 20 }, { 25, 35 }),
+    src('Only next', { 22, 30 }),
+    src('Stopped', { 10, 16 }),
+    src('Before', { 0, 8 }),
+    src('Silent'),
+    src('Short', { 12, 19.98 }),
+    src('Over', { 12, 20.03 }),
+    src('Stacked', { 10, 20, 'under' }, { 15, 20, 'over' }),
+    src('Third', { 10, 20 }, { 39.97, 50 }),
+  } }
+  local plan = carry.plan(project, v1, v2)
+  local got = {}
+  for _, c in ipairs(plan.copies) do
+    got[c.source.name] = ('%s %.2f-%.2f'):format(c.state.id or '?', c.start, c.finish)
+  end
+  assert(got['Vocals'] == 'b 20.00-40.00', tostring(got['Vocals']))
+  assert(got['Short'] == '? 20.00-40.00', 'a hair short of the boundary still counts: ' .. tostring(got['Short']))
+  assert(got['Over'] == '? 20.03-40.00', 'a hair over is butted up to, not overlapped: ' .. tostring(got['Over']))
+  assert(got['Stacked'] == 'over 20.00-40.00', tostring(got['Stacked']))
+  assert(got['Third'] == '? 20.00-39.97', 'stops where the following span starts: ' .. tostring(got['Third']))
+  assert(#plan.copies == 5, 'copies: ' .. #plan.copies)
+  assert(table.concat(plan.kept, ',') == 'Crosses,Enters later', 'kept: ' .. table.concat(plan.kept, ','))
+  assert(table.concat(plan.stopped, ',') == 'Stopped', 'stopped: ' .. table.concat(plan.stopped, ','))
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1636,6 +1841,102 @@ test('export asks for a saved project first', function()
   assert(export.project_dir(fake, unsaved) == nil)
   local dir, msg = export.diagram_dir(fake, unsaved)
   assert(dir == nil and msg:find('Save the project first', 1, true))
+end)
+
+-- ---------------------------------------------------------------- report page (pure)
+
+local function base64_decode(s)
+  local alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  local out, buffer, bits = {}, 0, 0
+  for c in s:gsub('=', ''):gmatch('.') do
+    buffer, bits = ((buffer << 6) | (alphabet:find(c, 1, true) - 1)) & 0xFFFFFF, bits + 6
+    if bits >= 8 then
+      bits = bits - 8
+      out[#out + 1] = string.char((buffer >> bits) & 255)
+    end
+  end
+  return table.concat(out)
+end
+
+local function count(s, plain)
+  local n, at = 0, 1
+  while true do
+    local i = s:find(plain, at, true)
+    if not i then return n end
+    n, at = n + 1, i + #plain
+  end
+end
+
+test('report encodes base64 with padding and any bytes', function()
+  for plain, coded in pairs({ [''] = '', f = 'Zg==', fo = 'Zm8=', foo = 'Zm9v', foobar = 'Zm9vYmFy' }) do
+    assert(report.base64(plain) == coded, plain .. ' -> ' .. report.base64(plain))
+  end
+  local bytes = {}
+  for i = 0, 255 do bytes[#bytes + 1] = string.char(i) end
+  local all = table.concat(bytes) .. 'é'
+  assert(base64_decode(report.base64(all)) == all)
+end)
+
+test('report reads a figure\'s heading and size from its SVG', function()
+  local doc = layout_form.build(fire_project())
+  doc.title = 'Form: "Fire" & <Rain>'
+  local info = report.info(svg.render(doc))
+  assert(info.title == doc.title, info.title)
+  assert(info.width == tonumber(svg.num(doc.width)) and info.height == tonumber(svg.num(doc.height)))
+  local bare = report.info('<svg xmlns="http://www.w3.org/2000/svg"><rect stroke-width="3"/></svg>')
+  assert(bare.title == nil and bare.width == nil and bare.height == nil)
+end)
+
+test('report shows every figure in course order, embedded, with a download button', function()
+  local project = freq_project()
+  local form = svg.render(layout_form.build(project))
+  local snap = svg.render(layout_freq.build_all(project)[1].doc)
+  local mine = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'
+  local page = report.render({
+    { name = 'My "own" <figure> & co', svg = mine },
+    { name = 'Stereo location 01 Intro', svg = mine },
+    { name = 'Frequency spectrum 02 Verse', svg = snap },
+    { name = 'Frequency spectrum 01 Intro', svg = snap },
+    { name = 'Form chart', svg = form },
+  }, { title = 'Fire & <Ice>' })
+  assert(page:sub(1, 15) == '<!DOCTYPE html>' and page:find('<meta charset="utf-8">', 1, true))
+  assert(page:find('<h1>Mix diagrams: Fire &amp; &lt;Ice&gt;</h1>', 1, true), 'song title, escaped')
+  local at = 0
+  for _, text in ipairs({ 'data-name="Form chart"', 'data-name="Frequency spectrum 01 Intro"',
+                          'data-name="Frequency spectrum 02 Verse"', 'data-name="Stereo location 01 Intro"',
+                          'data-name="My &quot;own&quot; &lt;figure&gt; &amp; co"' }) do
+    local i = page:find(text, 1, true)
+    assert(i and i > at, 'missing or out of order: ' .. text)
+    at = i
+  end
+  assert(count(page, '>Download PNG</button>') == 5 and count(page, '<figure>') == 5)
+  assert(count(page, '<h2>') == 4 and page:find('<h2>Other figures</h2>', 1, true))
+  assert(page:find('<span class="caption">Form: Fire</span>', 1, true), 'the diagram heading is the caption')
+  assert(page:find('<span class="caption">My &quot;own&quot; &lt;figure&gt; &amp; co</span>', 1, true),
+    'a figure with no heading is captioned with its file name')
+  local embedded = page:match('src="data:image/svg%+xml;base64,([%w%+/=]+)"')
+  assert(base64_decode(embedded) == form, 'the whole SVG is inside the page')
+  assert(page:find('const SCALE = 2;', 1, true) and page:find('toBlob', 1, true))
+  -- Opened from disk with no network: nothing may be loaded from anywhere else.
+  for _, outside in ipairs({ '<script src', '<link', '@import', 'url(http', 'src="http', 'href="', 'fetch(' }) do
+    assert(not page:find(outside, 1, true), 'the page refers outside itself: ' .. outside)
+  end
+  write_file('report.html', page)
+end)
+
+test('report says so when there are no figures', function()
+  local page = report.render({}, { title = '' })
+  assert(page:find('No figures yet', 1, true) and page:find('<h1>Mix diagrams</h1>', 1, true))
+  assert(not page:find('<figure>', 1, true))
+end)
+
+test('report orders every kind of figure the panel exports', function()
+  local known = {}
+  for _, kind in ipairs(report.KINDS) do known[kind] = true end
+  for _, name in ipairs({ actions.FORM_FILE, actions.FREQ_PREFIX, actions.FREQ_TIME_PREFIX,
+                          actions.HOLISTIC_PREFIX, actions.STEREO_PREFIX, actions.LOUDNESS_PREFIX }) do
+    assert(known[name], 'report.KINDS is missing ' .. name)
+  end
 end)
 
 -- ---------------------------------------------------------------- span editor geometry (pure)
@@ -1975,6 +2276,84 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
     'every figure\'s choice should survive a tier move')
 end)
 
+in_scratch_project('actions carry states into the next section as one undo step', function(proj)
+  local r = real
+  for _, n in ipairs({ 'Vocals', 'Keys', 'Bass', 'Toms', 'Pad' }) do assert(actions.add_source(r, proj, n)) end
+  local function track(n) return source_named(proj, n).track end
+  local ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Sections tab'), 'no sections: ' .. msg)
+  model.add_section(r, proj, 'Verse 1', 10, 20)
+  model.add_section(r, proj, 'Verse 2', 20, 40)
+  model.add_section(r, proj, 'Outro', 40, 50)
+  ok, msg = actions.carry_states(r, proj, 5)
+  assert(not ok and msg:find('edit cursor'), 'outside every section: ' .. msg)
+  ok, msg = actions.carry_states(r, proj, 45)
+  assert(not ok and msg:find('last section'), msg)
+  ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Nothing plays at the end of Verse 1'), msg)
+
+  model.add_state(r, track('Vocals'), 10, 14, { distance = 5, dynamic = 'p' })
+  model.add_state(r, track('Vocals'), 14, 20, { freq_lo = 200, freq_hi = 5000, distance = 1, dynamic = 'f' })
+  local keys = model.add_state(r, track('Keys'), 12, 26, { distance = 3 }) -- already crosses into Verse 2
+  model.add_state(r, track('Bass'), 10, 20, { distance = 4 })
+  local bass_later = model.add_state(r, track('Bass'), 30, 35, { distance = 2 })
+  model.add_state(r, track('Toms'), 10, 16, { distance = 2 })               -- stops early
+  model.add_state(r, track('Pad'), 15, 20, { pan_l = -20, pan_r = 0, pan_l_end = 10, pan_r_end = 30 })
+  r.Undo_OnStateChange2(proj, 'test setup') -- so undo returns here, not to before these spans
+  local function total()
+    return r.CountMediaItems(proj)
+  end
+  local before = total()
+  ok, msg = actions.carry_states(r, proj, 12, track('Vocals'))
+  assert(ok, msg)
+  assert(msg == 'Carried Vocals and Pad from Verse 1 into Verse 2. Change only what is different there.'
+    .. ' Already marked in Verse 2, so left alone: Keys and Bass. Stopped before Verse 1 ends, so not carried: Toms.', msg)
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Carry states into next section', tostring(r.Undo_CanUndo2(proj)))
+  assert(total() == before + 2, 'items added: ' .. (total() - before))
+
+  local vocals = source_named(proj, 'Vocals').states
+  local new = vocals[3]
+  assert(#vocals == 3 and new.start == 20 and new.finish == 40, 'the new span covers Verse 2')
+  assert(new.attrs.freq_lo == 200 and new.attrs.freq_hi == 5000 and new.attrs.distance == 1 and new.attrs.dynamic == 'f',
+    'values come from the span at the end of Verse 1')
+  assert(new.unset.pan_l and new.unset.density, 'unset values stay unset')
+  local shown = timeline.merge_spans(vocals)
+  assert(#shown == 1 and shown[1].start == 10 and shown[1].finish == 40, 'no gap where the sections meet')
+  local pad = source_named(proj, 'Pad').states[2]
+  assert(pad.attrs.pan_l == 10 and pad.attrs.pan_r == 30, 'a moving image starts where it ended up')
+  assert(not attrs.moves(pad.attrs, pad.unset) and pad.unset.pan_l_end and pad.unset.pan_r_end, 'and stays there')
+  assert(r.CountSelectedMediaItems(proj) == 1 and r.GetSelectedMediaItem(proj, 0) == new.item,
+    'only the carried span of the source being worked on is selected')
+
+  -- What was already there is untouched.
+  local k, b = model.read_state(r, keys), model.read_state(r, bass_later)
+  assert(k.start == 12 and k.finish == 26 and k.attrs.distance == 3, 'Keys changed')
+  assert(b.start == 30 and b.finish == 35 and b.attrs.distance == 2, 'Bass changed')
+  assert(#source_named(proj, 'Keys').states == 1 and #source_named(proj, 'Bass').states == 2)
+
+  r.Undo_DoUndo2(proj)
+  assert(total() == before, 'one undo removes every carried span')
+  r.Undo_DoRedo2(proj)
+  assert(total() == before + 2)
+  local again = source_named(proj, 'Vocals').states[3]
+  assert(again.attrs.dynamic == 'f' and not again.unset.dynamic, 'redo keeps the values')
+
+  -- Pressing it again adds nothing and records no undo step.
+  assert(actions.set_span_values(r, proj, { again.item }, { dynamic = 'ff' }))
+  ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Nothing to carry: Verse 2 already has spans for'), msg)
+  assert(total() == before + 2 and r.Undo_CanUndo2(proj) == 'MUS 109: Set span values')
+  assert(model.read_state(r, again.item).attrs.dynamic == 'ff')
+
+  -- On the boundary the cursor is in Verse 2, so this goes on into the Outro. Nothing is
+  -- selected when the source being worked on isn't carried.
+  ok, msg = actions.carry_states(r, proj, 20, track('Toms'))
+  assert(ok and msg:find('from Verse 2 into Outro'), msg)
+  local out = source_named(proj, 'Vocals').states[4]
+  assert(out.start == 40 and out.finish == 50 and out.attrs.dynamic == 'ff', 'carries the edited value on')
+  assert(r.CountSelectedMediaItems(proj) == 0)
+end)
+
 local function file_text(path)
   local f = io.open(path, 'rb')
   if not f then return nil end
@@ -1983,7 +2362,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart, frequency, stereo location and loudness balance figures', function(proj)
+in_scratch_project('actions export the form chart, frequency, stereo location, holistic and loudness balance figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -2077,6 +2456,104 @@ in_scratch_project('actions export the form chart, frequency, stereo location an
     'per-section loudness figure')
   assert(file_text(dir .. sep .. 'Loudness balance - whole song.drawio'), 'the whole-song figure stays')
   assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg'), 'a loudness export leaves the stereo figures')
+
+  -- Holistic environment: one sound stage per section. Nothing has a distance yet.
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.files == 2 * #export.FORMATS and msg:find('Saved 2 holistic environment figures', 1, true), msg)
+  assert(msg:find('No stereo position or distance set yet for: Vocals (Intro, Chorus); Bass (Intro, Chorus); Pad (Chorus)',
+    1, true), msg)
+  local stage = dir .. sep .. 'Holistic environment 02 Chorus'
+  assert((file_text(stage .. '.svg') or ''):find('Holistic Environment: Chorus', 1, true), 'sound stage SVG')
+  assert((file_text(stage .. '.drawio') or ''):sub(1, 7) == '<mxfile', 'sound stage .drawio')
+  assert(file_text(dir .. sep .. 'Holistic environment 01 Intro.svg'))
+
+  -- Place Vocals and Bass, rename a section and re-export: the stale figures go, the
+  -- message only names what is still unplaced, and every other figure stays.
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name ~= 'Pad' then model.write_attrs(r, s.states[1].item, { pan_l = -5, pan_r = 5, distance = 2 }) end
+  end
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Outro' })
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.missing == 1 and info.missing[1] == 'Pad' and msg:find('for: Pad (Outro).', 1, true), msg)
+  assert(not file_text(stage .. '.svg') and not file_text(stage .. '.drawio'), 'stale sound stage should be removed')
+  assert((file_text(dir .. sep .. 'Holistic environment 02 Outro.svg') or ''):find('>Vocals<', 1, true))
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg') and file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg')
+    and file_text(dir .. sep .. 'Form chart.svg'), 'a holistic export leaves the other figures')
+  assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
+  assert(actions.export_stereo(r, proj))
+  assert(file_text(dir .. sep .. 'Holistic environment 02 Outro.drawio'), 'a stereo export leaves the sound stages')
+end)
+
+in_scratch_project('actions export one holistic figure for a project without sections', function(proj)
+  local r = real
+  local vocals = model.add_source(r, proj, 'Vocals')
+  model.add_state(r, vocals, 0, 30, { pan_l = -5, pan_r = 5, distance = 1 })
+  local whole = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER .. export.sep(r)
+    .. 'Holistic environment - whole song.svg'
+  os.remove(whole) -- tests/tmp/Diagrams outlives a run
+  local ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok and msg == 'Saved 1 holistic environment figure to the Diagrams folder.', msg)
+  assert(#info.files == #export.FORMATS and #info.missing == 0)
+  assert((file_text(whole) or ''):find('Holistic Environment: Whole song', 1, true), 'whole-song sound stage')
+end)
+
+in_scratch_project('each export rebuilds the report from every SVG in the folder', function(proj)
+  local r = real
+  -- Scratch projects share tests/tmp, so start without the previous test's figures.
+  local sep = export.sep(r)
+  local dir = assert(export.diagram_dir(r, proj))
+  for _, fig in ipairs(export.read_figures(r, dir)) do os.remove(dir .. sep .. fig.name .. '.svg') end
+  os.remove(dir .. sep .. 'index.html')
+
+  local opened = {}
+  local spy = fake({ ExecProcess = function(cmd) opened[#opened + 1] = cmd end })
+  local ok, msg = actions.open_report(spy, proj)
+  assert(not ok and msg:find('Export a diagram first', 1, true) and #opened == 0, msg)
+
+  local vocals = model.add_source(r, proj, 'Vocals')
+  model.add_state(r, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5 })
+  model.add_section(r, proj, 'Intro', 0, 20)
+  model.add_section(r, proj, 'Verse', 20, 40)
+  model.set_setting(r, proj, 'title', 'Fire')
+  local function page() return file_text(dir .. sep .. 'index.html') or '' end
+  local function shows(name) return page():find('data-name="' .. name .. '"', 1, true) ~= nil end
+
+  ok, msg = actions.export_form(r, proj)
+  assert(ok and not msg:find('report', 1, true), msg)
+  assert(shows('Form chart') and page():find('<h1>Mix diagrams: Fire</h1>', 1, true))
+  -- Figures from earlier exports stay on the page.
+  assert(actions.export_frequency(r, proj))
+  assert(shows('Form chart') and shows('Frequency spectrum 01 Intro') and shows('Frequency spectrum 02 Verse'))
+  -- A file added since the last listing is picked up; hidden and non-SVG files are not.
+  local mine = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>'
+  for _, name in ipairs({ 'My sketch.SVG', '._Form chart.svg', 'sketch notes.txt' }) do
+    local f = assert(io.open(dir .. sep .. name, 'w')); f:write(mine); f:close()
+  end
+  assert(actions.export_stereo(r, proj))
+  assert(shows('My sketch') and shows('Stereo location 01 Intro') and shows('Frequency spectrum 01 Intro'))
+  local n = count(page(), '<figure>')
+  assert(not shows('._Form chart') and not shows('sketch notes') and n == 6, n .. ' figures')
+  -- A renamed section leaves no stale figure on the page.
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Chorus' })
+  assert(actions.export_frequency(r, proj))
+  assert(shows('Frequency spectrum 02 Chorus') and not shows('Frequency spectrum 02 Verse'))
+
+  -- Open report rebuilds the page first, then opens it.
+  os.remove(dir .. sep .. 'My sketch.SVG')
+  ok, msg = actions.open_report(spy, proj)
+  assert(ok and msg == '' and #opened == 1 and opened[1]:find('index.html"', 1, true), tostring(opened[1] or msg))
+  assert(not shows('My sketch'))
+  os.remove(dir .. sep .. '._Form chart.svg')
+  os.remove(dir .. sep .. 'sketch notes.txt')
+end)
+
+test('open report asks for a saved project first', function()
+  local unsaved = {}
+  local ok, msg = actions.open_report(fake({ EnumProjects = function(i) if i == 0 then return unsaved, '' end end,
+    ExecProcess = function() error('nothing to open') end }), unsaved)
+  assert(not ok and msg:find('Save the project first', 1, true), msg)
 end)
 
 local function finish()

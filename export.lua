@@ -1,9 +1,11 @@
 -- Writes diagram docs to files in a "Diagrams" folder next to the project file, so the
 -- figures travel with the .rpp students hand in. Each doc is written in every format in
--- M.FORMATS: SVG to insert into Word, .drawio to adjust in draw.io.
+-- M.FORMATS: SVG to insert into Word, .drawio to adjust in draw.io. write_report then
+-- puts every SVG in the folder on one page with PNG downloads (report.lua).
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local svg = dofile(here .. 'svg.lua')
 local drawio = dofile(here .. 'drawio.lua')
+local report = dofile(here .. 'report.lua')
 
 local M = {}
 
@@ -100,12 +102,48 @@ function M.write_doc(r, dir, base, doc)
   return written
 end
 
--- Show the folder in Finder or File Explorer without waiting for it.
-function M.open_folder(r, dir)
+-- Every SVG file in the folder as {name (no extension), svg}, including ones from earlier
+-- exports and any the student added. Hidden files (macOS leaves '._' ones on USB drives)
+-- are skipped.
+function M.read_figures(r, dir)
+  local names, i = {}, 0
+  r.EnumerateFiles(dir, -1) -- as in M.clear: the listing is cached until this
+  while true do
+    local name = r.EnumerateFiles(dir, i)
+    if not name then break end
+    if name:lower():sub(-4) == '.svg' and name:sub(1, 1) ~= '.' then names[#names + 1] = name end
+    i = i + 1
+  end
+  local figures = {}
+  for _, name in ipairs(names) do
+    local file = io.open(dir .. M.sep(r) .. name, 'rb')
+    local text = file and file:read('a')
+    if file then file:close() end
+    if text then figures[#figures + 1] = { name = name:sub(1, -5), svg = text } end
+  end
+  return figures
+end
+
+-- (Re)write the folder's index.html. title is the song title or ''. Returns the page's
+-- path and how many figures it shows, or nil and an error.
+function M.write_report(r, dir, title)
+  local figures = M.read_figures(r, dir)
+  local ok, text = pcall(report.render, figures, { title = title })
+  if not ok then return nil, tostring(text) end
+  local path = dir .. M.sep(r) .. report.FILE
+  local file, err = io.open(path, 'wb')
+  if not file then return nil, err end
+  file:write(text)
+  file:close()
+  return path, #figures
+end
+
+-- Open a folder in Finder or File Explorer, or a file in its usual app, without waiting.
+function M.open_path(r, path)
   if M.is_windows(r) then
-    r.ExecProcess('explorer "' .. dir:gsub('/', '\\') .. '"', -1)
+    r.ExecProcess('explorer "' .. path:gsub('/', '\\') .. '"', -1)
   else
-    r.ExecProcess('/usr/bin/open "' .. dir .. '"', -1)
+    r.ExecProcess('/usr/bin/open "' .. path .. '"', -1)
   end
 end
 
