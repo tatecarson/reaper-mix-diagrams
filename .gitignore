@@ -17,3 +17,6 @@ demo/Backups/
 
 # Release ZIPs built by tools/make_release.sh
 dist/
+
+# Written by every test run (tests/Run_tests.lua)
+tests/results.txt
