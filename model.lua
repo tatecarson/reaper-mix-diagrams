@@ -457,17 +457,35 @@ end
 
 M.CONTOUR_START = 6 -- mf, the JSFX slider's default
 
+-- New points on an envelope join the next point with a straight line, like Moylan's
+-- contours (Fig 9.2), where the level slides between points. REAPER gives the JSFX's
+-- stepped slider square points by default (DEFSHAPE 1), which would draw stairs.
+local function linear_by_default(r, env)
+  local ok, chunk = r.GetEnvelopeStateChunk(env, '', false)
+  if not ok then return end
+  local new, n = chunk:gsub('\nDEFSHAPE %-?%d+', '\nDEFSHAPE 0', 1)
+  if n == 0 then new = chunk:gsub('\n>%s*$', '\nDEFSHAPE 0 -1 -1\n>\n') end
+  if new ~= chunk then r.SetEnvelopeStateChunk(env, new, false) end
+end
+
 -- The Dynamic level envelope, created if needed, with its lane shown. A new envelope
--- starts with one point at 0:00 on mf for the student to drag to where the track starts.
--- REAPER adds that point itself when an undo block closes; adding it here makes it the
--- same with or without one.
+-- gets linear points by default and starts with one linear point at 0:00 on mf, for the
+-- student to drag to where the track starts. REAPER usually puts a square point there
+-- itself (sometimes only when the undo block closes), so make sure of both here.
 local function contour_envelope(r, tr, fx)
+  local new = r.GetFXEnvelope(tr, fx, 0, false) == nil
   local env = r.GetFXEnvelope(tr, fx, 0, true)
   if env then
     r.GetSetEnvelopeInfo_String(env, 'VISIBLE', '1', true)
     r.GetSetEnvelopeInfo_String(env, 'SHOWLANE', '1', true)
-    if r.CountEnvelopePoints(env) == 0 then
-      r.InsertEnvelopePoint(env, 0, M.CONTOUR_START, contour.SHAPE.square, 0, false, true)
+    if new then
+      linear_by_default(r, env)
+      if r.CountEnvelopePoints(env) == 0 then
+        r.InsertEnvelopePoint(env, 0, M.CONTOUR_START, contour.SHAPE.linear, 0, false, true)
+      end
+      for i = 0, r.CountEnvelopePoints(env) - 1 do
+        r.SetEnvelopePoint(env, i, nil, nil, contour.SHAPE.linear, nil, nil, true)
+      end
       r.Envelope_SortPoints(env)
     end
   end

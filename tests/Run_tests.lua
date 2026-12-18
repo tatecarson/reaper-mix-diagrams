@@ -1411,7 +1411,8 @@ end)
 local contour = dofile(bundle .. 'contour.lua')
 local layout_contour = dofile(bundle .. 'layout_dynamic_contour.lua')
 
-local function pt(time, value, shape) return { time = time, value = value, shape = shape or 1, tension = 0 } end
+-- Linear unless given, as new points on the contour lane are.
+local function pt(time, value, shape) return { time = time, value = value, shape = shape or 0, tension = 0 } end
 
 test('contour scale names levels and reads its envelope out of a track chunk', function()
   assert(contour.level_name(0) == 'pp' and contour.level_name(6) == 'mf' and contour.level_name(10) == 'ff')
@@ -1468,8 +1469,11 @@ local function contour_project(timebase, rdl)
     s.barlines = {}
     for t = s.start, s.finish, 2 do s.barlines[#s.barlines + 1] = { measure = math.floor(t / 2) + 1, time = t } end
   end
-  p.contour = { fx = 'ok', points = { pt(0, 1), pt(8, 1, 0), pt(10, 2), pt(20, 4), pt(45, 5), pt(91, 7),
-                                       pt(105, 7.5), pt(118, 8), pt(140, 6), pt(158, 6, 0), pt(170, 4.5) } }
+  -- Like Moylan Fig 9.2: the level drifts within a section, climbs steeply where one
+  -- starts (two points close together), and fades out on a slant.
+  p.contour = { fx = 'ok', points = { pt(0, 1.5), pt(8, 2), pt(19, 2.6), pt(20.5, 4.2), pt(40, 4.6), pt(61, 5),
+                                       pt(62.5, 5.8), pt(90, 6.3), pt(91.5, 7.2), pt(111, 7.5), pt(112.5, 8.2),
+                                       pt(139, 8), pt(140.5, 6.4), pt(160, 6.2), pt(170, 3) } }
   p.rdl = rdl
   return p
 end
@@ -1493,10 +1497,12 @@ test('dynamic contour figure draws the line on a pp-ff axis with a dashed RDL an
   local axis = find_all(doc, function(s) return s.kind == 'line' and s.x1 == s.x2 end)[1]
   local pts = line.points
   assert(pts[1] == axis.x1, 'line starts at the axis')
-  -- Corners: (0, pp-p) (8, pp-p) ramp to (10, p), hold to (20, p), jump to (20, mp).
-  assert(pts[2] == pts[4], 'a square point holds')
-  assert(pts[5] > pts[3] and pts[6] < pts[4], 'a linear point ramps up to the next one')
-  assert(pts[8] == pts[6] and pts[9] == pts[7] and pts[10] < pts[8], 'then holds and jumps straight up')
+  -- Linear points: one corner per point, joined by slopes.
+  assert(#pts == 2 * #p.contour.points, 'one corner per point, got ' .. #pts / 2)
+  local function slope(i) return (pts[2 * i + 2] - pts[2 * i]) / (pts[2 * i + 1] - pts[2 * i - 1]) end
+  assert(slope(1) < 0 and math.abs(slope(1)) < 0.5, 'the intro drifts up gently')
+  assert(slope(3) < -3, 'Verse 1 starts with a steep climb')
+  assert(slope(14) > 0 and pts[30] > pts[28], 'it fades out on a slant')
   local rdl = find_all(doc, function(s) return s.id == 'rdl' end)[1]
   assert(rdl and rdl.dash and math.abs(rdl.y1 - (y_mp + y_mf) / 2) < 0.01, 'RDL halfway between mp and mf')
   -- Between two levels the dashes run from the RDL box across the label column.
@@ -2017,7 +2023,11 @@ in_scratch_project('model makes the dynamic contour track and reads its points a
   assert(shown == 'between mp and mf', 'the lane reads levels by name, got ' .. tostring(shown))
   -- A new contour starts on mf at 0:00, for the student to drag.
   local start = model.read_contour(r, proj).points
-  assert(#start == 1 and start[1].time == 0 and start[1].value == 6, 'one starting point on mf')
+  assert(#start == 1 and start[1].time == 0 and start[1].value == 6 and start[1].shape == 0,
+    ('one linear point on mf, got %d: %s'):format(#start, table.concat((function()
+      local t = {} for _, q in ipairs(start) do t[#t + 1] = ('%g/%g/%g'):format(q.time, q.value, q.shape) end return t end)(), ' ')))
+  local _, env_chunk = r.GetEnvelopeStateChunk(env, '', false)
+  assert(env_chunk:find('\nDEFSHAPE 0', 1, true), 'new points on the lane are linear')
   r.SetEnvelopePoint(env, 0, 0, 2, 1, 0, false, true)
   add_points(env, { { 10, 8, 0 }, { 20, 5.5 } })
   local p = model.read(r, proj)
@@ -2060,7 +2070,10 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   assert(ok and msg:find('selected', 1, true) and r.CountTracks(proj) == 1, 'a second click shows it')
   -- The starting point REAPER puts on a new envelope; with none left there is nothing to draw.
   local env = r.GetFXEnvelope(tr, model.contour_fx(r, tr), 0, false)
-  assert(#model.read_contour(r, proj).points == 1, 'starts with one point')
+  local first = model.read_contour(r, proj).points
+  assert(#first == 1 and first[1].shape == 0, 'starts with one linear point')
+  local _, env_chunk = r.GetEnvelopeStateChunk(env, '', false)
+  assert(env_chunk:find('\nDEFSHAPE 0', 1, true), 'linear by default after undo and redo')
   for i = r.CountEnvelopePoints(env) - 1, 0, -1 do r.DeleteEnvelopePointEx(env, -1, i) end
   assert(r.CountEnvelopePoints(env) == 0, 'points deleted')
   ok, msg = actions.export_contour(r, proj)

@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:28
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 11:56
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER

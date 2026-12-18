@@ -146,8 +146,8 @@ function M.new(r, ImGui, ctx, env)
       .. 'DYNAMIC CONTOUR. Drag the first point to the level the track starts at. Then Shift-click on the lane '
       .. 'wherever the level changes and drag the new point up or down. pp is at the bottom, ff at the top; '
       .. 'hover over a point to see its level.')
-    ImGui.TextDisabled(ctx, 'A point holds its level until the next one. For a gradual change (a crescendo),')
-    ImGui.TextDisabled(ctx, 'right-click the point where it starts and set its shape to Linear.')
+    ImGui.TextDisabled(ctx, 'The level slides in a straight line from each point to the next. For a sudden')
+    ImGui.TextDisabled(ctx, 'change, put two points close together. To draw freehand, Ctrl-drag (Cmd on a Mac).')
     preview(project, c)
     local pts = c.points
     if #pts == 0 then
