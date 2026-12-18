@@ -8,17 +8,44 @@ Your notes are saved inside your REAPER project file (`.rpp`). That is the same 
 
 ## Screenshots
 
-Not taken yet. These are the ones planned:
+These come from the Fire demo (`demo/Fire demo.rpp`). The Word screenshot is not taken yet.
 
 1. The panel on the Sections tab, with the Fire demo's six sections.
+
+   ![Sections tab](docs/images/panel-sections.png)
+
 2. The Sources tab, with the Drums tier.
+
+   ![Sources tab](docs/images/panel-sources.png)
+
 3. The Space tab, with a span selected and the stereo arc filled in.
+
+   ![Space tab](docs/images/panel-space.png)
+
 4. The Frequency tab, showing steps 1 to 3.
+
+   ![Frequency tab](docs/images/panel-frequency.png)
+
 5. The Loudness tab.
+
+   ![Loudness tab](docs/images/panel-loudness.png)
+
 6. An exported form chart.
+
+   ![Form chart](docs/images/form-chart.png)
+
 7. An exported frequency spectrum (one section).
+
+   ![Frequency spectrum for Verse 3](docs/images/frequency-spectrum.png)
+
 8. An exported frequency over time figure.
+
+   ![Frequency over time for Verse 1](docs/images/frequency-over-time.png)
+
 9. An exported stereo location graph.
+
+   ![Stereo location for the whole song](docs/images/stereo-location.png)
+
 10. A figure placed in Word with a caption.
 
 ## Install
