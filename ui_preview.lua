@@ -1,6 +1,6 @@
--- The live figure preview on the Space and Frequency tabs: the figure the tab exports, for
--- the section at the edit cursor (or what the figure's Covers choice says), drawn with
--- imgui_draw.lua.
+-- The live figure preview on the Space, Frequency and Loudness tabs: the figure the tab
+-- exports, for the section at the edit cursor (or what the figure's Covers choice says),
+-- drawn with imgui_draw.lua.
 --
 -- It sits in its own column beside the tab's steps, so it stays put while they scroll and
 -- while rows come and go (Tate's request, 2026-12-18: under step 3 it moved whenever a
@@ -12,10 +12,11 @@
 -- when the width changes; each frame just replays the planned draw ops, and skips them
 -- when the preview is scrolled out of sight.
 --
--- M.columns, M.section_at and M.figure_opts are pure; M.new builds the ImGui part.
+-- M.columns, M.section_at, M.figure_opts and M.build are pure; M.new builds the ImGui part.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local draw = dofile(here .. 'imgui_draw.lua')
+local figure = dofile(here .. 'figure.lua')
 
 local M = {}
 
@@ -33,17 +34,30 @@ end
 
 -- The figures each tab previews, in the order their export rows list them. panels: the
 -- setting for "Put each tier in its own panel"; cover: the prefix of the Covers settings
--- (<cover>_cover, _from, _to). Figures without cover are always one section.
+-- (<cover>_cover, _from, _to), and default_cover what it covers before the student chooses
+-- ('sections' unless given; keep it in step with actions.EXPORTS). Figures without cover are
+-- always one section. hidden: the source field that leaves a source out of the figure.
+-- no_sources: the figure doesn't need any sources.
+-- Loudness has two inner tabs: 'loudness' is Each source, 'contour' is Whole track.
 -- Each dofile names its file: Check Setup reads these lines to list the tool's files.
 M.FIGURES = {
   space = {
     { key = 'holistic', name = 'Holistic environment', build = dofile(here .. 'layout_holistic.lua').build },
     { key = 'stereo', name = 'Stereo location', build = dofile(here .. 'layout_stereo_time.lua').build,
-      panels = 'stereo_panels', cover = 'stereo_time' },
+      panels = 'stereo_panels', cover = 'stereo_time', hidden = 'hide_stereo_time' },
   },
   frequency = {
     { key = 'spectrum', name = 'Frequency spectrum', build = dofile(here .. 'layout_freq_snapshot.lua').build, panels = 'freq_panels' },
-    { key = 'over_time', name = 'Frequency over time', build = dofile(here .. 'layout_freq_time.lua').build, cover = 'freq_time' },
+    { key = 'over_time', name = 'Frequency over time', build = dofile(here .. 'layout_freq_time.lua').build,
+      cover = 'freq_time', hidden = 'hide_freq_time' },
+  },
+  loudness = {
+    { key = 'balance', name = 'Loudness balance', build = dofile(here .. 'layout_loudness_balance.lua').build,
+      panels = 'loudness_panels', cover = 'loudness', default_cover = 'song', hidden = 'hide_loudness' },
+  },
+  contour = {
+    { key = 'contour', name = 'Dynamic contour', build = dofile(here .. 'layout_dynamic_contour.lua').build,
+      cover = 'contour', default_cover = 'song', no_sources = true },
   },
 }
 
@@ -87,6 +101,17 @@ function M.figure_opts(fig, project, at, settings)
   return opts, ('Shows %s, the section at the edit cursor.'):format(secs[opts.section].name)
 end
 
+-- The doc the preview shows. With every source left out there is nothing to export, so it
+-- says that instead of the layout's "no source plays here".
+function M.build(fig, project, opts)
+  local left_out = fig.hidden ~= nil and #project.sources > 0
+  for _, s in ipairs(project.sources) do left_out = left_out and s[fig.hidden] end
+  if left_out then
+    return figure.message_doc(fig.name, 'Every source is left out of this figure. Choose some under Export.')
+  end
+  return fig.build(project, opts)
+end
+
 function M.new(r, ImGui, ctx)
   local preview = {}
   local chosen = {} -- tab kind -> index of the figure shown
@@ -102,7 +127,7 @@ function M.new(r, ImGui, ctx)
     local s = { panels = 'single', cover = 'sections' }
     if fig.panels then s.panels = model.get_setting(r, proj, fig.panels, 'single') end
     if fig.cover then
-      s.cover = model.get_setting(r, proj, fig.cover .. '_cover', 'sections')
+      s.cover = model.get_setting(r, proj, fig.cover .. '_cover', fig.default_cover or 'sections')
       s.from = model.get_setting(r, proj, fig.cover .. '_from', '')
       s.to = model.get_setting(r, proj, fig.cover .. '_to', '')
     end
@@ -117,7 +142,8 @@ function M.new(r, ImGui, ctx)
     -- The window test can't click: it picks the figure, and reads back what each drew.
     local smoke = MIX_DIAGRAMS_SMOKE
     if smoke and smoke.preview_figure then i = math.min(smoke.preview_figure, #figs) end
-    for j, f in ipairs(figs) do
+    if #figs == 1 then ImGui.Text(ctx, figs[1].name) end
+    for j, f in ipairs(#figs > 1 and figs or {}) do
       if j > 1 then ImGui.SameLine(ctx) end
       if ImGui.RadioButton(ctx, f.name .. '##preview_' .. f.key, i == j) then i = j; chosen[kind] = j end
     end
@@ -137,7 +163,7 @@ function M.new(r, ImGui, ctx)
     if not c or c.key ~= key or c.project ~= project then
       c = { key = key, project = project }
       cache[kind] = c
-      local ok, doc = pcall(fig.build, project, opts)
+      local ok, doc = pcall(M.build, fig, project, opts)
       if ok then c.doc = doc else c.err = tostring(doc) end
     end
 
@@ -177,9 +203,11 @@ function M.new(r, ImGui, ctx)
   end
 
   -- Draws a tab: its steps (draw_steps) and its preview. kind: the tab ('space' |
-  -- 'frequency' | ...); tabs without figures in M.FIGURES get only their steps.
+  -- 'frequency' | 'loudness' | 'contour'); a tab without figures in M.FIGURES, or whose
+  -- figures need sources when there are none, gets only its steps.
   function preview.layout(kind, proj, project, draw_steps)
-    if not M.FIGURES[kind] or #project.sources == 0 then return draw_steps() end
+    local figs = M.FIGURES[kind]
+    if not figs or (#project.sources == 0 and not figs[1].no_sources) then return draw_steps() end
     local smoke = MIX_DIAGRAMS_SMOKE
     local avail, avail_h = ImGui.GetContentRegionAvail(ctx)
     local gap = ImGui.GetStyleVar(ctx, ImGui.StyleVar_ItemSpacing)
