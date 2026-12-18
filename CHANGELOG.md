@@ -20,7 +20,8 @@ The first version of MUS 109 Mix Diagrams.
 - Frequency over time, for each section, the whole song or a run of sections.
 - Holistic environment sound stage, one figure per section.
 - Stereo location graph over time.
-- Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures.
+- Loudness balance graph: each source's dynamic level, pp to ff, over time.
+- Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures, and by line style and labels on the lines in the loudness balance graph.
 - Tier panels, source selection, and time or measure labels.
 - Export to SVG and draw.io, in a Diagrams folder next to the project.
 
@@ -32,6 +33,4 @@ The first version of MUS 109 Mix Diagrams.
 
 ### Not included yet
 
-- Export of the holistic environment (sound stage). The drawing code exists, but the panel has no button for it.
-- A loudness graph.
 - A test pass on Windows.
