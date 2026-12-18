@@ -12,6 +12,7 @@ local contour = dofile(here .. 'contour.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local palette = dofile(here .. 'palette.lua')
 local geom = dofile(here .. 'editor_geom.lua')
+local ui_preview = dofile(here .. 'ui_preview.lua')
 
 local M = {}
 
@@ -26,6 +27,7 @@ local CURSOR = 0xFF6B6BB0
 function M.new(r, ImGui, ctx, env)
   local ui = {}
   local proj
+  local figure_preview = ui_preview.new(r, ImGui, ctx) -- the live figure beside the steps
 
   -- A computer that has the script but never made a contour track still needs the JSFX,
   -- or projects made elsewhere open with the effect missing. Installing is cheap and
@@ -214,8 +216,7 @@ function M.new(r, ImGui, ctx, env)
     h.end_exports()
   end
 
-  function ui.draw(current_proj, project)
-    proj = current_proj
+  local function draw_steps(project)
     ImGui.TextDisabled(ctx, 'How loud the whole track feels as it goes on (the program dynamic contour).')
     local c = project.contour
     step_track(c)
@@ -225,6 +226,11 @@ function M.new(r, ImGui, ctx, env)
     step_rdl(project, c)
     ImGui.Spacing(ctx)
     step_export(project, c)
+  end
+
+  function ui.draw(current_proj, project)
+    proj = current_proj
+    figure_preview.layout('contour', proj, project, function() draw_steps(project) end)
   end
 
   return ui

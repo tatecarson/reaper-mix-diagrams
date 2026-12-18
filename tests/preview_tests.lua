@@ -6,6 +6,9 @@ return function(test, bundle, fixtures)
   local draw = dofile(bundle .. 'imgui_draw.lua')
   local ui_preview = dofile(bundle .. 'ui_preview.lua')
   local shapes = dofile(bundle .. 'shapes.lua')
+  local svg = dofile(bundle .. 'svg.lua')
+  local attrs = dofile(bundle .. 'attrs.lua')
+  local actions = dofile(bundle .. 'actions.lua')
 
   local function near(a, b, eps) return math.abs(a - b) <= (eps or 1e-6) end
   local function finite(n) return type(n) == 'number' and n == n and n ~= math.huge and n ~= -math.huge end
@@ -243,8 +246,28 @@ return function(test, bundle, fixtures)
     assert(not opts.section and caption:find('Add sections'))
   end)
 
+  -- A song with dynamic levels, a drawn contour and an RDL.
+  local function loudness_project()
+    local p = fixtures.freq_time_project()
+    for i, src in ipairs(p.sources) do
+      for j, st in ipairs(src.states) do
+        -- The second source plays but has no level yet.
+        st.attrs, st.unset = attrs.normalize(i ~= 2 and { dynamic = attrs.DYNAMICS[(i + j) % 6 + 1] } or {})
+      end
+    end
+    p.contour = { fx = 'ok', points = {} }
+    for i, pt in ipairs({ { 0, 2 }, { 20, 5 }, { 70, 7 }, { 150, 3 } }) do
+      p.contour.points[i] = { time = pt[1], value = pt[2], shape = 0, tension = 0 }
+    end
+    p.rdl = 5
+    for i, sec in ipairs(p.sections) do sec.number = i * 3 end -- region numbers, not positions
+    return p
+  end
+
   test('preview builds and plans every figure it offers', function()
-    local projects = { space = fixtures.space_project(), frequency = fixtures.freq_time_project() }
+    local loud = loudness_project()
+    local projects = { space = fixtures.space_project(), frequency = fixtures.freq_time_project(),
+                       loudness = loud, contour = loud }
     -- The stereo figure needs positions; a moving span makes a slanted outline.
     local stereo = fixtures.stereo_project('measures')
     for kind, figs in pairs(ui_preview.FIGURES) do
@@ -267,5 +290,207 @@ return function(test, bundle, fixtures)
         end
       end
     end
+  end)
+
+  -- -------------------------------------------------------------- ui_preview (drawn)
+
+  -- Runs the real preview against a stand-in ImGui and a stand-in project whose settings
+  -- live in a table. show(kind, project) draws one frame and returns the doc the figure was
+  -- last built from (nil if the preview wasn't drawn) and the text on screen; builds()
+  -- counts rebuilds.
+  local function with_preview(fn)
+    local stored, cursor, width = {}, 0, 1184
+    local r = {
+      GetProjExtState = function(_, _, key) local v = stored[key]; return v and 1 or 0, v or '' end,
+      SetProjExtState = function(_, _, key, v) stored[key] = v end,
+      GetCursorPositionEx = function() return cursor end,
+    }
+    local texts = {}
+    local known = {
+      GetContentRegionAvail = function() return width, 700 end,
+      GetStyleVar = function() return 8 end,
+      GetTextLineHeightWithSpacing = function() return 17 end,
+      GetFontSize = function() return 13 end,
+      GetScrollMaxY = function() return 0 end,
+      GetCursorPosY = function() return 0 end,
+      GetCursorScreenPos = function() return 0, 0 end,
+      CalcTextSize = function(_, text) return 7 * #text, 13 end,
+      IsRectVisible = function() return true end,
+      BeginChild = function() return true end,
+      CollapsingHeader = function() return true end,
+      RadioButton = function(_, label) texts[#texts + 1] = label; return false end,
+      Text = function(_, text) texts[#texts + 1] = text end,
+      TextDisabled = function(_, text) texts[#texts + 1] = text end,
+    }
+    local ImGui = setmetatable(known, { __index = function(_, name)
+      if name:match('_') and not name:match('^DrawList_') then return 0 end -- a constant
+      return function() end
+    end })
+    local last, count, originals = {}, 0, {}
+    for kind, figs in pairs(ui_preview.FIGURES) do
+      for _, fig in ipairs(figs) do
+        local build = fig.build
+        originals[fig] = build
+        fig.build = function(project, opts)
+          count = count + 1
+          last[kind] = build(project, opts)
+          return last[kind]
+        end
+      end
+    end
+    local smoke = MIX_DIAGRAMS_SMOKE
+    MIX_DIAGRAMS_SMOKE = { previews = {} }
+    local preview = ui_preview.new(r, ImGui, 'ctx')
+    local t = { r = r, stored = stored }
+    function t.cursor(at) cursor = at end
+    function t.width(w) width = w end
+    function t.figure(i) MIX_DIAGRAMS_SMOKE.preview_figure = i end
+    function t.builds() return count end
+    function t.show(kind, project)
+      texts = {}
+      local steps = 0
+      preview.layout(kind, 0, project, function() steps = steps + 1 end)
+      assert(steps == 1, 'the steps are drawn once')
+      for key, v in pairs(MIX_DIAGRAMS_SMOKE.previews) do assert(type(v) == 'number', key .. ': ' .. v) end
+      return last[kind], table.concat(texts, '\n')
+    end
+    local ok, err = pcall(fn, t)
+    MIX_DIAGRAMS_SMOKE = smoke
+    for fig, build in pairs(originals) do fig.build = build end
+    if not ok then error(err, 0) end
+  end
+
+  -- The figure as the export writes it: the options actions.EXPORTS reads from the project,
+  -- through the layout's own build_all.
+  local function exported(t, project, action, layout, at)
+    local opts
+    for _, e in ipairs(actions.EXPORTS) do
+      if e.action == action then opts = e.options and e.options(t.r, 0, project) or {} end
+    end
+    local figs = dofile(bundle .. layout).build_all(project, opts)
+    return svg.render((figs[at] or figs[1]).doc)
+  end
+
+  local LOUDNESS = { { 'loudness', 'export_loudness', 'layout_loudness_balance.lua' },
+                     { 'contour', 'export_contour', 'layout_dynamic_contour.lua' } }
+
+  test('loudness previews match their exports for every saved choice', function()
+    with_preview(function(t)
+      local project = loudness_project()
+      project.sources[1].hide_loudness = true
+      local secs = project.sections
+      local figures = { LOUDNESS[1], LOUDNESS[2],
+        { 'space', 'export_stereo', 'layout_stereo_time.lua', 2 },
+        { 'frequency', 'export_frequency_time', 'layout_freq_time.lua', 2 } }
+      for _, f in ipairs(figures) do
+        local kind, action, layout = f[1], f[2], f[3]
+        t.figure(f[4] or 1)
+        local prefix = ui_preview.FIGURES[kind][f[4] or 1].cover
+        local seen = {}
+        for _, cover in ipairs({ false, 'song', 'range', 'sections' }) do
+          t.stored[prefix .. '_cover'] = cover or nil
+          t.stored[prefix .. '_from'] = tostring(secs[2].number)
+          t.stored[prefix .. '_to'] = tostring(secs[3].number)
+          for _, panels in ipairs({ 'single', 'tiers' }) do
+            t.stored[prefix == 'stereo_time' and 'stereo_panels' or 'loudness_panels'] = panels
+            for at, sec in ipairs(secs) do
+              t.cursor(sec.start + 1)
+              local got = svg.render((t.show(kind, project)))
+              assert(got == exported(t, project, action, layout, at),
+                ('%s, cover %s, panels %s, section %d differs from its export'):format(kind, tostring(cover), panels, at))
+              seen[got] = true
+            end
+          end
+        end
+        local n = 0
+        for _ in pairs(seen) do n = n + 1 end
+        assert(n > #secs, kind .. ': the choices change the figure')
+      end
+    end)
+  end)
+
+  test('loudness previews start on the whole song and leave out hidden sources', function()
+    with_preview(function(t)
+      local project = loudness_project()
+      for _, f in ipairs(LOUDNESS) do
+        local doc, text = t.show(f[1], project)
+        assert(doc.title:find('Whole song') and text:find('Shows the whole song', 1, true), text)
+      end
+      local name = project.sources[1].name
+      local function draws(doc)
+        for _, s in ipairs(doc.shapes) do if s.id == 'source:' .. name then return true end end
+      end
+      assert(draws(t.show('loudness', project)))
+      project = loudness_project() -- the panel re-reads the project after a change
+      project.sources[1].hide_loudness = true
+      assert(not draws(t.show('loudness', project)))
+    end)
+    local project = loudness_project()
+    for _, s in ipairs(project.sources) do s.hide_loudness = true end
+    local doc = ui_preview.build(ui_preview.FIGURES.loudness[1], project, { whole = true })
+    assert(svg.render(doc):find('Every source is left out', 1, true))
+  end)
+
+  test('loudness previews rebuild only when the project or a setting changes', function()
+    with_preview(function(t)
+      local project = loudness_project()
+      for _, f in ipairs(LOUDNESS) do
+        local kind, prefix = f[1], f[1]
+        t.stored[prefix .. '_cover'] = nil
+        local n = t.builds()
+        for i = 1, 20 do t.cursor(i * 8); t.show(kind, project) end
+        assert(t.builds() == n + 1, 'the cursor moving must not rebuild a whole-song figure')
+        t.width(900); t.show(kind, project); t.width(1184); t.show(kind, project)
+        assert(t.builds() == n + 1, 'resizing only re-plans')
+        t.stored[prefix .. '_cover'] = 'sections'
+        t.cursor(project.sections[1].start + 1); t.show(kind, project)
+        t.cursor(project.sections[1].start + 2); t.show(kind, project)
+        assert(t.builds() == n + 2, 'once for the new Covers choice')
+        t.cursor(project.sections[2].start + 1); t.show(kind, project); t.show(kind, project)
+        assert(t.builds() == n + 3, 'once for the next section')
+        project = loudness_project()
+        t.show(kind, project); t.show(kind, project)
+        assert(t.builds() == n + 4, 'once for a changed project')
+      end
+    end)
+  end)
+
+  test('loudness previews say what to do when there is little to draw', function()
+    with_preview(function(t)
+      local function says(doc, what) assert(svg.render(doc):find(what, 1, true), 'expected: ' .. what) end
+      for _, w in ipairs({ 1184, 660 }) do -- beside and below the steps
+        t.width(w)
+        local empty = { sections = {}, sources = {}, tiers = {}, timebase = 'time' }
+        says(t.show('contour', empty), 'Create the dynamic contour track')
+        empty = { sections = {}, sources = {}, tiers = {}, timebase = 'time', contour = { fx = 'ok', points = {} } }
+        says(t.show('contour', empty), 'Draw the contour')
+        local points = loudness_project().contour.points
+        empty = { sections = {}, sources = {}, tiers = {}, timebase = 'time', contour = { fx = 'ok', points = { points[1] } } }
+        says(t.show('contour', empty), 'Add sections')
+        empty = { sections = {}, sources = {}, tiers = {}, timebase = 'time', contour = { fx = 'ok', points = points } }
+        local doc, text = t.show('contour', empty)
+        assert(doc.no_rdl and text:find('Add sections to preview one at a time', 1, true), 'a contour needs no sources or sections')
+
+        local n = t.builds()
+        t.show('loudness', empty)
+        assert(t.builds() == n, 'without sources, Each source shows only its first step')
+
+        local bare = loudness_project()
+        bare.sections = {}
+        for _, s in ipairs(bare.sources) do s.states = {} end
+        says(t.show('loudness', bare), 'Add sections and sources')
+        bare = loudness_project()
+        for _, s in ipairs(bare.sources) do s.states = {} end
+        says(t.show('loudness', bare), 'No source plays here yet')
+        local unset = loudness_project()
+        unset.sections = {}
+        for _, s in ipairs(unset.sources) do
+          for _, st in ipairs(s.states) do st.attrs, st.unset = attrs.normalize({}) end
+        end
+        doc = t.show('loudness', unset)
+        says(doc, 'No dynamic level set for: ')
+        assert(#doc.missing == #unset.sources and shapes.validate(doc))
+      end
+    end)
   end)
 end
