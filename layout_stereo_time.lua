@@ -163,10 +163,7 @@ local function gutter()
     local major = M.MAJOR[d]
     w = math.max(w, major and shapes.text_width(major, 12, 'bold') or shapes.text_width(M.tick_label(d), 9))
   end
-  -- The time caption sits left of the first time label, which is centered on the axis.
-  w = math.max(w, shapes.text_width('Measures', 10) + shapes.text_width('0:00', 10) / 2,
-    shapes.text_width('Sections', 11, 'bold'))
-  return math.ceil(w) + 16
+  return math.ceil(math.max(w, timeline.caption_width())) + 16
 end
 
 -- One panel's frame: dashed L / C / R guides across, axis lines, and the degree labels.
@@ -204,7 +201,6 @@ function M.build(project, opts)
   local t0, t1, secs, heading = M.span(project, o)
   local multi = #secs >= 2
   if multi and not (opts and opts.width) then o.width = math.min(1100, math.max(o.width, 560 + 90 * #secs)) end
-  local bars = timeline.barlines(secs)
   local title = o.title or ('Stereo Location: ' .. heading)
   if not t0 then return figure.message_doc(title, 'Add sections and sources to draw a stereo location graph.') end
 
@@ -228,16 +224,7 @@ function M.build(project, opts)
   end
 
   -- Panels: one, or one per tier (untiered sources first), in ANALYSIS folder order.
-  local panels = {}
-  if o.panels == 'tiers' and #(project.tiers or {}) > 0 then
-    local by, order = { [''] = {} }, { '' }
-    for _, t in ipairs(project.tiers) do by[t] = {}; order[#order + 1] = t end
-    for _, e in ipairs(entries) do table.insert(by[e.tier or ''] or by[''], e) end
-    for _, name in ipairs(order) do
-      if #by[name] > 0 then panels[#panels + 1] = { name = name, entries = by[name] } end
-    end
-  end
-  if #panels <= 1 then panels = { { name = '', entries = entries } } end
+  local panels = figure.panels(entries, project.tiers, o.panels)
   local stacked = #panels > 1
   local plot_h = stacked and o.tier_plot_h or o.plot_h
 
@@ -313,37 +300,8 @@ function M.build(project, opts)
 
   for _, p in ipairs(panels) do degree_labels(add, x0, p.y_of) end
 
-  -- Time axis under the last panel.
-  local ticks, caption = timeline.time_ticks(project, { barlines = bars }, t0, t1, plot_w)
-  for _, tk in ipairs(ticks) do
-    local x = x_of(tk.t)
-    add({ kind = 'line', x1 = x, y1 = bottom, x2 = x, y2 = bottom + (tk.label and 6 or 3), stroke = palette.MUTED })
-    if tk.label then
-      add({ kind = 'text', x = x, y = bottom + 8, text = tk.label, size = 10, anchor = 'middle', baseline = 'top',
-            color = palette.MUTED })
-    end
-  end
-  -- Keep the caption clear of a time label centered on the axis itself.
-  local gap = 9
-  local tk1 = ticks[1]
-  if tk1 and tk1.label and x_of(tk1.t) - x0 < shapes.text_width(tk1.label, 10) / 2 + 4 then
-    gap = math.max(gap, shapes.text_width(tk1.label, 10) / 2 - (x_of(tk1.t) - x0) + 6)
-  end
-  add({ kind = 'text', x = x0 - gap, y = bottom + 8, text = caption, size = 10, anchor = 'end', baseline = 'top' })
-
-  -- Section names underneath, with boundary times or measures (Fig 8.5).
-  local below = bottom + 28
-  if #secs > 0 then
-    local covered = {}
-    for k, s in ipairs(secs) do covered[k] = s.sec end
-    local bar_y = below
-    local bar
-    bar, below = timeline.section_bar({ sections = covered, timebase = project.timebase },
-      { x_of = x_of, y = bar_y, h = o.bar_h, size = 11, first_index = secs[1].index })
-    for _, s in ipairs(bar) do add(s) end
-    add({ kind = 'text', x = x0 - 9, y = bar_y + o.bar_h / 2, text = 'Sections', size = 11, weight = 'bold',
-          anchor = 'end', baseline = 'middle' })
-  end
+  -- Time axis under the last panel, then section names with boundary times or measures (Fig 8.5).
+  local below = timeline.axis_below(add, project, secs, t0, t1, x_of, x0, plot_w, bottom, o.bar_h)
 
   for _, l in ipairs(box_labels) do add(l) end
 

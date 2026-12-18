@@ -24,7 +24,7 @@ local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local geom = dofile(here .. 'editor_geom.lua')
-local axis = dofile(here .. 'freq_axis.lua')
+local figure = dofile(here .. 'figure.lua')
 local snapshot = dofile(here .. 'layout_freq_snapshot.lua')
 
 local M = {}
@@ -44,13 +44,6 @@ M.DEFAULTS = {
 }
 
 local ROWS = 5 -- distance 1..5
-
-local function message_doc(title, message)
-  return { width = 480, height = 120, title = title, background = '#ffffff', missing = {}, shapes = {
-    { kind = 'text', x = 240, y = 40, text = title, size = 16, weight = 'bold', anchor = 'middle' },
-    { kind = 'text', x = 240, y = 76, text = message, size = 12, anchor = 'middle', color = palette.MUTED },
-  } }
-end
 
 -- What a state says about where a source sits: stereo set (either edge), distance set.
 local function placed(st)
@@ -119,7 +112,7 @@ function M.build(project, opts)
   end
   local heading = snapshot.section_heading(project, sec)
   local title = o.title or ('Holistic Environment: ' .. heading)
-  if not t0 then return message_doc(title, 'Add sections and sources to draw the sound stage.') end
+  if not t0 then return figure.message_doc(title, 'Add sections and sources to draw the sound stage.') end
 
   local back_half = o.stage_w / 2
   local front_half = back_half * o.front_ratio
@@ -143,7 +136,7 @@ function M.build(project, opts)
     end
   end
   if #entries == 0 and #missing == 0 then
-    return message_doc(title, 'No source plays in this section yet. Mark spans on the Space tab.')
+    return figure.message_doc(title, 'No source plays in this section yet. Mark spans on the Space tab.')
   end
 
   -- Lanes per distance row, measured at the front edge (the narrowest), so boxes and
@@ -274,14 +267,8 @@ function M.build(project, opts)
   -- Notes for sources that play here but can't be placed yet.
   local ny = listener_y + 46
   local note_w = width - 2 * o.margin
-  for _, note in ipairs({ { 'No stereo position set for: ', no_pan }, { 'No distance set for: ', no_dist } }) do
-    if #note[2] > 0 then
-      for _, line in ipairs(axis.wrap(note[1] .. table.concat(note[2], ', '), note_w, 11)) do
-        add({ kind = 'text', x = o.margin, y = ny, text = line, size = 11, italic = true, color = palette.MUTED })
-        ny = ny + 15
-      end
-    end
-  end
+  ny = figure.missing_note(add, 'No stereo position set for: ', no_pan, o.margin, ny, note_w)
+  ny = figure.missing_note(add, 'No distance set for: ', no_dist, o.margin, ny, note_w)
 
   return { width = width, height = math.ceil(ny + o.margin - 10), title = title, background = '#ffffff',
            missing = missing, shapes = out }

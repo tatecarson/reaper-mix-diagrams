@@ -21,6 +21,7 @@ local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
 local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
 local RDL = 'P_EXT:' .. attrs.PREFIX .. 'rdl' -- on the contour track: the reference dynamic level
+local LOUDNESS = 'P_EXT:' .. attrs.PREFIX .. 'loudness' -- 'hide' leaves it out of loudness balance figures
 
 -- ---------------------------------------------------------------- helpers
 
@@ -178,6 +179,11 @@ function M.set_in_stereo_time(r, tr, include)
   set_str(r, tr, STEREO_TIME, include and '' or 'hide')
 end
 
+-- The same for loudness balance figures.
+function M.set_in_loudness(r, tr, include)
+  set_str(r, tr, LOUDNESS, include and '' or 'hide')
+end
+
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
 -- closed are closed by the track before it instead.
 local function remove_track(r, proj, tr)
@@ -221,8 +227,11 @@ function M.set_source_tier(r, proj, tr, tier)
   if old == tier then return tr end
   local new = M.add_source(r, proj, get_str(r, tr, 'P_NAME'), { tier = tier })
   r.SetMediaTrackInfo_Value(new, 'I_CUSTOMCOLOR', r.GetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR'))
-  local hide = get_str(r, tr, FREQ_TIME)
-  if hide ~= '' then set_str(r, new, FREQ_TIME, hide) end
+  -- Which figures leave the source out goes with it.
+  for _, key in ipairs({ FREQ_TIME, STEREO_TIME, LOUDNESS }) do
+    local hide = get_str(r, tr, key)
+    if hide ~= '' then set_str(r, new, key, hide) end
+  end
   for i = r.CountTrackMediaItems(tr) - 1, 0, -1 do
     r.MoveMediaItemToTrack(r.GetTrackMediaItem(tr, i), new)
   end
@@ -276,6 +285,28 @@ function M.add_state(r, source_track, start, finish, values)
   return item
 end
 
+-- The stored attribute text of a state, {name = text}; unset attributes are absent.
+local function stored_attrs(r, item)
+  local out = {}
+  for _, spec in ipairs(attrs.SPEC) do
+    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
+    if ok and v ~= '' then out[spec.name] = v end
+  end
+  return out
+end
+
+-- A new state on source_track from start to finish that sounds like item does where it
+-- ends: the same set values, and after a gradual pan, still at the end position.
+function M.copy_state(r, source_track, item, start, finish)
+  local saved = stored_attrs(r, item)
+  local values, unset = attrs.normalize(saved)
+  if attrs.moves(values, unset) then
+    saved.pan_l, saved.pan_r = saved.pan_l_end, saved.pan_r_end
+  end
+  saved.pan_l_end, saved.pan_r_end = nil, nil
+  return M.add_state(r, source_track, start, finish, saved)
+end
+
 -- Split a state at time t (strictly inside it). The right-hand part keeps the left
 -- part's attributes, so a student only edits what changed. A gradual pan is cut where it
 -- is at t: the left part ends there and the right part starts there, so the move reads
@@ -284,11 +315,7 @@ function M.split_state(r, item, t)
   local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
   local finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH')
   if t <= start + 1e-6 or t >= finish - 1e-6 then return nil end
-  local saved = {}
-  for _, spec in ipairs(attrs.SPEC) do
-    local ok, v = r.GetSetMediaItemInfo_String(item, ext_key(spec.name), '', false)
-    if ok and v ~= '' then saved[spec.name] = v end
-  end
+  local saved = stored_attrs(r, item)
   local right = r.SplitMediaItem(item, t)
   if not right then return nil end
   for name, text in pairs(saved) do
@@ -598,6 +625,7 @@ function M.read(r, proj)
         states = read_states(r, k.track),
         hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
         hide_stereo_time = get_str(r, k.track, STEREO_TIME) == 'hide',
+        hide_loudness = get_str(r, k.track, LOUDNESS) == 'hide',
       }
     end
   end

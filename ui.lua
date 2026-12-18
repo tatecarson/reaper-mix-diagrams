@@ -46,23 +46,28 @@ function M.new(r, ImGui, ctx, opts)
   local function fmt(t) return r.format_timestr_pos(t, '', -1) end
 
   -- An export button. run() returns ok, message, info ({dir, files, missing}).
-  -- Opening the folder lives in the window footer, since the folder belongs to the project.
+  -- Opening the folder and the report lives in the window footer, since both belong to
+  -- the project.
   local function export_row(label, tooltip, run)
     if ImGui.Button(ctx, label) then report(run()) end
     if tooltip then ImGui.SetItemTooltip(ctx, tooltip) end
   end
 
-  -- Footer: open the project's Diagrams folder from any tab, creating it if needed.
-  local function draw_folder_button()
+  -- Footer: open the project's Diagrams folder or report page from any tab, creating them
+  -- if needed.
+  local function draw_folder_buttons()
     if not export.project_dir(r, proj) then
       ImGui.TextDisabled(ctx, 'Save the project to export diagrams.')
       return
     end
     if ImGui.SmallButton(ctx, 'Open Diagrams folder') then
       local dir, err = export.diagram_dir(r, proj)
-      if dir then export.open_folder(r, dir) else report(false, err) end
+      if dir then export.open_path(r, dir) else report(false, err) end
     end
     ImGui.SetItemTooltip(ctx, 'Exported figures are saved here, next to the project file.')
+    ImGui.SameLine(ctx)
+    if ImGui.SmallButton(ctx, 'Open report') then report(actions.open_report(r, proj)) end
+    ImGui.SetItemTooltip(ctx, 'A web page of your exported figures, with PNG downloads for Google Docs.')
     ImGui.SameLine(ctx)
   end
 
@@ -418,7 +423,7 @@ function M.new(r, ImGui, ctx, opts)
         ImGui.TextColored(ctx, status_ok and 0x3A8F3AFF or 0xC0392BFF, status_text)
         ImGui.PopTextWrapPos(ctx)
       end
-      draw_folder_button()
+      draw_folder_buttons()
       ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
         opts.status.reaper_version, opts.status.imgui_version))
       ImGui.End(ctx)
