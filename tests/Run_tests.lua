@@ -1940,6 +1940,48 @@ test('loudness balance can stack one panel per tier and covers sections like the
   assert(#figs == #p.sections and figs[3].doc.title:find('Balance: Verse 2, mm. ', 1, true))
 end)
 
+test('the two loudness figures share one pp-ff axis', function()
+  local axis = dofile(bundle .. 'dynamic_axis.lua')
+  assert(#contour.NAMED == #attrs.DYNAMICS)
+  for i, l in ipairs(contour.NAMED) do
+    assert(l[1] == attrs.DYNAMICS[i] and l[2] == 2 * (i - 1), 'the two scales name the same levels: ' .. l[1])
+  end
+  local y_of, band_h = axis.y_mapper(100, 400)
+  assert(band_h == 50 and y_of(10) == 125 and y_of(0) == 375 and y_of(9) == 150, 'a halfway step is a band edge')
+  assert(y_of(12) == y_of(10) and y_of(-1) == y_of(0), 'clamped to pp..ff')
+
+  -- Names and ticks, as offsets from the axis and fractions of its height: the same in both
+  -- figures, and in each tier panel of the loudness balance.
+  local function axes(doc)
+    local out = {}
+    for _, a in ipairs(find_all(doc, function(s) return s.kind == 'line' and s.x1 == s.x2 and not s.dash
+                                                        and s.stroke == palette.INK end)) do
+      local marks, h = {}, a.y2 - a.y1
+      for _, s in ipairs(doc.shapes) do
+        if s.kind == 'line' and s.y1 == s.y2 and s.x2 == a.x1 and s.x1 < a.x1 and not s.dash
+          and s.y1 > a.y1 and s.y1 < a.y2 then
+          marks[#marks + 1] = ('tick %g %s %.3f'):format(s.x1 - a.x1, s.stroke, (s.y1 - a.y1) / h)
+        elseif s.kind == 'text' and attrs.dynamic_index(s.text) and s.y > a.y1 and s.y < a.y2 then
+          marks[#marks + 1] = ('%s %g %g %s %s %.3f'):format(s.text, s.x - a.x1, s.size, s.weight, tostring(s.italic),
+            (s.y - a.y1) / h)
+        end
+      end
+      assert(#marks == 17, '11 ticks and 6 names, got ' .. #marks)
+      out[#out + 1] = table.concat(marks, '\n')
+    end
+    return out
+  end
+  local c = axes(layout_contour.build(contour_project('time', 5), { whole = true }))
+  local b = axes(layout_loudness.build(loudness_project(), { whole = true, panels = 'tiers' }))
+  assert(#c == 1 and #b == 2, ('axes: %d and %d'):format(#c, #b))
+  assert(c[1] == b[1] and c[1] == b[2], 'the axes differ:\n' .. c[1] .. '\n--\n' .. b[1])
+
+  -- The lines use it too: the contour's mf and a balance line's mf band sit at the same
+  -- fraction of the height.
+  local band, band_top = layout_loudness.bands(100, 4, 7, 50)
+  assert(band == 50 and band_top(4) + band / 2 == y_of(6), 'mf band is centered on the mf step')
+end)
+
 -- ---------------------------------------------------------------- carry into the next section (pure)
 
 local carry = dofile(bundle .. 'carry.lua')
