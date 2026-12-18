@@ -34,24 +34,18 @@ end
 -- The figures each tab previews, in the order their export rows list them. panels: the
 -- setting for "Put each tier in its own panel"; cover: the prefix of the Covers settings
 -- (<cover>_cover, _from, _to). Figures without cover are always one section.
+-- Each dofile names its file: Check Setup reads these lines to list the tool's files.
 M.FIGURES = {
   space = {
-    { key = 'holistic', name = 'Holistic environment', layout = 'layout_holistic.lua' },
-    { key = 'stereo', name = 'Stereo location', layout = 'layout_stereo_time.lua',
+    { key = 'holistic', name = 'Holistic environment', build = dofile(here .. 'layout_holistic.lua').build },
+    { key = 'stereo', name = 'Stereo location', build = dofile(here .. 'layout_stereo_time.lua').build,
       panels = 'stereo_panels', cover = 'stereo_time' },
   },
   frequency = {
-    { key = 'spectrum', name = 'Frequency spectrum', layout = 'layout_freq_snapshot.lua', panels = 'freq_panels' },
-    { key = 'over_time', name = 'Frequency over time', layout = 'layout_freq_time.lua', cover = 'freq_time' },
+    { key = 'spectrum', name = 'Frequency spectrum', build = dofile(here .. 'layout_freq_snapshot.lua').build, panels = 'freq_panels' },
+    { key = 'over_time', name = 'Frequency over time', build = dofile(here .. 'layout_freq_time.lua').build, cover = 'freq_time' },
   },
 }
-local layouts = {}
-for _, figs in pairs(M.FIGURES) do
-  for _, f in ipairs(figs) do
-    layouts[f.layout] = layouts[f.layout] or dofile(here .. f.layout)
-    f.build = layouts[f.layout].build
-  end
-end
 
 -- The section the edit cursor (time t) is in, as an index into sections, or nil when
 -- there are none. Between sections it is the one that last started; before the first

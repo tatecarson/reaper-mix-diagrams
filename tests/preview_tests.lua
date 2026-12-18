@@ -193,7 +193,7 @@ return function(test, bundle, fixtures)
       if not pcall(function() return ImGui[name] end) then missing[#missing + 1] = where .. ': ' .. name end
     end
     for _, n in ipairs(draw.IMGUI_FUNCTIONS) do check(n, 'imgui_draw.IMGUI_FUNCTIONS') end
-    for _, file in ipairs({ 'ui.lua', 'ui_spans.lua', 'ui_preview.lua', 'imgui_draw.lua' }) do
+    for _, file in ipairs({ 'ui.lua', 'ui_spans.lua', 'ui_contour.lua', 'ui_preview.lua', 'imgui_draw.lua' }) do
       for line in io.lines(bundle .. file) do
         if not line:match('^%s*%-%-') then
           for name in line:gmatch('ImGui%.([%a_][%w_]*)') do check(name, file) end
