@@ -66,6 +66,8 @@ Tests run inside REAPER (there is no system Lua). On macOS this launches REAPER 
 MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER -new -nosplash "$PWD/tests/Run_tests.lua"; cat tests/results.txt
 ```
 
+`tests/results.txt` is written by every run and ignored by git. When REAPER is already open, or several worktrees test at once, use the private runner instead: `tests/run_isolated.sh "$PWD"` (own REAPER instance and resource folder, prints the results, exit 1 on a 10-minute timeout). It never touches the open REAPER.
+
 macOS has no `timeout` command. Without `MIX_TEST_QUIT=1`, REAPER stays open after the tests. `MIX_TEST_HOLD=<seconds>` keeps the panel open longer for screenshots. The window test spends an equal share of the run on each tab. Add `MIX_TEST_TAB=Space` (or another tab name) to visit every tab in the first frames and then stay on that one. The window test alternates each tab's preview between its figures every frame; `MIX_TEST_PREVIEW=2` holds the second figure (stereo location, frequency over time) for screenshots. In test mode the window alternates between 1200 and 680 px wide, so the preview draws both beside and below the steps; with `MIX_TEST_HOLD` it stays 1200 px, and `MIX_TEST_WIDTH=<px>` picks another width. Take screenshots from one instance at a time: macOS stops redrawing a covered window, so the capture shows an old frame.
 
 Checking the panel by eye: computer-use `app_list_windows` + `app_screenshot` on REAPER capture the "MUS 109 Mix Diagrams" window. ImGui canvases don't receive background clicks, drags or scrolls (`app_drag` / `app_scroll` move the pointer but nothing registers), so drag interactions need a manual check in a REAPER that is the front app.
