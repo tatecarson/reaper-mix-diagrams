@@ -1,4 +1,4 @@
-REAPER 7.82/macOS-arm64, ReaImGui 0.10.0.2, 2026-11-15 10:25
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 11:09
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -6,11 +6,21 @@ PASS check reports missing ReaImGui
 PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
+PASS check setup passes on this REAPER and reports versions to paste
+PASS check setup tells a student without ReaImGui what to do
+PASS check setup reports old installs, each on its own line
+PASS check setup catches a missing or broken imgui.lua
+PASS check setup names missing and damaged tool files
+PASS check setup can see every file the tool loads
+PASS check setup tests saving in the project folder, or a temporary one
+PASS check setup points at headings that are in INSTALL.md
 PASS panel text boxes never use EnterReturnsTrue
+PASS panel BeginDisabled calls always pass a boolean
 PASS without ReaImGui the entry script shows install steps and opens no window
 PASS attrs coerce clamps, rounds ints and reads dynamics
 PASS attrs encode/decode round-trips
 PASS attrs normalize fills defaults, flags unset, orders ranges
+PASS attrs record a gradual pan as an end position
 PASS svg renders a known shape list exactly
 PASS svg formats numbers compactly
 PASS svg escapes text and attribute values
@@ -40,11 +50,28 @@ PASS freq over time draws boxes across the section with a key and a missing note
 PASS freq over time gives sources looks that do not rely on color
 PASS freq over time leaves out sources the student unchecked
 PASS freq over time covers a run of sections or the whole song
+PASS holistic stage places sources by distance and stereo position
+PASS holistic stage scales stereo position by the stage width at each depth
+PASS holistic stage notes sources missing only one value, and builds one figure per section
+PASS holistic stage keeps a long name inside the front edge and in draw.io
 PASS drawio merges a centered label into its box and draws dashed lines
 PASS drawio escapes text, joins lines with <br>, and draws polygons and polylines
 PASS drawio form chart keeps row labels separate and merges section names
+PASS shared figure parts: section shading keeps song position, notes wrap, figures cover runs
+PASS stereo over time merges touching spans in the same place and clips to the window
+PASS stereo over time puts left at the top and labels L / C / R and degrees
+PASS stereo over time draws bands across the section with a key, section bar and missing note
+PASS stereo over time tells sources apart without color and labels bands without collisions
+PASS stereo over time can stack one panel per tier
+PASS stereo over time covers a run of sections or the whole song
+PASS stereo over time slants a band where the image moves
 PASS export makes file names safe on Windows and macOS
 PASS export asks for a saved project first
+PASS report encodes base64 with padding and any bytes
+PASS report reads a figure's heading and size from its SVG
+PASS report shows every figure in course order, embedded, with a download button
+PASS report says so when there are no figures
+PASS report orders every kind of figure the panel exports
 PASS editor arc maps angles both ways
 PASS editor stereo ranges snap and keep a minimum width
 PASS editor frequency axis is logarithmic and snaps to round numbers
@@ -56,7 +83,10 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
-PASS actions export the form chart and one frequency figure per section
+PASS actions export the form chart, frequency, stereo location and holistic figures
+PASS actions export one holistic figure for a project without sections
+PASS each export rebuilds the report from every SVG in the folder
+PASS open report asks for a saved project first
 PASS panel draws a populated project (20 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
 PASS panel reads the project it shows

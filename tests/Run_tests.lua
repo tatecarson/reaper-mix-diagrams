@@ -93,6 +93,154 @@ end)
 
 test('entry script parses', function() assert(loadfile(bundle .. 'MUS109_Mix_Diagrams.lua')) end)
 
+-- ---------------------------------------------------------------- Check Setup action
+
+local check_dir = testdir .. 'tmp/check/'
+real.RecursiveCreateDirectory(check_dir, 0)
+
+local function read_file(path)
+  local f = io.open(path, 'rb')
+  if not f then return nil end
+  local text = f:read('a')
+  f:close()
+  return text
+end
+
+local function put_file(path, text)
+  local f = assert(io.open(path, 'wb'))
+  f:write(text)
+  f:close()
+end
+
+-- Run the action against a fake reaper table that records the message box and console
+-- instead of showing them. opts: overrides, hide, dir, tmp, project (path of the saved project).
+local function run_check(opts)
+  opts = opts or {}
+  local shown = { boxes = 0, console = '' }
+  local over = {
+    MB = function(text) shown.boxes, shown.box = shown.boxes + 1, text return 1 end,
+    ShowConsoleMsg = function(text) shown.console = shown.console .. text end,
+    ClearConsole = function() end,
+    EnumProjects = function() return 'proj', opts.project or '' end,
+  }
+  for k, v in pairs(opts.overrides or {}) do over[k] = v end
+  MIX_CHECK_SETUP = { reaper = fake(over, opts.hide), dir = opts.dir or bundle, tmp = opts.tmp or check_dir }
+  local ok, report = pcall(dofile, bundle .. 'MUS109_Check_Setup.lua')
+  MIX_CHECK_SETUP = nil
+  if not ok then error(report, 0) end
+  assert(shown.boxes == 1 and shown.box == report.box and shown.console == report.text .. '\n')
+  local by = {}
+  for _, c in ipairs(report.checks) do by[c.name] = c end
+  return report, by
+end
+
+local HELPER = 'ReaImGui helper file (imgui.lua)'
+
+test('check setup passes on this REAPER and reports versions to paste', function()
+  local report = run_check()
+  assert(report.ok and report.failures == 0, report.text)
+  assert(report.text:find(real.GetAppVersion(), 1, true) and report.text:find(real.GetOS(), 1, true))
+  assert(report.text:find(setup.reaimgui_version(real), 1, true) and report.text:find('RESULT: PASS', 1, true))
+  assert(not io.open(check_dir .. 'MUS109_write_test.tmp'), 'write test left its file behind')
+end)
+
+test('check setup tells a student without ReaImGui what to do', function()
+  local report, by = run_check({ hide = { '^ImGui_', '^ReaPack_' } })
+  assert(not report.ok and report.failures == 1, report.text)
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.help == 'Step 1: install ReaPack')
+  assert(by[HELPER].status == 'SKIP' and report.box:find('ReaImGui: not installed', 1, true))
+  assert(report.box:find('docs/INSTALL.md', 1, true) and report.box:find('Tate', 1, true))
+  local _, with_reapack = run_check({ hide = { '^ImGui_' }, overrides = { ReaPack_BrowsePackages = function() end } })
+  assert(with_reapack.ReaImGui.help == 'Step 2: install ReaImGui with ReaPack')
+end)
+
+test('check setup reports old installs, each on its own line', function()
+  local report, by = run_check({ overrides = {
+    GetAppVersion = function() return '6.83/win64' end,
+    GetOS = function() return 'Win64' end,
+    ImGui_GetVersion = function() return '1.91', 19100, '0.9.3.3' end,
+  } })
+  assert(report.failures == 2, report.text)
+  assert(by['REAPER version'].status == 'FAIL' and by['REAPER version'].fix:find('reaper.fm'))
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.detail:find('0.9.3.3', 1, true))
+  assert(report.text:find('Computer: Windows', 1, true) and report.box:find('Ctrl+A', 1, true))
+end)
+
+test('check setup catches a missing or broken imgui.lua', function()
+  local function with_builtin(folder)
+    local _, by = run_check({ overrides = { ImGui_GetBuiltinPath = function() return folder end } })
+    return by[HELPER]
+  end
+  local c = with_builtin(check_dir .. 'nowhere')
+  assert(c.status == 'FAIL' and c.detail:find('not found', 1, true) and c.fix)
+  put_file(check_dir .. 'imgui.lua', 'return function( -- cut off')
+  c = with_builtin(check_dir)
+  assert(c.status == 'FAIL' and c.detail:find('does not load', 1, true), c.detail)
+  os.remove(check_dir .. 'imgui.lua')
+end)
+
+test('check setup names missing and damaged tool files', function()
+  local partial = check_dir .. 'partial/'
+  real.RecursiveCreateDirectory(partial, 0)
+  local names = { 'MUS109_Mix_Diagrams.lua', 'setup_check.lua', 'ui.lua' }
+  for _, name in ipairs(names) do put_file(partial .. name, read_file(bundle .. name)) end
+  put_file(partial .. 'model.lua', '')
+  local report, by = run_check({ dir = partial })
+  local c = by['Mix Diagrams files']
+  assert(c.status == 'FAIL' and c.detail:find('actions.lua', 1, true), report.text)
+  assert(c.detail:find('damaged: model.lua', 1, true), c.detail)
+
+  os.remove(partial .. 'setup_check.lua')
+  report, by = run_check({ dir = partial })
+  assert(by['Version checks'].status == 'FAIL' and by['Mix Diagrams files'].detail:find('setup_check.lua', 1, true))
+  for _, name in ipairs({ 'MUS109_Mix_Diagrams.lua', 'ui.lua', 'model.lua' }) do os.remove(partial .. name) end
+end)
+
+-- The action finds the tool's files by reading dofile lines, so every load must name its file there.
+test('check setup can see every file the tool loads', function()
+  local i = 0
+  real.EnumerateFiles(bundle, -1)
+  while true do
+    local name = real.EnumerateFiles(bundle, i)
+    if not name then break end
+    if name:match('%.lua$') and name ~= 'MUS109_Check_Setup.lua' then
+      for line in io.lines(bundle .. name) do
+        if not line:match('^%s*%-%-') and line:find('dofile%s*%(') then
+          assert(line:find("'[%w_%-]+%.lua'"), name .. ' has a dofile without a file name: ' .. line)
+        end
+      end
+    end
+    i = i + 1
+  end
+  assert(i > 10, 'listed no files')
+end)
+
+test('check setup tests saving in the project folder, or a temporary one', function()
+  local _, by = run_check({ project = check_dir .. 'song.rpp' })
+  assert(by['Saving files'].status == 'PASS' and by['Saving files'].detail:find('project folder', 1, true))
+  _, by = run_check({ project = check_dir .. 'nowhere/song.rpp' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].fix:find('Save project as', 1, true))
+  _, by = run_check({ tmp = check_dir .. 'nowhere' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].detail:find('temporary folder', 1, true))
+end)
+
+test('check setup points at headings that are in INSTALL.md', function()
+  local headings = {}
+  for line in io.lines(bundle .. 'docs/INSTALL.md') do
+    local h = line:match('^#+%s+(.-)%s*$')
+    if h then headings[h] = true end
+  end
+  local n = 0
+  local source = read_file(bundle .. 'MUS109_Check_Setup.lua')
+  for _, pattern in ipairs({ "'(Step %d: [^']+)'", "'(%d%. Copy [^']+)'", "'(If you see [^']+)'", "'(Check your setup)'" }) do
+    for h in source:gmatch(pattern) do
+      n = n + 1
+      assert(headings[h], 'no heading "' .. h .. '" in INSTALL.md')
+    end
+  end
+  assert(n >= 6, 'found only ' .. n .. ' references')
+end)
+
 -- Tests can't type into the panel, so guard the one way typing broke: with
 -- InputTextFlags_EnterReturnsTrue, ImGui only hands back typed text on Enter, and the
 -- Add buttons saw an empty name.
@@ -1519,7 +1667,8 @@ end)
 test('report orders every kind of figure the panel exports', function()
   local known = {}
   for _, kind in ipairs(report.KINDS) do known[kind] = true end
-  for _, name in ipairs({ actions.FORM_FILE, actions.FREQ_PREFIX, actions.FREQ_TIME_PREFIX, actions.STEREO_PREFIX }) do
+  for _, name in ipairs({ actions.FORM_FILE, actions.FREQ_PREFIX, actions.FREQ_TIME_PREFIX,
+                          actions.HOLISTIC_PREFIX, actions.STEREO_PREFIX }) do
     assert(known[name], 'report.KINDS is missing ' .. name)
   end
 end)
@@ -1859,7 +2008,7 @@ local function file_text(path)
   return t
 end
 
-in_scratch_project('actions export the form chart, frequency and stereo location figures', function(proj)
+in_scratch_project('actions export the form chart, frequency, stereo location and holistic figures', function(proj)
   local r = real
   local dir = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER
   r.RecursiveCreateDirectory(dir, 0)
@@ -1938,6 +2087,47 @@ in_scratch_project('actions export the form chart, frequency and stereo location
   assert(file_text(dir .. sep .. 'Frequency over time 01 Intro.svg'), 'a stereo export leaves the frequency figures')
   ok, msg = actions.export_stereo(r, proj, { cover = 'range', from = 2, to = 2 })
   assert(ok and file_text(dir .. sep .. 'Stereo location - Chorus.drawio'), msg)
+
+  -- Holistic environment: one sound stage per section. Nothing has a distance yet.
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.files == 2 * #export.FORMATS and msg:find('Saved 2 holistic environment figures', 1, true), msg)
+  assert(msg:find('No stereo position or distance set yet for: Vocals (Intro, Chorus); Bass (Intro, Chorus); Pad (Chorus)',
+    1, true), msg)
+  local stage = dir .. sep .. 'Holistic environment 02 Chorus'
+  assert((file_text(stage .. '.svg') or ''):find('Holistic Environment: Chorus', 1, true), 'sound stage SVG')
+  assert((file_text(stage .. '.drawio') or ''):sub(1, 7) == '<mxfile', 'sound stage .drawio')
+  assert(file_text(dir .. sep .. 'Holistic environment 01 Intro.svg'))
+
+  -- Place Vocals and Bass, rename a section and re-export: the stale figures go, the
+  -- message only names what is still unplaced, and every other figure stays.
+  for _, s in ipairs(model.read(r, proj).sources) do
+    if s.name ~= 'Pad' then model.write_attrs(r, s.states[1].item, { pan_l = -5, pan_r = 5, distance = 2 }) end
+  end
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Outro' })
+  ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok, msg)
+  assert(#info.missing == 1 and info.missing[1] == 'Pad' and msg:find('for: Pad (Outro).', 1, true), msg)
+  assert(not file_text(stage .. '.svg') and not file_text(stage .. '.drawio'), 'stale sound stage should be removed')
+  assert((file_text(dir .. sep .. 'Holistic environment 02 Outro.svg') or ''):find('>Vocals<', 1, true))
+  assert(file_text(dir .. sep .. 'Stereo location 02 Chorus.svg') and file_text(dir .. sep .. 'Frequency spectrum 02 Chorus.svg')
+    and file_text(dir .. sep .. 'Form chart.svg'), 'a holistic export leaves the other figures')
+  assert(file_text(dir .. sep .. 'notes.txt') == 'keep' and file_text(dir .. sep .. 'My own figure.svg') == 'keep')
+  assert(actions.export_stereo(r, proj))
+  assert(file_text(dir .. sep .. 'Holistic environment 02 Outro.drawio'), 'a stereo export leaves the sound stages')
+end)
+
+in_scratch_project('actions export one holistic figure for a project without sections', function(proj)
+  local r = real
+  local vocals = model.add_source(r, proj, 'Vocals')
+  model.add_state(r, vocals, 0, 30, { pan_l = -5, pan_r = 5, distance = 1 })
+  local whole = export.project_dir(r, proj) .. export.sep(r) .. export.FOLDER .. export.sep(r)
+    .. 'Holistic environment - whole song.svg'
+  os.remove(whole) -- tests/tmp/Diagrams outlives a run
+  local ok, msg, info = actions.export_holistic(r, proj)
+  assert(ok and msg == 'Saved 1 holistic environment figure to the Diagrams folder.', msg)
+  assert(#info.files == #export.FORMATS and #info.missing == 0)
+  assert((file_text(whole) or ''):find('Holistic Environment: Whole song', 1, true), 'whole-song sound stage')
 end)
 
 in_scratch_project('each export rebuilds the report from every SVG in the folder', function(proj)
