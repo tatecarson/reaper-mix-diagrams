@@ -70,11 +70,34 @@ function M.diagram_dir(r, proj)
   return dir
 end
 
--- Delete files this tool wrote earlier for one diagram kind (names starting with
--- prefix, in a format we write), so a renamed or deleted section leaves no stale figure.
--- rest, if given, is a Lua pattern the rest of the name must match (e.g. '^ %d%d ' for
--- numbered per-section figures only).
-function M.clear(r, dir, prefix, rest)
+-- Every file this tool writes ends in a signature: an XML comment holding a checksum of
+-- the file's name and everything before the comment. A file is still the tool's own only
+-- if the checksum matches, so a renamed copy, an edited figure and anything another app
+-- has saved all read as the student's. So do figures from before files were signed: there
+-- is no telling whether a student changed one.
+local SIGNATURE = '<!-- MUS 109 Mix Diagrams %016x -->\n'
+local SIGNATURE_LENGTH = #SIGNATURE:format(0)
+
+-- FNV-1a, 64-bit (Lua integers wrap around).
+local function checksum(s)
+  local h = 0xcbf29ce484222325
+  for i = 1, #s do h = (h ~ s:byte(i)) * 0x100000001b3 end
+  return h
+end
+
+-- text with its signature added. name is the file name, with extension.
+function M.sign(name, text) return text .. SIGNATURE:format(checksum(name .. '\n' .. text)) end
+
+-- Whether a file called name, holding text, is exactly as this tool wrote it.
+function M.is_own(name, text)
+  local body = text:sub(1, -SIGNATURE_LENGTH - 1)
+  return #text > SIGNATURE_LENGTH and M.sign(name, body) == text
+end
+
+-- Delete the numbered per-section figures ('<prefix> NN <section>') this tool wrote
+-- earlier for one diagram kind, so a renamed or deleted section leaves no stale figure.
+-- Files that aren't the tool's own (see is_own) stay, whatever they are called.
+function M.clear_numbered(r, dir, prefix)
   local doomed, i = {}, 0
   -- EnumerateFiles caches each folder's listing; index -1 forces a fresh read, or files
   -- written since the last call (by the previous export) would be missed.
@@ -82,29 +105,34 @@ function M.clear(r, dir, prefix, rest)
   while true do
     local name = r.EnumerateFiles(dir, i)
     if not name then break end
-    for _, f in ipairs(M.FORMATS) do
-      if name:sub(1, #prefix) == prefix and name:sub(-(#f.ext + 1)) == '.' .. f.ext
-        and (not rest or name:sub(#prefix + 1):match(rest)) then
-        doomed[#doomed + 1] = name
+    if name:sub(1, #prefix) == prefix and name:sub(#prefix + 1):match('^ %d%d+ ') then
+      for _, f in ipairs(M.FORMATS) do
+        if name:sub(-(#f.ext + 1)) == '.' .. f.ext then doomed[#doomed + 1] = name end
       end
     end
     i = i + 1
   end
-  for _, name in ipairs(doomed) do os.remove(dir .. M.sep(r) .. name) end
-  return #doomed
+  for _, name in ipairs(doomed) do
+    local path = dir .. M.sep(r) .. name
+    local file = io.open(path, 'rb')
+    local text = file and file:read('a')
+    if file then file:close() end
+    if text and M.is_own(name, text) then os.remove(path) end
+  end
 end
 
--- Write one doc in every format. base is a file name without extension (already safe).
--- Returns the list of paths written, or nil and an error.
+-- Write one doc in every format, signed. base is a file name without extension (already
+-- safe). Returns the list of paths written, or nil and an error.
 function M.write_doc(r, dir, base, doc)
   local written = {}
   for _, f in ipairs(M.FORMATS) do
-    local path = dir .. M.sep(r) .. base .. '.' .. f.ext
+    local name = base .. '.' .. f.ext
+    local path = dir .. M.sep(r) .. name
     local ok, text = pcall(f.render, doc)
     if not ok then return nil, tostring(text) end
     local file, err = io.open(path, 'wb')
     if not file then return nil, err end
-    file:write(text)
+    file:write(M.sign(name, text))
     file:close()
     written[#written + 1] = path
   end
@@ -116,7 +144,7 @@ end
 -- are skipped.
 function M.read_figures(r, dir)
   local names, i = {}, 0
-  r.EnumerateFiles(dir, -1) -- as in M.clear: the listing is cached until this
+  r.EnumerateFiles(dir, -1) -- as in clear_numbered: the listing is cached until this
   while true do
     local name = r.EnumerateFiles(dir, i)
     if not name then break end

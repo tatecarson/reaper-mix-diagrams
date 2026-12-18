@@ -1992,6 +1992,17 @@ test('export makes file names safe on Windows and macOS', function()
   assert(utf8.len(long) and utf8.len(long) <= export.MAX_NAME, 'cut on a character boundary')
 end)
 
+test('export recognizes its own files by name and contents', function()
+  local name, body = 'Form chart.svg', '<svg>\n</svg>\n'
+  local signed = export.sign(name, body)
+  assert(signed:sub(1, #body) == body and signed:match('\n<!%-%- MUS 109 Mix Diagrams %x+ %-%->\n$'), signed)
+  assert(export.is_own(name, signed))
+  assert(not export.is_own('Form chart edited.svg', signed), 'a renamed copy')
+  assert(not export.is_own(name, (signed:gsub('<svg>', '<svg >'))), 'an edited file')
+  assert(not export.is_own(name, (signed:gsub('\n', '\r\n'))) and not export.is_own(name, signed .. '\n'), 'saved by another app')
+  assert(not export.is_own(name, body) and not export.is_own(name, ''), 'an unsigned file')
+end)
+
 test('export asks for a saved project first', function()
   local unsaved = {}
   local fake = setmetatable({ EnumProjects = function(i) if i == 0 then return unsaved, '' end end },
@@ -2898,6 +2909,135 @@ in_scratch_project('actions export all follows the saved choices and survives a 
   assert(a == false and b:find('Form chart: Something went wrong', 1, true) and c.figures == 6, tostring(b))
 end)
 
+-- Exporting again removes the tool's own out-of-date figures and nothing else (mix-7go.19,
+-- mix-t3y). Every diagram goes through export_all into a folder of its own, the way the
+-- instructor's batch export runs them. fn gets a table of helpers.
+local function with_exported_figures(name, fn)
+  in_scratch_project(name, function(proj)
+    local r, sep = real, export.sep(real)
+    local dir = ('%scleanup-%s-%d'):format(tmpdir, name:gsub('%W+', '-'):sub(1, 40), os.time())
+    local x = { dir = dir, kinds = {} }
+    for _, e in ipairs(actions.EXPORTS) do
+      if e.name ~= 'Form chart' then x.kinds[#x.kinds + 1] = e.name end
+    end
+    local vocals = model.add_source(r, proj, 'Vocals')
+    model.add_state(r, vocals, 0, 60, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5, distance = 2, dynamic = 'f' })
+    for i, s in ipairs({ 'Intro', 'Verse', 'Outro' }) do model.add_section(r, proj, s, (i - 1) * 20, i * 20) end
+    assert(actions.create_contour(r, proj))
+    function x.path(file) return dir .. sep .. file end
+    function x.read(file) return file_text(x.path(file)) end
+    function x.write(file, text) write_bytes(x.path(file), text) end
+    function x.cover(cover)
+      for _, key in ipairs({ 'freq_time', 'stereo_time', 'loudness', 'contour' }) do
+        model.set_setting(r, proj, key .. '_cover', cover)
+      end
+    end
+    function x.export()
+      local ok, msg, info = actions.export_all(r, proj, { dir = dir })
+      assert(ok, msg)
+      for _, res in ipairs(info.results) do assert(not res.skipped, res.name .. ' was skipped') end
+    end
+    -- Each kind's numbered figures are exactly these ('01 Intro', ...), in both formats.
+    function x.numbered(...)
+      local want = table.concat({ ... }, ', ')
+      for _, kind in ipairs(x.kinds) do
+        for _, f in ipairs(export.FORMATS) do
+          local got = {}
+          r.EnumerateFiles(dir, -1)
+          for i = 0, math.huge do
+            local file = r.EnumerateFiles(dir, i)
+            if not file then break end
+            local rest = file:sub(1, #kind) == kind and file:sub(#kind + 1):match('^ (%d.*)%.' .. f.ext .. '$')
+            if rest then got[#got + 1] = rest end
+          end
+          table.sort(got)
+          assert(table.concat(got, ', ') == want,
+            ('%s .%s: expected "%s", got "%s"'):format(kind, f.ext, want, table.concat(got, ', ')))
+        end
+      end
+    end
+    x.cover('sections')
+    x.export()
+    x.numbered('01 Intro', '02 Verse', '03 Outro')
+    fn(x, proj, r)
+  end)
+end
+
+with_exported_figures('exporting again keeps renamed copies of every figure', function(x, proj, r)
+  x.cover('song')
+  x.export() -- holistic and spectrum have no whole-song figure; their numbered ones are rewritten
+  local originals = { 'Form chart' }
+  for _, kind in ipairs(x.kinds) do
+    originals[#originals + 1] = kind .. ' 01 Intro'
+    if x.read(kind .. ' - whole song.svg') then originals[#originals + 1] = kind .. ' - whole song' end
+  end
+  assert(#originals == 1 + 6 + 4, 'figures to copy: ' .. #originals)
+  local kept = {}
+  local function keep(file, text) x.write(file, text); kept[file] = text end
+  for _, base in ipairs(originals) do
+    for _, f in ipairs(export.FORMATS) do
+      local text = assert(x.read(base .. '.' .. f.ext), base)
+      keep(base .. ' copy.' .. f.ext, text) -- duplicated, not changed yet
+      keep(base .. ' edited.' .. f.ext, (text:gsub('Vocals', 'Lead vocal')))
+    end
+  end
+  -- A copy that looks just like a numbered figure: only what is inside tells them apart.
+  for _, kind in ipairs(x.kinds) do keep(kind .. ' 09 Bridge.drawio', x.read(kind .. ' 01 Intro.drawio')) end
+  local function check(when)
+    for file, text in pairs(kept) do assert(x.read(file) == text, file .. ' was lost ' .. when) end
+  end
+  x.export()
+  check('by a whole-song export')
+  x.cover('sections')
+  x.export()
+  check('by a per-section export')
+  for _, s in ipairs({ 3, 2, 1 }) do model.delete_section(r, proj, model.read(r, proj).sections[s]) end
+  x.export()
+  check('after the sections were deleted')
+end)
+
+with_exported_figures('exporting again removes out-of-date numbered figures', function(x, proj, r)
+  local function section(i) return model.read(r, proj).sections[i] end
+  x.cover('song')
+  x.export()
+  x.cover('range')
+  x.export()
+  x.cover('sections')
+  model.update_section(r, proj, section(2), { name = 'Chorus' })
+  x.export()
+  x.numbered('01 Intro', '02 Chorus', '03 Outro')
+  -- Swapping two names is what reordering does to the files.
+  model.update_section(r, proj, section(1), { name = 'Chorus' })
+  model.update_section(r, proj, section(2), { name = 'Intro' })
+  x.export()
+  x.numbered('01 Chorus', '02 Intro', '03 Outro')
+  model.delete_section(r, proj, section(1))
+  x.export()
+  x.numbered('01 Intro', '02 Outro')
+  model.delete_section(r, proj, section(2))
+  model.delete_section(r, proj, section(1))
+  x.export()
+  x.numbered()
+  for _, kind in ipairs(x.kinds) do assert(x.read(kind .. ' - whole song.svg'), kind .. ': whole-song figure') end
+  for _, kind in ipairs({ 'Frequency over time', 'Stereo location', 'Loudness balance', 'Dynamic contour' }) do
+    assert(x.read(kind .. ' - Intro to Outro.drawio'), kind .. ': the chosen-sections figure stays')
+  end
+end)
+
+with_exported_figures('exporting again keeps figures it cannot be sure it wrote', function(x, proj, r)
+  -- Edited under its own name, then its section is renamed.
+  local edited = x.read('Frequency spectrum 02 Verse.drawio'):gsub('Vocals', 'Lead vocal')
+  x.write('Frequency spectrum 02 Verse.drawio', edited)
+  -- A figure from before files were signed, whose section has since been renamed.
+  local old = x.read('Holistic environment 01 Intro.svg'):gsub('<!%-%-.-%-%->\n', '')
+  x.write('Holistic environment 04 Old name.svg', old)
+  model.update_section(r, proj, model.read(r, proj).sections[2], { name = 'Chorus' })
+  x.export()
+  assert(x.read('Frequency spectrum 02 Verse.drawio') == edited, 'the edited figure was lost')
+  assert(not x.read('Frequency spectrum 02 Verse.svg'), 'its untouched .svg is still out of date')
+  assert(x.read('Holistic environment 04 Old name.svg') == old, 'the unsigned figure was lost')
+end)
+
 local batch = dofile(bundle .. 'batch_export.lua')
 
 test('batch export strips audio and FX from the copy it opens', function()
@@ -3043,8 +3183,13 @@ test('batch export regenerates every submission without touching the students\' 
   assert(said[#said]:find('Exported 4 of 6 projects (36 figures)', 1, true), said[#said])
   write_file('batch-summary.txt', summary)
 
-  -- Running again writes into the same folders instead of making more.
+  -- Running again writes into the same folders instead of making more, and keeps a copy the
+  -- instructor marked up there.
+  write_bytes(at('Alice/Diagrams/Form chart graded.drawio'), 'graded')
+  write_bytes(at('Alice/Diagrams/Stereo location 01 Intro graded.svg'), 'graded')
   report = run_script(chooser)
+  assert(file_text(at('Alice/Diagrams/Form chart graded.drawio')) == 'graded'
+    and file_text(at('Alice/Diagrams/Stereo location 01 Intro graded.svg')) == 'graded', 'a marked-up copy was lost')
   assert(report.projects[1].diagrams:gsub('\\', '/') == 'Alice/Diagrams', report.projects[1].diagrams)
   assert(report.projects[2].diagrams:gsub('\\', '/') == 'Bob/Bob final/Diagrams (regenerated)', report.projects[2].diagrams)
   assert(not file_text(at('Bob/Bob final/Diagrams (regenerated 2)/Form chart.svg')))
