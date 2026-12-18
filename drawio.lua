@@ -64,6 +64,9 @@ local function stroke_parts(s, default_stroke)
       for i, v in ipairs(s.dash) do t[i] = num(v) end
       return t
     end)(), ' ') },
+    -- Without this draw.io multiplies the pattern by the stroke width, so thick lines
+    -- would get longer dashes than in the SVG.
+    { 'fixDash', stroke and s.dash and 1 },
   }
 end
 

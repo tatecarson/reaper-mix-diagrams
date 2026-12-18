@@ -1159,7 +1159,7 @@ test('drawio merges a centered label into its box and draws dashed lines', funct
     .. 'fontColor=#000000;labelBackgroundColor=#ffffff;" vertex="1" parent="1">\n'
     .. '          <mxGeometry x="10" y="10" width="80" height="30" as="geometry" />\n        </mxCell>'
   assert(out:find(box, 1, true), out)
-  local line = '<mxCell id="c3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#999999;dashed=1;dashPattern=3 3;" edge="1" parent="1">\n'
+  local line = '<mxCell id="c3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#999999;dashed=1;dashPattern=3 3;fixDash=1;" edge="1" parent="1">\n'
     .. '          <mxGeometry relative="1" as="geometry">\n'
     .. '            <mxPoint x="0" y="50" as="sourcePoint" />\n'
     .. '            <mxPoint x="200" y="50" as="targetPoint" />\n'
@@ -1168,6 +1168,23 @@ test('drawio merges a centered label into its box and draws dashed lines', funct
   assert(not out:find('id="c4"', 1, true), 'the label should not also be its own cell')
   assert(out:find('<diagram id="mus109" name="T &amp; &quot;x&quot;">', 1, true))
   assert(out:find('pageWidth="200" pageHeight="100" background="#ffffff"', 1, true))
+end)
+
+test('drawio keeps dash lengths the same at every stroke width, as the SVG does', function()
+  for _, w in ipairs({ 1, 1.5, 3.5 }) do
+    local doc = { width = 100, height = 100, shapes = {
+      { kind = 'line', x1 = 0, y1 = 5, x2 = 90, y2 = 5, dash = { 8, 4 }, stroke_width = w },
+      { kind = 'polyline', points = { 0, 0, 10, 10, 20, 0 }, dash = { 8, 4 }, stroke_width = w },
+      { kind = 'rect', x = 0, y = 0, w = 9, h = 9, stroke = '#000000', dash = { 8, 4 }, stroke_width = w, pattern = 'hatch' },
+      { kind = 'polygon', points = { 0, 0, 9, 0, 9, 9 }, stroke = '#000000', dash = { 8, 4 }, stroke_width = w },
+    } }
+    local _, fixed = drawio.render(doc):gsub('dashPattern=8 4;fixDash=1;', '')
+    assert(fixed == 4, ('%g px: %d of 4 shapes have fixed dashes'):format(w, fixed))
+    local _, same = svg.render(doc):gsub('stroke%-dasharray="8[ ,]4"', '')
+    assert(same >= 4, 'the SVG writes the same lengths, got ' .. same)
+  end
+  local solid = drawio.render({ width = 10, height = 10, shapes = { { kind = 'line', x1 = 0, y1 = 0, x2 = 9, y2 = 9 } } })
+  assert(not solid:find('fixDash', 1, true), 'solid lines need no dash style')
 end)
 
 test('drawio escapes text, joins lines with <br>, and draws polygons and polylines', function()
