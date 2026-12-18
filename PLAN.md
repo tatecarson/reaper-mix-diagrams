@@ -7,7 +7,7 @@ A REAPER script for MUS 109 (Musicianship II). Students annotate a finished ster
 - **Input:** finished stereo mixes (WAV/FLAC), analyzed by ear. The tool records what students hear and doesn't read track pan/EQ settings.
 - **Export:** SVG for Word, `.drawio` for editing in draw.io, and an `index.html` page with PNG downloads (Google Docs can't import SVG).
 - **v1 diagrams:** form/arrangement chart, frequency spectrum (snapshot and over time), holistic environment, stereo location graph.
-- **Later:** dynamic contour with RDL (plus optional measured LUFS overlay), pitch area graph (Fig 7.5), and an instructor mode that regenerates diagrams from a submitted `.rpp`.
+- **Later:** dynamic contour with RDL (plus optional measured LUFS overlay) and an instructor mode that regenerates diagrams from a submitted `.rpp`.
 - **UI toolkit: ReaImGui** (chosen 2026-11-14). Exported diagrams are the same with any UI toolkit. ReaImGui gives the panel real text fields, dropdowns, tables, tooltips, docking and HiDPI text without hand-rolling widgets, as ADR Cue's `adr_text.lua` had to.
   - Pin the ReaImGui **0.10 API**: `package.path = reaper.ImGui_GetBuiltinPath() .. '/?.lua'` then `require 'imgui' '0.10'`. The latest release is v0.10.0.5 (2026-04-16, checked through the GitHub API on 2026-11-14), and 0.10 renamed and moved several functions (fonts, `ChildFlags_Borders`, item flags). The minimum supported ReaImGui is 0.10. Newer ReaImGui keeps running 0.10-API code through its shim.
   - Install: students use their own PCs, on macOS and Windows (decided 2026-11-14), and install ReaPack and then ReaImGui from the default ReaTeam Extensions repo themselves. Fallback: the release ZIP includes per-platform ReaImGui binaries (LGPL-3.0, so redistribution is allowed with license and source link) plus steps to copy them into `UserPlugins/` and restart REAPER. Cover macOS Gatekeeper and Apple Silicon vs Intel.
@@ -25,7 +25,6 @@ Course site: `~/course_websites/s-26-mus-109-musicianship-II/content/`
 - `lectures/week-6/moylan-6/InYourEyesAnalysis.drawio.png`: frequency spectrum over measures, with a key.
 - `lectures/week-9/space-2/f8.4.png`, `f8.5.png`: stereo location axis in degrees and the two-tier stereo imaging graph.
 - `lectures/week-12/loudness/dynamic-contour-graph.png`: program dynamic contour with RDL.
-- `lectures/week-7/7-moylan-recording-analysis/fig7.5.png`: pitch area graph.
 - `assignments/final-paper.md`: requires at least 4 diagrams in at least 3 types (frequency plot, holistic sound stage, stereo image graph, loudness graph), plus the REAPER file.
 
 ## Data model (REAPER-native)
@@ -76,7 +75,7 @@ Layouts emit a neutral shape list (rect, line, text, polygon). Each output forma
 - **P1, before the semester:** model, panel, form chart, both frequency spectrum diagrams, SVG and draw.io export.
 - **P2, before the week 8 space lectures:** holistic environment, stereo location graph, HTML/PNG report.
 - **P3, by week 12 (loudness):** dynamic contour, RDL, optional measured short-term LUFS overlay.
-- **P4:** pitch area graph and instructor regeneration mode.
+- **P4:** instructor regeneration mode.
 
 ## Open questions
 
