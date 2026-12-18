@@ -236,7 +236,7 @@ function M.new(r, ImGui, ctx, opts)
       draw_source_table()
     end
     ImGui.Spacing(ctx)
-    ImGui.TextDisabled(ctx, 'To mark when a source plays: select its track, drag across that time, then Insert > Empty item.')
+    ImGui.TextWrapped(ctx, 'To mark when a source plays, use step 1, "Mark when a source plays", on the Space, Frequency or Loudness tab: drag a time selection, then click "plays in the time selection".')
     draw_confirm_remove()
   end
 
@@ -339,7 +339,7 @@ function M.new(r, ImGui, ctx, opts)
 
   local function draw_sections_tab()
     draw_song_settings()
-    export_row('Export form chart', 'Saves the form chart as an SVG in a Diagrams folder next to this project.',
+    export_row('Export form chart', 'Saves to the Diagrams folder as "Form chart …": an SVG for Word and a .drawio file for editing.',
       function() return actions.export_form(r, proj) end)
     ImGui.Separator(ctx)
     draw_add_section()
