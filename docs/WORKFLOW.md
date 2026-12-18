@@ -25,7 +25,7 @@ Read the assignment page on the course site for the full instructions and rubric
 | Holistic sound stage | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Stereo, Distance |
 | Loudness graph | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Dynamic |
 
-The two frequency figures count as **one** type. The form chart is not on the list of types, so don't count on it as one of your three unless your instructor says you can.
+The two frequency figures count as **one** type. The form chart counts as a type too.
 
 Diagrams should help you compare recordings and support your argument. Pick the ones that show your point.
 
@@ -189,5 +189,3 @@ Your notes in the panel give you the numbers for both.
 - [ ] You give timestamps for the sounds you describe.
 - [ ] Your recordings are uncompressed.
 - [ ] You have the `.rpp` file for every recording.
-
-The `.rpp` file does not contain your audio. Keep the audio file in the same folder as the project.
