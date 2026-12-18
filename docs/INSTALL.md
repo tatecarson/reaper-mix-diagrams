@@ -71,7 +71,7 @@ Quit REAPER and open it again. ReaImGui only loads when REAPER starts.
 ## Step 4: load and run MUS 109 Mix Diagrams
 
 1. Unzip the MUS 109 Mix Diagrams download. You get a folder that contains `MUS109_Mix_Diagrams.lua` and several other `.lua` files.
-2. Move that whole folder somewhere it will stay. A good place is the **Scripts** folder inside REAPER's resource folder (**Options > Show REAPER resource path in explorer/finder...**, then open **Scripts**). Keep all the `.lua` files together in one folder. The tool needs every one of them, and it looks for them next to `MUS109_Mix_Diagrams.lua`.
+2. Move that whole folder somewhere it will stay. A good place is the **Scripts** folder inside REAPER's resource folder (**Options > Show REAPER resource path in explorer/finder...**, then open **Scripts**). Keep all the `.lua` files, and `mus109_dynamic_contour.jsfx`, together in one folder. The tool needs every one of them, and it looks for them next to `MUS109_Mix_Diagrams.lua`.
 3. In REAPER, choose **Actions > Show action list...**.
 4. Click **New action...** at the bottom of the action list and choose **Load ReaScript...**.
 5. Go to the folder from step 2, select `MUS109_Mix_Diagrams.lua`, and click **Open**. The tool now appears in the action list as **Script: MUS109_Mix_Diagrams.lua**.

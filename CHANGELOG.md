@@ -10,7 +10,9 @@ The first version of MUS 109 Mix Diagrams.
 - Sections are REAPER regions, sources are tracks in an ANALYSIS folder, tiers are folders inside it, and spans are empty items.
 - Mark a span from the time selection, or split one at the edit cursor. Edit several selected spans at once.
 - Stereo position and width on an arc, with gradual pans. Distance, frequency range, density and dynamic level.
-- A live preview of the figure beside the controls on the Space and Frequency tabs.
+- A live preview of the figure beside the controls on the Space, Frequency and Loudness tabs (both Loudness inner tabs).
+- **Carry** button in step 1 of the Space, Frequency and Loudness tabs: copies the sources still playing at the end of a section into the next one, as one undo step.
+- **Open Diagrams folder** and **Open report** buttons at the bottom of every tab.
 - Each change is one undo step.
 - A startup check for REAPER 7 and ReaImGui 0.10, with install steps if either is missing.
 
@@ -26,8 +28,16 @@ The first version of MUS 109 Mix Diagrams.
 - Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures, and by line style and labels on the lines in the loudness balance graph.
 - Tier panels, source selection, and time or measure labels.
 - Export to SVG and draw.io, in a Diagrams folder next to the project.
+- Report page (`Diagrams/index.html`): every exported figure with its caption and a **Download PNG** button, for Google Docs.
+- Exporting again removes only the tool's own out-of-date figures. A renamed copy, such as `Form chart edited.drawio`, is kept. A figure edited and kept under its original name is still replaced when that figure is exported again.
+
+### For instructors
+
+- `MUS109_Export_All_Projects.lua`: regenerates every diagram for every `.rpp` under a folder of submissions, without changing the students' files, and writes `MUS109 export summary.txt`.
 
 ### Other
+
+- **MUS 109 Check Setup** (`MUS109_Check_Setup.lua`): a week 1 check of REAPER, ReaImGui and the tool's files, with a fix and an install-guide heading for each problem.
 
 - Install guide for Mac and Windows.
 - Student workflow guide.
