@@ -2823,6 +2823,252 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   assert(ok and msg:find("The RDL isn't set yet", 1, true), msg)
 end)
 
+-- ---------------------------------------------------------------- instructor batch export
+
+local function write_bytes(path, text)
+  local f = assert(io.open(path, 'wb'))
+  f:write(text)
+  f:close()
+end
+
+local function open_tabs()
+  local n = 0
+  while real.EnumProjects(n) do n = n + 1 end
+  return n
+end
+
+test('export all lists every export action', function()
+  local listed = {}
+  for _, e in ipairs(actions.EXPORTS) do
+    assert(type(actions[e.action]) == 'function', 'no action ' .. tostring(e.action))
+    listed[e.action] = true
+  end
+  for name in pairs(actions) do
+    if name:match('^export_') and name ~= 'export_all' then assert(listed[name], name .. ' is missing from actions.EXPORTS') end
+  end
+end)
+
+in_scratch_project('actions export all follows the saved choices and survives a failing export', function(proj)
+  local r = real
+  local dir = tmpdir .. 'export-all-' .. os.time()
+  local ok, msg = actions.export_all(r, proj, { dir = dir })
+  assert(not ok and msg:find('Nothing to export', 1, true), msg)
+
+  local vocals = model.add_source(r, proj, 'Vocals')
+  local kick = model.add_source(r, proj, 'Kick', { tier = 'Drums' })
+  model.add_state(r, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5 })
+  model.add_state(r, kick, 20, 40, { pan_l = 0, pan_r = 0 })
+  model.add_section(r, proj, 'Intro', 0, 20)
+  model.add_section(r, proj, 'Verse', 20, 40)
+  local verse = model.read(r, proj).sections[2]
+  model.set_setting(r, proj, 'freq_time_cover', 'range')
+  model.set_setting(r, proj, 'freq_time_from', verse.number)
+  model.set_setting(r, proj, 'freq_time_to', verse.number)
+  model.set_setting(r, proj, 'stereo_time_cover', 'song')
+
+  local info
+  ok, msg, info = actions.export_all(r, proj, { dir = dir })
+  assert(ok, msg)
+  local sep = export.sep(r)
+  -- Form chart, 2 snapshots, the saved run of sections, the saved whole song, 2 holistic
+  -- sound stages and the loudness balance (whole song until chosen). The contour is left
+  -- out: this project has no DYNAMIC CONTOUR track.
+  assert(info.figures == 8 and #info.files == 8 * #export.FORMATS, msg)
+  assert(info.results[#info.results].skipped == 'no dynamic contour track', tostring(info.results[#info.results].skipped))
+  assert(info.dir == dir and #info.results == #actions.EXPORTS, info.dir)
+  for _, name in ipairs({ 'Form chart.svg', 'Frequency spectrum 01 Intro.svg', 'Frequency spectrum 02 Verse.drawio',
+                          'Frequency over time - Verse.svg', 'Stereo location - whole song.drawio' }) do
+    assert(file_text(dir .. sep .. name), 'missing ' .. name)
+  end
+  assert(#info.missing == 2 and info.missing[1] == 'Kick' and info.missing[2] == 'Vocals'
+    and msg:find('not set for: Kick, Vocals', 1, true), msg)
+
+  -- The panel disables an export when every source is left out of it; so does this.
+  local tracks = {}
+  for _, s in ipairs(model.read(r, proj).sources) do tracks[#tracks + 1] = s.track end
+  actions.set_in_freq_time(r, proj, tracks, false)
+  ok, msg, info = actions.export_all(r, proj, { dir = dir })
+  assert(ok and info.figures == 7 and info.results[3].skipped, msg)
+
+  local form = actions.export_form
+  actions.export_form = function() error('boom') end
+  local ran, a, b, c = pcall(actions.export_all, r, proj, { dir = dir })
+  actions.export_form = form
+  assert(ran, tostring(a))
+  assert(a == false and b:find('Form chart: Something went wrong', 1, true) and c.figures == 6, tostring(b))
+end)
+
+local batch = dofile(bundle .. 'batch_export.lua')
+
+test('batch export strips audio and FX from the copy it opens', function()
+  local rpp = table.concat({ '<REAPER_PROJECT 0.1 "7.0" 0', '  <TRACK', '    NAME Mix', '    <FXCHAIN',
+    '      <VST "VST: x" x.dll', '        AAAA', '      >', '    >', '    <ITEM', '      POSITION 0',
+    '      <SOURCE SECTION', '        <SOURCE WAVE', '          FILE "song.wav"', '        >', '      >',
+    '      <EXT', '        mus109_pan_l -5', '      >', '    >', '  >', '>', '' }, '\r\n')
+  local out, whole = batch.strip(rpp)
+  assert(whole and not out:find('SOURCE') and not out:find('FXCHAIN') and not out:find('VST') and not out:find('song.wav'), out)
+  assert(out:find('mus109_pan_l -5\r\n', 1, true) and out:find('NAME Mix', 1, true) and out:find('<ITEM', 1, true), out)
+  local _, opens = out:gsub('\n%s*<', '')
+  local _, closes = out:gsub('\n%s*>\r', '')
+  assert(closes == opens + 1, 'chunks left unbalanced')
+  assert(not select(2, batch.strip(rpp:sub(1, 60))), 'a truncated file is reported')
+end)
+
+-- A student's project as REAPER saves it, plus the things a submission tends to lack:
+-- the mix's audio file and a plugin this computer doesn't have. reference: a folder for
+-- the figures made from the project itself, titled as Fire.rpp, to compare against.
+local function student_rpp(reference)
+  local proj, before = open_scratch('student')
+  local _, path = real.EnumProjects(-1)
+  local ok, err = pcall(function()
+    local vocals = model.add_source(real, proj, 'Vocals')
+    local pad = model.add_source(real, proj, 'Pad')
+    model.add_source(real, proj, 'Unused')
+    -- A tempo, a timebase and a saved cover, so the figures depend on all of them.
+    real.SetTempoTimeSigMarker(proj, -1, 0, -1, -1, 90, 3, 4, false)
+    model.set_setting(real, proj, 'timebase', 'measures')
+    model.set_setting(real, proj, 'freq_time_cover', 'song')
+    model.add_state(real, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5 })
+    model.add_state(real, pad, 20, 40, { pan_l = -30, pan_r = 30 })
+    model.add_section(real, proj, 'Intro', 0, 20)
+    model.add_section(real, proj, 'Verse', 20, 40)
+    local named = fake({ GetProjectName = function() return 'Fire.rpp' end })
+    local ok, msg = actions.export_all(named, proj, { dir = reference })
+    assert(ok, msg)
+  end)
+  local close_err = close_scratch(proj, before)
+  assert(ok, err)
+  assert(not close_err, close_err)
+  local text, n = file_text(path):gsub('\n>%s*$', function()
+    return table.concat({ '', '  <TRACK', '    NAME Mix', '    <FXCHAIN', '      BYPASS 0 0 0',
+      '      <VST "VST3: Not Installed (Nobody)" NotInstalled.vst3 0 "" 1234 ""', '        AAAA', '      >', '    >',
+      '    <ITEM', '      POSITION 0', '      LENGTH 40', '      <SOURCE WAVE', '        FILE "missing mix.wav"',
+      '      >', '    >', '  >', '>', '' }, '\n')
+  end)
+  assert(n == 1, 'could not add the audio track')
+  return text
+end
+
+test('batch export regenerates every submission without touching the students\' files', function()
+  local sep = export.sep(real)
+  local root = tmpdir .. 'batch-' .. os.time()
+  local function at(path) return root .. sep .. path:gsub('/', sep) end
+  local originals = {}
+  local function add(path, text)
+    real.RecursiveCreateDirectory(at(path):match('^(.*)[/\\]'), 0)
+    write_bytes(at(path), text)
+    originals[path] = text
+  end
+  local rpp = student_rpp(at('reference'))
+  add('Alice/Fire.rpp', rpp)
+  add('Bob/Bob final/Song.rpp', (rpp:gsub('\r?\n', '\r\n')))
+  add('Bob/Bob final/Diagrams/Form chart.svg', 'Bob drew this')
+  add('Cara/v1.rpp', rpp)
+  add('Cara/v2.RPP', rpp)
+  add('Dan/broken.rpp', 'not a project')
+  add('Eve/empty.rpp', '<REAPER_PROJECT 0.1 "7.0" 0\n>\n')
+  add('Alice/Backups/old.rpp', rpp)
+  add('Alice/Fire-bak.rpp', rpp)
+  add('Alice/Fire.rpp-bak', rpp)
+  add('__MACOSX/Alice/._Fire.rpp', 'junk')
+  add('Frank.zip', 'PK')
+
+  local found = batch.find_projects(real, root .. sep)
+  local rels = {}
+  for _, p in ipairs(found.projects) do rels[#rels + 1] = (p.rel:gsub('\\', '/')) end
+  assert(table.concat(rels, ',') == 'Alice/Fire.rpp,Bob/Bob final/Song.rpp,Cara/v1.rpp,Cara/v2.RPP,Dan/broken.rpp,Eve/empty.rpp',
+    table.concat(rels, ','))
+  assert(#found.zips == 1 and #found.backups == 3, #found.backups .. ' backups')
+
+  local function run_script(r)
+    local report, done
+    MIX_DIAGRAMS_BATCH = { r = r, done = function(rep) report, done = rep, true end }
+    local ok, err = pcall(dofile, bundle .. 'MUS109_Export_All_Projects.lua')
+    MIX_DIAGRAMS_BATCH = nil
+    assert(ok, err)
+    assert(done, 'the script did not finish')
+    return report
+  end
+
+  -- Without a folder chooser: pick a project, go up a folder, accept, then cancel.
+  local asked, answers = {}, { 7, 6, 2 }
+  local report = run_script(fake({
+    GetUserFileNameForRead = function() return true, at('Alice/Fire.rpp') end,
+    MB = function(text) asked[#asked + 1] = text; return table.remove(answers, 1) end,
+  }, { '^JS_Dialog' }))
+  assert(report == nil and #asked == 3, 'cancel should export nothing')
+  assert(asked[2]:find(root, 1, true) and not asked[2]:find(sep .. 'Alice', 1, true), asked[2])
+  assert(asked[3]:find('Found 6 projects', 1, true), asked[3])
+  assert(not file_text(at(batch.SUMMARY_NAME)))
+
+  local tabs, current = open_tabs(), real.EnumProjects(-1)
+  local said = {}
+  local chooser = fake({
+    JS_Dialog_BrowseForFolder = function() return 1, root end,
+    MB = function(text) said[#said + 1] = text; return 1 end,
+  })
+  report = run_script(chooser)
+  assert(open_tabs() == tabs and real.EnumProjects(-1) == current, 'tabs not restored')
+  assert(#report.projects == 6 and not report.stopped, report.stopped)
+  local summary = file_text(at(batch.SUMMARY_NAME))
+  for i, want in ipairs({ true, true, true, true, false, false }) do
+    assert(report.projects[i].ok == want, report.projects[i].rel .. '\n' .. summary)
+  end
+  for path, text in pairs(originals) do assert(file_text(at(path)) == text, path .. ' was changed') end
+  assert(not file_text(at('Cara/v1.rpp-bak')) and not file_text(at('Bob/Bob final/Song.rpp-bak')), 'a backup was written')
+  local tmp = real.GetResourcePath() .. sep .. batch.TMP_NAME
+  assert(not file_text(tmp .. sep .. 'Fire.rpp') and not file_text(tmp .. sep .. 'v1.rpp'), 'temporary copy left behind')
+
+  local alice = file_text(at('Alice/Diagrams/Form chart.svg')) or ''
+  assert(alice:find('Form: Fire', 1, true) and alice:find('>Vocals<', 1, true), 'form chart titled by file name')
+  assert(file_text(at('Alice/Diagrams/Frequency over time - whole song.drawio')) and file_text(at('Alice/Diagrams/' .. batch.MARKER)))
+  assert(report.projects[1].figures == 9, summary)
+  -- The copy loses nothing the diagrams use: identical to the student's own export.
+  for _, name in ipairs({ 'Form chart', 'Frequency spectrum 01 Intro', 'Frequency spectrum 02 Verse',
+                          'Frequency over time - whole song', 'Stereo location 01 Intro', 'Stereo location 02 Verse' }) do
+    local want = file_text(at('reference/' .. name .. '.svg'))
+    assert(want and file_text(at('Alice/Diagrams/' .. name .. '.svg')) == want, name .. ' differs from the project\'s own export')
+  end
+  local ini = file_text(real.get_ini_file()) or ''
+  assert(not ini:find(batch.TMP_NAME, 1, true), 'a temporary copy is in Recent projects')
+  assert(file_text(at('Bob/Bob final/Diagrams/Form chart.svg')) == 'Bob drew this')
+  assert(file_text(at('Bob/Bob final/Diagrams (regenerated)/Form chart.svg')), summary)
+  assert(file_text(at('Cara/Diagrams - v1/Form chart.svg')) and file_text(at('Cara/Diagrams - v2/Form chart.svg')), summary)
+  assert(not file_text(at('Eve/Diagrams/' .. batch.MARKER)))
+  for _, want in ipairs({ '6 projects found: 4 exported, 2 with errors', 'Figures written: 9', 'Dynamic contour: skipped, no dynamic contour track',
+      'no frequency range for Pad (Verse)', 'Sources with no spans marked: Unused.', 'left alone',
+      'this is not a REAPER project file', 'Nothing to export', 'Frank.zip', 'Alice/Backups', 'Fire-bak.rpp' }) do
+    assert(summary:find(want, 1, true), 'summary lacks ' .. want .. '\n' .. summary)
+  end
+  assert(said[#said]:find('Exported 4 of 6 projects (36 figures)', 1, true), said[#said])
+  write_file('batch-summary.txt', summary)
+
+  -- Running again writes into the same folders instead of making more.
+  report = run_script(chooser)
+  assert(report.projects[1].diagrams:gsub('\\', '/') == 'Alice/Diagrams', report.projects[1].diagrams)
+  assert(report.projects[2].diagrams:gsub('\\', '/') == 'Bob/Bob final/Diagrams (regenerated)', report.projects[2].diagrams)
+  assert(not file_text(at('Bob/Bob final/Diagrams (regenerated 2)/Form chart.svg')))
+
+  -- If a copy gets marked as changed, closing its tab still asks nothing. (A save prompt
+  -- would stop the whole test run.)
+  local marked = 0
+  local dirtying = fake({
+    Main_openProject = function(name)
+      real.Main_openProject(name)
+      if not name:find('MUS109 empty', 1, true) then
+        local proj = real.EnumProjects(-1)
+        real.MarkProjectDirty(proj)
+        if real.IsProjectDirty(proj) ~= 0 then marked = marked + 1 end
+      end
+    end,
+  })
+  tabs = open_tabs()
+  report = batch.run(dirtying, at('Cara'))
+  assert(marked == 2, 'the copies were not marked as changed: ' .. marked)
+  assert(not report.stopped and report.projects[1].ok and report.projects[2].ok, report.stopped)
+  assert(open_tabs() == tabs and real.EnumProjects(-1) == current, 'tabs not restored after changed copies')
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),

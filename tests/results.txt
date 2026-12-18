@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 14:12
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 14:34
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -115,10 +115,14 @@ PASS each export rebuilds the report from every SVG in the folder
 PASS open report asks for a saved project first
 PASS model makes the dynamic contour track and reads its points and the RDL
 PASS actions make the contour track, set the RDL and export the contour
+PASS export all lists every export action
+PASS actions export all follows the saved choices and survives a failing export
+PASS batch export strips audio and FX from the copy it opens
+PASS batch export regenerates every submission without touching the students' files
 PASS panel draws a populated project (48 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness/Each source, Loudness/Whole track)
 PASS panel reads the project it shows
 PASS window docking is enabled
 PASS panel previews every figure
 PASS panel draws previews beside and below the steps
-PASS preview stays put when rows beside it go away (958,264; steps ended at 633.0 648.0 625.0 625.0)
+PASS preview stays put when rows beside it go away (958,264; steps ended at 633.0 625.0 625.0 625.0)

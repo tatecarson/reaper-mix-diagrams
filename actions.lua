@@ -275,8 +275,9 @@ end
 
 -- ---------------------------------------------------------------- export
 -- Exports don't change the project, so they aren't undo steps. Each returns
--- ok, message, info where info = {dir, files, missing}. Each also rebuilds the folder's
--- report page (index.html).
+-- ok, message, info where info = {dir, files, figures, missing}, plus, for figures made
+-- per section, where = {source = {figure names}} and unset = what those sources lack.
+-- Each also rebuilds the folder's report page (index.html).
 
 M.FORM_FILE = 'Form chart'
 M.FREQ_PREFIX = 'Frequency spectrum'
@@ -316,7 +317,7 @@ function M.export_form(r, proj)
   local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project))
   if not files then return false, 'Could not save the form chart: ' .. tostring(werr) end
   local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
-  return true, msg, { dir = dir, files = files, missing = {} }
+  return true, msg, { dir = dir, files = files, figures = 1, missing = {} }
 end
 
 -- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
@@ -351,7 +352,7 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
     msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
   end
   msg = with_report(r, proj, dir, msg)
-  return true, msg, { dir = dir, files = files, missing = missing }
+  return true, msg, { dir = dir, files = files, figures = #figures, missing = missing, where = where, unset = unset }
 end
 
 -- Frequency spectrum snapshots, one per section. opts.panels: 'single' or 'tiers'.
@@ -425,6 +426,135 @@ end
 function M.export_loudness(r, proj, opts)
   return export_per_section(r, proj, layout_loudness, M.LOUDNESS_PREFIX, 'loudness balance',
     'dynamic level', opts or {})
+end
+
+-- ---------------------------------------------------------------- export everything
+
+-- The export choices saved in the project, read the same way the panel reads them.
+-- setting is 'freq_panels' or 'stereo_panels'. Returns 'single' or 'tiers'.
+function M.saved_panels(r, proj, setting)
+  return model.get_setting(r, proj, setting, 'single') == 'tiers' and 'tiers' or 'single'
+end
+
+-- What an over-time figure covers. key is 'freq_time' or 'stereo_time'; the chosen run is
+-- stored by region number so it survives renames. default: the cover before the student
+-- chooses ('sections' unless given). Returns cover, from, to (indices).
+function M.saved_cover(r, proj, sections, key, default)
+  if #sections == 0 then return 'sections', 1, 0 end
+  local function index_of(name, fallback)
+    local num = model.get_setting(r, proj, key .. name, '')
+    for i, s in ipairs(sections) do if tostring(s.number) == num then return i end end
+    return fallback
+  end
+  local from = index_of('_from', 1)
+  return model.get_setting(r, proj, key .. '_cover', default or 'sections'), from, math.max(from, index_of('_to', #sections))
+end
+
+local function over_time_options(r, proj, project, key, default)
+  local cover, from, to = M.saved_cover(r, proj, project.sections, key, default)
+  return { cover = cover, from = from, to = to }
+end
+
+-- Every diagram export, in the order export_all runs them. To add a diagram, write its
+-- M.export_<name>(r, proj, opts) action and add a row here (a test fails until you do).
+--   action  : the name of the export function in this module
+--   name    : what the summary calls the figure
+--   options : optional function(r, proj, project) returning opts from the saved choices
+--   hidden  : optional source field; when every source has it, the panel disables that
+--             export, so export_all skips it
+--   skip    : optional function(r, proj, project) returning a reason to leave this figure
+--             out (something the student hasn't made), or nil
+M.EXPORTS = {
+  { action = 'export_form', name = 'Form chart' },
+  { action = 'export_frequency', name = 'Frequency spectrum',
+    options = function(r, proj) return { panels = M.saved_panels(r, proj, 'freq_panels') } end },
+  { action = 'export_frequency_time', name = 'Frequency over time', hidden = 'hide_freq_time',
+    options = function(r, proj, project) return over_time_options(r, proj, project, 'freq_time') end },
+  { action = 'export_stereo', name = 'Stereo location', hidden = 'hide_stereo_time',
+    options = function(r, proj, project)
+      local opts = over_time_options(r, proj, project, 'stereo_time')
+      opts.panels = M.saved_panels(r, proj, 'stereo_panels')
+      return opts
+    end },
+  { action = 'export_holistic', name = 'Holistic environment' },
+  { action = 'export_loudness', name = 'Loudness balance', hidden = 'hide_loudness',
+    options = function(r, proj, project)
+      local opts = over_time_options(r, proj, project, 'loudness', 'song')
+      opts.panels = M.saved_panels(r, proj, 'loudness_panels')
+      return opts
+    end },
+  { action = 'export_contour', name = 'Dynamic contour',
+    skip = function(r, proj)
+      local c = model.read_contour(r, proj)
+      if not c then return 'no dynamic contour track' end
+      if #c.points == 0 then return 'no contour drawn' end
+    end,
+    options = function(r, proj, project) return over_time_options(r, proj, project, 'contour', 'song') end },
+}
+
+local function all_hidden(sources, field)
+  for _, s in ipairs(sources) do if not s[field] then return false end end
+  return #sources > 0
+end
+
+local function run_exports(r, proj, project)
+  local info = { files = {}, figures = 0, missing = {}, results = {} }
+  local failed, seen = {}, {}
+  for _, e in ipairs(M.EXPORTS) do
+    local result = { name = e.name, action = e.action }
+    info.results[#info.results + 1] = result
+    local reason = e.skip and e.skip(r, proj, project)
+    if reason then
+      result.ok, result.skipped = true, reason
+    elseif e.hidden and all_hidden(project.sources, e.hidden) then
+      result.ok, result.skipped = true, 'every source is left out of this figure'
+    else
+      -- One diagram failing must not stop the others.
+      local ran, ok, msg, got = pcall(function()
+        return M[e.action](r, proj, e.options and e.options(r, proj, project) or nil)
+      end)
+      if not ran then ok, msg, got = false, 'Something went wrong: ' .. tostring(ok), nil end
+      result.ok, result.message = ok, msg
+      if not ok then failed[#failed + 1] = ('%s: %s'):format(e.name, msg) end
+      if got then
+        info.dir = got.dir
+        result.figures, result.missing = got.figures, got.missing
+        result.where, result.unset = got.where, got.unset
+        info.figures = info.figures + (got.figures or 0)
+        for _, path in ipairs(got.files or {}) do info.files[#info.files + 1] = path end
+        for _, name in ipairs(got.missing or {}) do
+          if not seen[name] then seen[name] = true; info.missing[#info.missing + 1] = name end
+        end
+      end
+    end
+  end
+  return info, failed
+end
+
+-- Every diagram in M.EXPORTS, using the choices saved in the project. opts.dir: write the
+-- figures there instead of the Diagrams folder next to the project. Returns ok, message,
+-- info = {dir, files, figures, missing, results = {{name, action, ok, message, skipped,
+-- figures, missing, where, unset}}}. ok is false if any diagram failed.
+function M.export_all(r, proj, opts)
+  local project = model.read(r, proj)
+  if #project.sources == 0 and #project.sections == 0 then
+    return false, 'Nothing to export: the project has no sections and no sources in an ANALYSIS folder.'
+  end
+  local outer = export.out_dir
+  export.out_dir = opts and opts.dir or outer
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then
+    export.out_dir = outer
+    return false, err
+  end
+  local ran, info, failed = pcall(run_exports, r, proj, project)
+  export.out_dir = outer
+  if not ran then return false, 'Something went wrong: ' .. tostring(info) end
+  local msg = ('Saved %d figure%s to %s.'):format(info.figures, info.figures == 1 and '' or 's',
+    opts and opts.dir or 'the Diagrams folder')
+  if #info.missing > 0 then msg = msg .. ' Some values are not set for: ' .. table.concat(info.missing, ', ') .. '.' end
+  if #failed > 0 then msg = msg .. ' Failed: ' .. table.concat(failed, ' ') end
+  return #failed == 0, msg, info
 end
 
 -- ---------------------------------------------------------------- settings
