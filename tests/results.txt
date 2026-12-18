@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 17:05
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 13:56
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -67,6 +67,7 @@ PASS preview plan places text by anchor and baseline
 PASS preview plan draws halos, bold, opacity, dashes, patterns and turned text
 PASS preview paint replays planned ops at the given corner
 PASS panel code uses only ImGui functions the 0.10 API has
+PASS preview sits beside the steps when there is room, else below
 PASS preview follows the section at the edit cursor
 PASS preview covers what the export covers
 PASS preview builds and plans every figure it offers
@@ -84,8 +85,10 @@ PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
 PASS actions export the form chart, frequency and stereo location figures
-PASS panel draws a populated project (20 frames)
+PASS panel draws a populated project (40 frames)
 PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
 PASS panel reads the project it shows
 PASS window docking is enabled
 PASS panel previews every figure
+PASS panel draws previews beside and below the steps
+PASS preview stays put when rows beside it go away (1569,175; steps ended at 550.0 565.0 542.0 542.0)

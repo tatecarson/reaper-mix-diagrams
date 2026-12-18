@@ -32,7 +32,7 @@ function M.new(r, ImGui, ctx, env)
   local proj, items, first, color
   local THUMB_W, THUMB_H = 64, 48
   local thumbnail      -- defined below; draws an export's thumbnail
-  local preview = ui_preview.new(r, ImGui, ctx) -- the live figure under step 3
+  local preview = ui_preview.new(r, ImGui, ctx) -- the live figure beside the steps
 
   local function commit(values) env.report(actions.set_span_values(r, proj, items, values)) end
 
@@ -653,12 +653,9 @@ function M.new(r, ImGui, ctx, env)
     ImGui.EndTable(ctx)
   end
 
-  -- kind: 'space' | 'frequency' | 'loudness'.
   -- Each tab reads top to bottom in the order a student works: 1. mark when a source
   -- plays, 2. describe the selected span, 3. export (on tabs that have a figure to export).
-  function tab.draw(kind, current_proj, project)
-    proj = current_proj
-    local spec = KINDS[kind]
+  local function draw_steps(spec, project)
     ImGui.TextDisabled(ctx, spec.used_in)
     if #project.sources == 0 then
       ImGui.TextWrapped(ctx, 'Add sources on the Sources tab first. Then mark when each one plays and describe what you hear.')
@@ -674,7 +671,12 @@ function M.new(r, ImGui, ctx, env)
       ImGui.SeparatorText(ctx, '3. Export')
       spec.export(project)
     end
-    preview.draw(kind, proj, project)
+  end
+
+  -- kind: 'space' | 'frequency' | 'loudness'. The steps, with the figure's preview beside them.
+  function tab.draw(kind, current_proj, project)
+    proj = current_proj
+    preview.layout(kind, proj, project, function() draw_steps(KINDS[kind], project) end)
   end
 
   return tab

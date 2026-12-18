@@ -1,6 +1,10 @@
--- The live figure preview at the bottom of the Space and Frequency tabs: the figure the
--- tab exports, for the section at the edit cursor (or what the figure's Covers choice
--- says), drawn with imgui_draw.lua in a collapsible block.
+-- The live figure preview on the Space and Frequency tabs: the figure the tab exports, for
+-- the section at the edit cursor (or what the figure's Covers choice says), drawn with
+-- imgui_draw.lua.
+--
+-- It sits in its own column beside the tab's steps, so it stays put while they scroll and
+-- while rows come and go (Tate's request, 2026-12-18: under step 3 it moved whenever a
+-- value changed). In a window too narrow for two columns it is a collapsible block below.
 --
 -- Fast by design: the doc is rebuilt only when the project table changes (ui.lua re-reads
 -- it when REAPER's state change count moves, or after the panel's own edits), the
@@ -8,14 +12,24 @@
 -- when the width changes; each frame just replays the planned draw ops, and skips them
 -- when the preview is scrolled out of sight.
 --
--- M.section_at and M.figure_opts are pure; M.new builds the ImGui part.
+-- M.columns, M.section_at and M.figure_opts are pure; M.new builds the ImGui part.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local draw = dofile(here .. 'imgui_draw.lua')
 
 local M = {}
 
-M.MAX_HEIGHT = 460 -- px; taller figures (one panel per tier) shrink to fit
+M.MAX_HEIGHT = 460 -- px, when stacked; taller figures (one panel per tier) shrink to fit
+M.STEPS_WIDTH = 510 -- px the steps need: the 380 px arc, its label column and a scrollbar
+M.MIN_WIDTH = 340   -- px; a narrower preview is too small to read, so it goes below
+
+-- The two column widths for a tab avail px wide with gap px between them, or nil when the
+-- preview has to go below the steps. Extra width goes to the preview.
+function M.columns(avail, gap)
+  local rest = avail - M.STEPS_WIDTH - gap
+  if rest < M.MIN_WIDTH then return nil end
+  return M.STEPS_WIDTH, rest
+end
 
 -- The figures each tab previews, in the order their export rows list them. panels: the
 -- setting for "Put each tier in its own panel"; cover: the prefix of the Covers settings
@@ -101,12 +115,10 @@ function M.new(r, ImGui, ctx)
     return s
   end
 
-  -- kind: the tab ('space' | 'frequency'); other tabs have no preview yet.
-  function preview.draw(kind, proj, project)
+  -- The figure picker, caption and figure. beside: in its own column, where the figure may
+  -- use the column's whole height. Returns where the figure went (x, y, width), or nil.
+  local function draw_figure(kind, proj, project, beside)
     local figs = M.FIGURES[kind]
-    if not figs then return end
-    ImGui.Spacing(ctx)
-    if not ImGui.CollapsingHeader(ctx, 'Preview##preview_' .. kind, nil, ImGui.TreeNodeFlags_DefaultOpen) then return end
     local i = chosen[kind] or 1
     -- The window test can't click: it picks the figure, and reads back what each drew.
     local smoke = MIX_DIAGRAMS_SMOKE
@@ -119,7 +131,9 @@ function M.new(r, ImGui, ctx)
     local settings = settings_for(proj, fig)
     local at = M.section_at(project.sections, r.GetCursorPositionEx(proj))
     local opts, caption = M.figure_opts(fig, project, at, settings)
+    ImGui.PushTextWrapPos(ctx, 0)
     ImGui.TextDisabled(ctx, caption)
+    ImGui.PopTextWrapPos(ctx)
 
     -- The project table is compared by identity (and held here), not by its address as
     -- text: a freed table's address can come back for the next one.
@@ -133,12 +147,13 @@ function M.new(r, ImGui, ctx)
       if ok then c.doc = doc else c.err = tostring(doc) end
     end
 
-    -- Fit the width the window has with a scrollbar, so the scrollbar coming and going
-    -- doesn't resize the figure every other frame.
-    local avail = ImGui.GetContentRegionAvail(ctx)
-    if ImGui.GetScrollMaxY(ctx) <= 0 then avail = avail - ImGui.GetStyleVar(ctx, ImGui.StyleVar_ScrollbarSize) end
+    -- Stacked, fit the width the window has with a scrollbar, so the scrollbar coming and
+    -- going doesn't resize the figure every other frame. The column doesn't scroll.
+    local avail, avail_h = ImGui.GetContentRegionAvail(ctx)
+    local max_h = beside and math.max(avail_h, 80) or M.MAX_HEIGHT
+    if not beside and ImGui.GetScrollMaxY(ctx) <= 0 then avail = avail - ImGui.GetStyleVar(ctx, ImGui.StyleVar_ScrollbarSize) end
     if c.doc and not c.err then
-      local scale = draw.fit(c.doc.width, c.doc.height, math.max(avail, 80), M.MAX_HEIGHT)
+      local scale = draw.fit(c.doc.width, c.doc.height, math.max(avail, 80), max_h)
       if c.scale ~= scale then
         local ok, ops = pcall(draw.plan, c.doc, scale, measure)
         if ok then c.scale, c.ops = scale, ops else c.err = tostring(ops) end
@@ -155,7 +170,7 @@ function M.new(r, ImGui, ctx)
     local visible = ImGui.IsRectVisible(ctx, w, h)
     ImGui.Dummy(ctx, w, h)
     ImGui.SetItemTooltip(ctx, 'Updates as you work. Export saves it full size.')
-    if not visible then return end
+    if not visible then return x, y, w end
     local dl = ImGui.GetWindowDrawList(ctx)
     ImGui.DrawList_PushClipRect(dl, x, y, x + w, y + h, true)
     local ok, err = pcall(draw.paint, ImGui, dl, ImGui.GetFont(ctx), c.ops, x, y)
@@ -163,6 +178,48 @@ function M.new(r, ImGui, ctx)
     if not ok then
       c.err = tostring(err)
       if smoke and smoke.previews then smoke.previews[fig.key] = c.err end
+    end
+    return x, y, w
+  end
+
+  -- Draws a tab: its steps (draw_steps) and its preview. kind: the tab ('space' |
+  -- 'frequency' | ...); tabs without figures in M.FIGURES get only their steps.
+  function preview.layout(kind, proj, project, draw_steps)
+    if not M.FIGURES[kind] or #project.sources == 0 then return draw_steps() end
+    local smoke = MIX_DIAGRAMS_SMOKE
+    local avail, avail_h = ImGui.GetContentRegionAvail(ctx)
+    local gap = ImGui.GetStyleVar(ctx, ImGui.StyleVar_ItemSpacing)
+    local steps_w, figure_w = M.columns(avail, gap)
+    if smoke and smoke.layouts then smoke.layouts[steps_w and 'beside' or 'below'] = true end
+    if not steps_w then
+      draw_steps()
+      ImGui.Spacing(ctx)
+      if ImGui.CollapsingHeader(ctx, 'Preview##preview_' .. kind, nil, ImGui.TreeNodeFlags_DefaultOpen) then
+        ImGui.TextDisabled(ctx, 'Widen this window to keep the preview beside the steps.')
+        draw_figure(kind, proj, project, false)
+      end
+      return
+    end
+    -- Leave room for the window's footer, always counting two lines of status message, so
+    -- a message appearing after an edit doesn't resize the columns.
+    local footer = 4 * ImGui.GetTextLineHeightWithSpacing(ctx) + 12
+    local h = math.max(avail_h - footer, 240)
+    local steps_end
+    if ImGui.BeginChild(ctx, 'steps_' .. kind, steps_w, h) then
+      ImGui.PushTextWrapPos(ctx, 0)
+      draw_steps()
+      ImGui.PopTextWrapPos(ctx)
+      steps_end = ImGui.GetCursorPosY(ctx)
+      ImGui.EndChild(ctx)
+    end
+    ImGui.SameLine(ctx)
+    if ImGui.BeginChild(ctx, 'figure_' .. kind, figure_w, h, nil, ImGui.WindowFlags_NoScrollbar) then
+      ImGui.SeparatorText(ctx, 'Preview')
+      local x, y, w = draw_figure(kind, proj, project, true)
+      if smoke and smoke.places and x then
+        smoke.places[#smoke.places + 1] = { kind = kind, x = x, y = y, w = w, steps_end = steps_end }
+      end
+      ImGui.EndChild(ctx)
     end
   end
 

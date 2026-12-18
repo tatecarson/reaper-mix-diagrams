@@ -1906,11 +1906,17 @@ local function close_smoke_project()
 end
 
 local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
-local total_frames = math.max(20, math.floor(hold * 30))
+local total_frames = math.max(40, math.floor(hold * 30))
 local tabs_drawn = {}
 local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness' }
 local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
-MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews,
+local smoke_places = {}   -- each frame's figure position in the side column, and where the steps ended
+local smoke_layouts = {}  -- 'beside' / 'below' -> true once a preview was drawn that way
+-- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
+-- between a wide window (preview beside the steps) and a narrow one (preview below).
+local fixed_width = tonumber(os.getenv('MIX_TEST_WIDTH') or '') or (hold > 0 and 1200) or nil
+local smoke_size = { fixed_width or 1200, 780 }
+MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts = smoke_layouts, places = smoke_places, size = smoke_size,
   -- An equal share of the run on each tab, so every tab's drawing code runs.
   on_frame = function(n, ui)
     if n > 1 and ui.drawn_tab() then tabs_drawn[ui.drawn_tab()] = true end
@@ -1926,6 +1932,12 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews,
     if plan[n] then ui.select_tab(plan[n]) end
     -- Each tab's preview alternates between its figures; MIX_TEST_PREVIEW=2 holds the second.
     MIX_DIAGRAMS_SMOKE.preview_figure = tonumber(os.getenv('MIX_TEST_PREVIEW') or '') or (n % 2 + 1)
+    -- Halfway through the Space tab, Vocals stops moving, which removes a row of controls.
+    if not stay and n == math.floor(total_frames / 2) then
+      actions.set_span_values(real, smoke_proj, { real.GetSelectedMediaItem(smoke_proj, 0) },
+        { pan_l_end = false, pan_r_end = false })
+    end
+    if not fixed_width then smoke_size[1] = n % 4 < 2 and 1200 or 680 end
   end,
   done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
@@ -1950,6 +1962,21 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews,
   end
   result[#result + 1] = (#bad == 0 and 'PASS ' or 'FAIL ') .. 'panel previews every figure'
     .. (#bad == 0 and '' or (' (' .. table.concat(bad, '; ') .. ')'))
+  if not fixed_width then
+    local both = smoke_layouts.beside and smoke_layouts.below
+    result[#result + 1] = (both and 'PASS ' or 'FAIL ') .. 'panel draws previews beside and below the steps'
+    local ends, spots, seen = {}, {}, {}
+    for _, p in ipairs(smoke_places) do
+      if p.kind == 'space' then
+        local spot = ('%g,%g'):format(p.x, p.y)
+        if not seen[spot] then seen[spot] = true; spots[#spots + 1] = spot end
+        ends[#ends + 1] = p.steps_end
+      end
+    end
+    local shrank = #ends > 1 and ends[#ends] < ends[1]
+    result[#result + 1] = (shrank and #spots == 1 and 'PASS ' or 'FAIL ') .. 'preview stays put when rows beside it go away ('
+      .. table.concat(spots, ' ') .. '; steps ended at ' .. table.concat(ends, ' ') .. ')'
+  end
   finish()
 end }
 local ok, err = pcall(dofile, bundle .. 'MUS109_Mix_Diagrams.lua')

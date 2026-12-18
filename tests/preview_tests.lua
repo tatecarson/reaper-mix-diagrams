@@ -209,6 +209,14 @@ return function(test, bundle, fixtures)
                      { name = 'Verse 1', number = 2, start = 20, finish = 62 },
                      { name = 'Verse 2', number = 5, start = 62, finish = 91 } }
 
+  test('preview sits beside the steps when there is room, else below', function()
+    local steps, figure = ui_preview.columns(984, 8)
+    assert(steps == ui_preview.STEPS_WIDTH and steps + 8 + figure == 984, 'the two columns fill the tab')
+    local least = ui_preview.STEPS_WIDTH + 8 + ui_preview.MIN_WIDTH
+    assert(ui_preview.columns(least, 8) and not ui_preview.columns(least - 1, 8))
+    assert(not ui_preview.columns(664, 8), 'a 680 px window stacks')
+  end)
+
   test('preview follows the section at the edit cursor', function()
     assert(ui_preview.section_at(sections, 30) == 2 and ui_preview.section_at(sections, 20) == 2)
     assert(ui_preview.section_at(sections, -5) == 1, 'before the first section')
