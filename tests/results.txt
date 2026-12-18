@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-17 16:48
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 10:38
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -6,6 +6,14 @@ PASS check reports missing ReaImGui
 PASS check reports old ReaImGui
 PASS check reports old REAPER first
 PASS entry script parses
+PASS check setup passes on this REAPER and reports versions to paste
+PASS check setup tells a student without ReaImGui what to do
+PASS check setup reports old installs, each on its own line
+PASS check setup catches a missing or broken imgui.lua
+PASS check setup names missing and damaged tool files
+PASS check setup can see every file the tool loads
+PASS check setup tests saving in the project folder, or a temporary one
+PASS check setup points at headings that are in INSTALL.md
 PASS panel text boxes never use EnterReturnsTrue
 PASS panel BeginDisabled calls always pass a boolean
 PASS without ReaImGui the entry script shows install steps and opens no window

@@ -92,6 +92,154 @@ end)
 
 test('entry script parses', function() assert(loadfile(bundle .. 'MUS109_Mix_Diagrams.lua')) end)
 
+-- ---------------------------------------------------------------- Check Setup action
+
+local check_dir = testdir .. 'tmp/check/'
+real.RecursiveCreateDirectory(check_dir, 0)
+
+local function read_file(path)
+  local f = io.open(path, 'rb')
+  if not f then return nil end
+  local text = f:read('a')
+  f:close()
+  return text
+end
+
+local function put_file(path, text)
+  local f = assert(io.open(path, 'wb'))
+  f:write(text)
+  f:close()
+end
+
+-- Run the action against a fake reaper table that records the message box and console
+-- instead of showing them. opts: overrides, hide, dir, tmp, project (path of the saved project).
+local function run_check(opts)
+  opts = opts or {}
+  local shown = { boxes = 0, console = '' }
+  local over = {
+    MB = function(text) shown.boxes, shown.box = shown.boxes + 1, text return 1 end,
+    ShowConsoleMsg = function(text) shown.console = shown.console .. text end,
+    ClearConsole = function() end,
+    EnumProjects = function() return 'proj', opts.project or '' end,
+  }
+  for k, v in pairs(opts.overrides or {}) do over[k] = v end
+  MIX_CHECK_SETUP = { reaper = fake(over, opts.hide), dir = opts.dir or bundle, tmp = opts.tmp or check_dir }
+  local ok, report = pcall(dofile, bundle .. 'MUS109_Check_Setup.lua')
+  MIX_CHECK_SETUP = nil
+  if not ok then error(report, 0) end
+  assert(shown.boxes == 1 and shown.box == report.box and shown.console == report.text .. '\n')
+  local by = {}
+  for _, c in ipairs(report.checks) do by[c.name] = c end
+  return report, by
+end
+
+local HELPER = 'ReaImGui helper file (imgui.lua)'
+
+test('check setup passes on this REAPER and reports versions to paste', function()
+  local report = run_check()
+  assert(report.ok and report.failures == 0, report.text)
+  assert(report.text:find(real.GetAppVersion(), 1, true) and report.text:find(real.GetOS(), 1, true))
+  assert(report.text:find(setup.reaimgui_version(real), 1, true) and report.text:find('RESULT: PASS', 1, true))
+  assert(not io.open(check_dir .. 'MUS109_write_test.tmp'), 'write test left its file behind')
+end)
+
+test('check setup tells a student without ReaImGui what to do', function()
+  local report, by = run_check({ hide = { '^ImGui_', '^ReaPack_' } })
+  assert(not report.ok and report.failures == 1, report.text)
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.help == 'Step 1: install ReaPack')
+  assert(by[HELPER].status == 'SKIP' and report.box:find('ReaImGui: not installed', 1, true))
+  assert(report.box:find('docs/INSTALL.md', 1, true) and report.box:find('Tate', 1, true))
+  local _, with_reapack = run_check({ hide = { '^ImGui_' }, overrides = { ReaPack_BrowsePackages = function() end } })
+  assert(with_reapack.ReaImGui.help == 'Step 2: install ReaImGui with ReaPack')
+end)
+
+test('check setup reports old installs, each on its own line', function()
+  local report, by = run_check({ overrides = {
+    GetAppVersion = function() return '6.83/win64' end,
+    GetOS = function() return 'Win64' end,
+    ImGui_GetVersion = function() return '1.91', 19100, '0.9.3.3' end,
+  } })
+  assert(report.failures == 2, report.text)
+  assert(by['REAPER version'].status == 'FAIL' and by['REAPER version'].fix:find('reaper.fm'))
+  assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.detail:find('0.9.3.3', 1, true))
+  assert(report.text:find('Computer: Windows', 1, true) and report.box:find('Ctrl+A', 1, true))
+end)
+
+test('check setup catches a missing or broken imgui.lua', function()
+  local function with_builtin(folder)
+    local _, by = run_check({ overrides = { ImGui_GetBuiltinPath = function() return folder end } })
+    return by[HELPER]
+  end
+  local c = with_builtin(check_dir .. 'nowhere')
+  assert(c.status == 'FAIL' and c.detail:find('not found', 1, true) and c.fix)
+  put_file(check_dir .. 'imgui.lua', 'return function( -- cut off')
+  c = with_builtin(check_dir)
+  assert(c.status == 'FAIL' and c.detail:find('does not load', 1, true), c.detail)
+  os.remove(check_dir .. 'imgui.lua')
+end)
+
+test('check setup names missing and damaged tool files', function()
+  local partial = check_dir .. 'partial/'
+  real.RecursiveCreateDirectory(partial, 0)
+  local names = { 'MUS109_Mix_Diagrams.lua', 'setup_check.lua', 'ui.lua' }
+  for _, name in ipairs(names) do put_file(partial .. name, read_file(bundle .. name)) end
+  put_file(partial .. 'model.lua', '')
+  local report, by = run_check({ dir = partial })
+  local c = by['Mix Diagrams files']
+  assert(c.status == 'FAIL' and c.detail:find('actions.lua', 1, true), report.text)
+  assert(c.detail:find('damaged: model.lua', 1, true), c.detail)
+
+  os.remove(partial .. 'setup_check.lua')
+  report, by = run_check({ dir = partial })
+  assert(by['Version checks'].status == 'FAIL' and by['Mix Diagrams files'].detail:find('setup_check.lua', 1, true))
+  for _, name in ipairs({ 'MUS109_Mix_Diagrams.lua', 'ui.lua', 'model.lua' }) do os.remove(partial .. name) end
+end)
+
+-- The action finds the tool's files by reading dofile lines, so every load must name its file there.
+test('check setup can see every file the tool loads', function()
+  local i = 0
+  real.EnumerateFiles(bundle, -1)
+  while true do
+    local name = real.EnumerateFiles(bundle, i)
+    if not name then break end
+    if name:match('%.lua$') and name ~= 'MUS109_Check_Setup.lua' then
+      for line in io.lines(bundle .. name) do
+        if not line:match('^%s*%-%-') and line:find('dofile%s*%(') then
+          assert(line:find("'[%w_%-]+%.lua'"), name .. ' has a dofile without a file name: ' .. line)
+        end
+      end
+    end
+    i = i + 1
+  end
+  assert(i > 10, 'listed no files')
+end)
+
+test('check setup tests saving in the project folder, or a temporary one', function()
+  local _, by = run_check({ project = check_dir .. 'song.rpp' })
+  assert(by['Saving files'].status == 'PASS' and by['Saving files'].detail:find('project folder', 1, true))
+  _, by = run_check({ project = check_dir .. 'nowhere/song.rpp' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].fix:find('Save project as', 1, true))
+  _, by = run_check({ tmp = check_dir .. 'nowhere' })
+  assert(by['Saving files'].status == 'FAIL' and by['Saving files'].detail:find('temporary folder', 1, true))
+end)
+
+test('check setup points at headings that are in INSTALL.md', function()
+  local headings = {}
+  for line in io.lines(bundle .. 'docs/INSTALL.md') do
+    local h = line:match('^#+%s+(.-)%s*$')
+    if h then headings[h] = true end
+  end
+  local n = 0
+  local source = read_file(bundle .. 'MUS109_Check_Setup.lua')
+  for _, pattern in ipairs({ "'(Step %d: [^']+)'", "'(%d%. Copy [^']+)'", "'(If you see [^']+)'", "'(Check your setup)'" }) do
+    for h in source:gmatch(pattern) do
+      n = n + 1
+      assert(headings[h], 'no heading "' .. h .. '" in INSTALL.md')
+    end
+  end
+  assert(n >= 6, 'found only ' .. n .. ' references')
+end)
+
 -- Tests can't type into the panel, so guard the one way typing broke: with
 -- InputTextFlags_EnterReturnsTrue, ImGui only hands back typed text on Enter, and the
 -- Add buttons saw an empty name.

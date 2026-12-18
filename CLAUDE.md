@@ -77,10 +77,22 @@ Things that hang a command-line run, and how the runner avoids them:
 - If REAPER is already open (the user's own session), don't launch the tests. Ask the user first.
 - If a run stalls, check REAPER's windows with the computer-use `app_list_windows` / `app_screenshot` tools, which capture only REAPER, not a full-screen screenshot.
 
+Private REAPER instances (`-newinst -cfgfile <temp>/reaper.ini`, as in `tests/run_isolated.sh`) don't touch the user's open REAPER, but they rescan every plugin unless the temp resource folder has the plugin caches. A scan takes minutes on every launch. The tests and the panel need no FX plugins: only the ReaImGui extension, which loads from the symlinked `UserPlugins`. So copy the caches into the temp folder along with `reaper.ini`:
+
+```sh
+for f in "$SRC"/reaper-vstplugins*.ini "$SRC"/reaper-auplugins*.ini "$SRC"/reaper-clap-*.ini \
+         "$SRC"/reaper-jsfx.ini "$SRC"/reaper-fxtags.ini; do
+  [ -e "$f" ] && cp "$f" "$RES/"
+done
+```
+
+`SRC` is `~/Library/Application Support/REAPER`, and `RES` is the temp resource folder. With the caches copied, REAPER finds no new plugins and starts without scanning. A launch that ran a script and quit took about 5 seconds (2026-12-18). Copy the files rather than symlink them, so the private instance can't rewrite the user's caches. Also copy `ReaImGui/` rather than symlink it, because it holds ImGui window and docking state.
+
 ## Architecture Overview
 
 See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check.lua` (pure, takes the `reaper` table, checks REAPER 7+ and ReaImGui 0.10+), then loads ReaImGui with the pinned 0.10 API (`require 'imgui' '0.10'`). Modules load from the script's own folder with `dofile`. Tests fake missing or old installs by wrapping the real `reaper` table, and set the `MIX_DIAGRAMS_SMOKE` global to run the window for N frames and report back.
 
+- `MUS109_Check_Setup.lua` is the week 1 "Check setup" action: PASS/FAIL lines with a fix and a `docs/INSTALL.md` heading each, in a message box, plus a pasteable report in the ReaScript console. It never uses ReaImGui and loads only `setup_check.lua` (reporting it if missing). It finds the tool's files by following `dofile` lines from the main script, so every `dofile` line must name its file as a quoted `'x.lua'` (a test guards this), and renaming an INSTALL.md heading it cites fails a test. Tests run it with the `MIX_CHECK_SETUP` global and a fake `reaper` table, so no dialog opens.
 - `attrs.lua` (pure) defines the state attributes students record: `pan_l`/`pan_r` in degrees (negative = left, ±45 max), `distance` 1 (near) to 5 (far), `freq_lo`/`freq_hi` in Hz, `density` 1–5, and `dynamic` pp–ff. A span whose sound pans gradually also has `pan_l_end`/`pan_r_end`, where it is at the span's end: `moves(values, unset)` says whether a span moves, and `pan_at(values, unset, t)` interpolates its position at a fraction `t` of the span. `pan_l`/`pan_r` are always the start, which is what the holistic environment (one moment per figure) reads. It also handles coercion, defaults, encode/decode, and `normalize`, which returns the values plus an `unset` set so diagrams can tell which values are only defaults.
 - `model.lua` maps the project to plain tables. Regions are sections. Tracks in the `ANALYSIS` folder are sources, and a folder directly inside it is a tier. Items on a source track are states, with attributes in `P_EXT:mus109_*`. Tracks carry a `P_EXT:mus109_role` of root, tier or source. `model.read(r, proj)` returns `{sections, sources, tiers, timebase}`. Writers (`add_source`, `add_state`, `add_section`, `write_attrs`) keep folder depths balanced. Callers own undo blocks. Splitting a moving span cuts the move where it is split: the left part ends, and the right part starts, at the interpolated position.
 - `shapes.lua` (pure) defines the neutral drawing format every layout returns: a `doc` with width, height, title, background and an ordered `shapes` list of rect, circle, line, polyline, polygon and text. The header comment documents every field. It also provides `validate(doc)` and `text_width` / `block_width` estimates for sizing margins. Layouts should add boxes first and labels last, and use `halo` on labels that sit over patterns.
