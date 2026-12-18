@@ -77,6 +77,17 @@ Things that hang a command-line run, and how the runner avoids them:
 - If REAPER is already open (the user's own session), don't launch the tests. Ask the user first.
 - If a run stalls, check REAPER's windows with the computer-use `app_list_windows` / `app_screenshot` tools, which capture only REAPER, not a full-screen screenshot.
 
+Private REAPER instances (`-newinst -cfgfile <temp>/reaper.ini`, as in `tests/run_isolated.sh`) don't touch the user's open REAPER, but they rescan every plugin unless the temp resource folder has the plugin caches. A scan takes minutes on every launch. The tests and the panel need no FX plugins: only the ReaImGui extension, which loads from the symlinked `UserPlugins`. So copy the caches into the temp folder along with `reaper.ini`:
+
+```sh
+for f in "$SRC"/reaper-vstplugins*.ini "$SRC"/reaper-auplugins*.ini "$SRC"/reaper-clap-*.ini \
+         "$SRC"/reaper-jsfx.ini "$SRC"/reaper-fxtags.ini; do
+  [ -e "$f" ] && cp "$f" "$RES/"
+done
+```
+
+`SRC` is `~/Library/Application Support/REAPER`, and `RES` is the temp resource folder. With the caches copied, REAPER finds no new plugins and starts without scanning. A launch that ran a script and quit took about 5 seconds (2026-12-18). Copy the files rather than symlink them, so the private instance can't rewrite the user's caches. Also copy `ReaImGui/` rather than symlink it, because it holds ImGui window and docking state.
+
 ## Architecture Overview
 
 See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check.lua` (pure, takes the `reaper` table, checks REAPER 7+ and ReaImGui 0.10+), then loads ReaImGui with the pinned 0.10 API (`require 'imgui' '0.10'`). Modules load from the script's own folder with `dofile`. Tests fake missing or old installs by wrapping the real `reaper` table, and set the `MIX_DIAGRAMS_SMOKE` global to run the window for N frames and report back.

@@ -1,0 +1,191 @@
+# Student workflow guide
+
+This guide takes you from a song to finished diagrams. Install the tool first with [INSTALL.md](INSTALL.md).
+
+The examples come from `demo/Fire demo.rpp`, a sample analysis of Waxahatchee's "Fire". Open it and follow along. It has no audio, and its values are only examples, so do your own listening.
+
+## What the final paper asks for
+
+| The paper asks for | What to do |
+|---|---|
+| At least three recordings | Make one REAPER project for each recording. |
+| At least four diagrams | Export them from this tool, or draw them. |
+| At least three diagram types: frequency plot, holistic sound stage, stereo image graph, loudness graph | See the table below. |
+| Figure numbers in your text | Use Word captions ([step 9](#9-put-the-figures-in-word)). |
+| Timestamps when you describe sounds | Read them from the section list and the figures. |
+| WAV, FLAC or another uncompressed file (no MP3) | Use it from the start. |
+| Your REAPER files | Submit the `.rpp` files you used. |
+
+Read the assignment page on the course site for the full instructions and rubric.
+
+| Diagram type | How you get it | Values it uses |
+|---|---|---|
+| Frequency plot | **Frequency spectrum** or **Frequency over time** | Frequency, Density |
+| Stereo image graph | **Stereo location** | Stereo |
+| Holistic sound stage | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Stereo, Distance |
+| Loudness graph | Draw it yourself ([below](#diagrams-you-draw-yourself)) | Dynamic |
+
+The two frequency figures count as **one** type. The form chart counts as a type too.
+
+Diagrams should help you compare recordings and support your argument. Pick the ones that show your point.
+
+## 1. Set up your project
+
+1. Make a new folder for this recording.
+2. Open REAPER and start a new project.
+3. Drag your WAV or FLAC file into the project. Put its start at 0:00, so your timestamps match the recording.
+4. Choose **File > Save project as...** and save into your new folder.
+
+Give each recording its own folder. Figures are saved in a `Diagrams` folder next to the project. Two projects in one folder would overwrite each other's figures.
+
+## 2. Open the panel
+
+Run **Script: MUS109_Mix_Diagrams.lua** from **Actions > Show action list...**. The panel has five tabs: **Sections**, **Sources**, **Space**, **Frequency** and **Loudness**. Work from left to right.
+
+Press Cmd+S (Mac) or Ctrl+S (Windows) often. Your analysis is stored in the project file. **Edit > Undo** works on changes you make in the panel.
+
+## 3. Mark the sections
+
+Go to the **Sections** tab.
+
+1. Type the song title in the box that says **Song title, for diagram headings**.
+2. Next to **Label diagrams by:**, leave **Time** selected. Choose **Measures** only if you have set the project tempo to match the song.
+3. Listen to the song. Drag across the ruler at the top of REAPER to select one section.
+4. In the panel, click a quick name such as **Verse** or **Chorus**, or type your own name.
+5. Click **Add from time selection**.
+6. Repeat until the whole song is covered.
+
+The list shows each section's **Start** and **Length**. **Select** selects that section in REAPER. **Use selection** changes the section to match your new time selection. **Delete** removes it.
+
+In the demo, the sections are Intro, Verse 1, Verse 2, Verse 3, Verse 4 and Outro. Verse 2 starts at 1:02.
+
+## 4. Add sources and tiers
+
+A source is one sound you hear, such as a voice, an instrument or an effect. A tier is a group of related sources, such as a drum kit.
+
+Go to the **Sources** tab.
+
+1. The first time, click **Create ANALYSIS folder**.
+2. If you want a tier, type its name where it says **Tier name, e.g. Drums** and click **Add tier**.
+3. Type a source name where it says **Source name, e.g. Lead vocal**. Pick a tier or **No tier**, pick a color, and click **Add source**.
+4. Repeat for every sound you want in your analysis.
+
+The demo has a **Drums** tier with Kick, Snare, Hi-hat and Toms. Vocals, Keys, the guitars and the rest have no tier.
+
+Keep your audio track outside the ANALYSIS folder. Only sources go inside it.
+
+## 5. Mark when each source plays
+
+A **span** is a stretch of time when a source plays and sounds the same. In REAPER it is an empty item on the source's track.
+
+The **Space**, **Frequency** and **Loudness** tabs all start with **1. Mark when a source plays**.
+
+1. Drag across the ruler to select the time when the source plays.
+2. In the panel, choose the source in the list after **Mark when**.
+3. Click **plays in the time selection**.
+
+If the sound changes partway through, split the span. Click the span in REAPER, put the edit cursor where the change happens, and click **Split at edit cursor**. The part after the cursor keeps the same values. Change only what is different.
+
+In the demo, Vocals has one span from 1:02 to 1:15 and another from 1:15 on. The second one is louder (**f** instead of **mf**) and reaches higher.
+
+If the source stops and starts again, mark two separate spans. The demo's Hi-hat has a gap like that.
+
+## 6. Describe each span
+
+Click a span in REAPER. The panel shows **2. Describe** with the source name and times. Each tab shows only the values its diagrams need, so you can work on one kind of diagram at a time.
+
+To give several spans the same values, select them all. The panel says that changes apply to all of them.
+
+A value you haven't set says **not set**. Click **Clear** to remove a value.
+
+### Space tab (stereo and distance)
+
+- **Stereo.** Drag across the arc to mark where you hear the sound, and how wide it is. L and R mark the speakers, at 30 degrees. The arc goes to 45 degrees for sounds that seem to come from outside the speakers. You can also type numbers in **Left edge** and **Right edge**. Minus means left.
+- **Moves during this span.** Check this for a slow pan. Then use **Drag sets:** to choose **Start** or **End**, and drag the arc for each. If the sound changes direction partway, split the span.
+- **Distance.** Choose from **1 Close** to **5 Far**.
+
+In the demo, the first vocal span sits in the center, from 4° L to 4° R, at distance **1 Close**. Guitar 1 is far left and Guitar 2 is far right.
+
+### Frequency tab (range and density)
+
+- **Frequency.** Drag across the **Low**, **Mid** and **High** bands where most of the sound's energy is. A single click marks a narrow range. You can also type numbers in **Low** and **High**, in Hz.
+- **Density.** Choose from **1 Sparse** to **5 Very dense**.
+
+To help your ears, loop a short part and filter it in REAPER, as we did in class.
+
+In the demo, the first vocal span runs from 250 Hz to 5 kHz with density **3**.
+
+### Loudness tab (dynamic)
+
+- **Dynamic.** Choose how loud the sound seems compared with the other sounds: **pp**, **p**, **mp**, **mf**, **f** or **ff**.
+
+## 7. Check your work
+
+Every span should have the values your figures need. A source that plays with no frequency range is listed under the frequency figure. The demo leaves Low Synth without a range so you can see this. The stereo location graph does the same for a source with no stereo position.
+
+The panel also names those sources in a message at the bottom after you export.
+
+## 8. Export
+
+Save your project first. If it has never been saved, the panel says **Save the project to export diagrams.**
+
+### Form chart
+
+On the **Sections** tab, click **Export form chart**.
+
+### Frequency figures
+
+On the **Frequency** tab, under **3. Export**, you have two rows.
+
+- **Frequency spectrum** compares each source's range, with one figure per section. If a value changes during a section, the figure shows the one that lasts longest. If you have tiers, you can check **Put each tier in its own panel**.
+- **Frequency over time** shows when each source plays and where its range sits. After **Covers**, choose **Each section**, **Whole song** or **Some sections**. For **Some sections**, pick **From** and **to**. Next to **Includes N of M sources**, click **Choose…** to leave out sources you don't need.
+
+Then click the export button on that row. It says how many figures you will get, such as **Export 6 figures**.
+
+### Stereo location graph
+
+On the **Space** tab, under **3. Export**, use the **Stereo location** row. It has the same **Covers** and **Choose…** options, plus the tier option. Click the export button.
+
+A figure with only the sources you are writing about is easier to read.
+
+### Find your files
+
+Click **Open Diagrams folder** at the bottom of the panel. Each figure is there twice, as an `.svg` and a `.drawio` file.
+
+Exporting again replaces the earlier figures. It can also delete renamed copies, such as `Form chart edited.drawio`. If you edit a `.drawio` file, move it to another folder before you export again.
+
+## 9. Put the figures in Word
+
+1. In Word, click where the figure should go.
+2. Choose **Insert > Pictures** and pick the `.svg` file. On Windows, choose **This Device**. On a Mac, choose **Picture from File**.
+3. Drag a corner to size it. SVG stays sharp at any size.
+4. Right-click the figure and choose **Insert Caption** (or use **References > Insert Caption**). This numbers your figures.
+5. In your text, use **References > Cross-reference** to point to a figure by number. Then say what the figure shows.
+
+Google Docs can't insert SVG files. Use Word.
+
+### Edit a figure in draw.io
+
+1. Go to [app.diagrams.net](https://app.diagrams.net/) or open the draw.io desktop app.
+2. Choose **File > Open From > Device** and pick the `.drawio` file.
+3. Make your changes. Move labels, rewrite text or change colors.
+4. Choose **File > Export as > SVG** (or **PNG**) and put that picture in Word.
+
+Fix wrong values in REAPER and export again. That way your `.rpp` file and your figures agree.
+
+## Diagrams you draw yourself
+
+The tool does not export these yet. Draw them in [draw.io](https://app.diagrams.net/), using the class examples from the Waxahatchee "Fire" lecture in week 15 as models.
+
+- **Holistic sound stage.** Draw a stage seen from the listener. Put each source left to right using its **Stereo** value, and front to back using its **Distance** value. Make one for each section you compare.
+- **Loudness graph.** Draw loudness (pp to ff) going up and time going across. Use your **Dynamic** values and your listening.
+
+Your notes in the panel give you the numbers for both.
+
+## Before you submit
+
+- [ ] At least four diagrams, of at least three types.
+- [ ] Every figure has a number, and your text refers to it.
+- [ ] You give timestamps for the sounds you describe.
+- [ ] Your recordings are uncompressed.
+- [ ] You have the `.rpp` file for every recording.
