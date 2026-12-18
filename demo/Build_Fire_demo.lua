@@ -56,7 +56,9 @@ end
 local SOURCES = {
   { 'Vocals', nil, '#b85450', {
     { 62, 75, { pan_l = -4, pan_r = 4, distance = 1, freq_lo = 250, freq_hi = 5000, density = 3, dynamic = 'mf' } },
-    { 75, 165, { pan_l = -4, pan_r = 4, distance = 1, freq_lo = 250, freq_hi = 8000, density = 3, dynamic = 'f' } },
+    { 75, 140, { pan_l = -4, pan_r = 4, distance = 1, freq_lo = 250, freq_hi = 8000, density = 3, dynamic = 'f' } },
+    -- Pulls back for the outro (only the dynamic changes, so other figures don't split).
+    { 140, 165, { pan_l = -4, pan_r = 4, distance = 1, freq_lo = 250, freq_hi = 8000, density = 3, dynamic = 'mf' } },
   } },
   { 'Vocals DT', nil, '#b85450', {
     { 91, 165, { pan_l = -8, pan_r = 8, distance = 1, freq_lo = 250, freq_hi = 5000, dynamic = 'mf' } },
@@ -69,17 +71,22 @@ local SOURCES = {
     { 62, 170, { pan_l = -20, pan_r = 20, distance = 3, freq_lo = 300, freq_hi = 1200, dynamic = 'mf' } },
   } },
   { 'String Synth', nil, '#d6b656', {
-    { 4, 170, { pan_l = -30, pan_r = 30, distance = 5, freq_lo = 1300, freq_hi = 12000, density = 2, dynamic = 'p' } },
+    { 4, 112, { pan_l = -30, pan_r = 30, distance = 5, freq_lo = 1300, freq_hi = 12000, density = 2, dynamic = 'p' } },
+    { 112, 170, { pan_l = -30, pan_r = 30, distance = 5, freq_lo = 1300, freq_hi = 12000, density = 2, dynamic = 'mp' } },
   } },
   -- Plays, but no range yet: shows the "No frequency range set" note.
   { 'Low Synth', nil, '#d6b656', {
     { 8, 170, { pan_l = -24, pan_r = 24, distance = 5, dynamic = 'pp' } },
   } },
   { 'Guitar 1', nil, '#6c8ebf', {
-    { 26, 170, { pan_l = -30, pan_r = -26, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mf' } },
+    { 26, 112, { pan_l = -30, pan_r = -26, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mf' } },
+    { 112, 140, { pan_l = -30, pan_r = -26, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'f' } },
+    { 140, 170, { pan_l = -30, pan_r = -26, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mp' } },
   } },
   { 'Guitar 2', nil, '#6c8ebf', {
-    { 26, 170, { pan_l = 26, pan_r = 30, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mf' } },
+    { 26, 112, { pan_l = 26, pan_r = 30, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mf' } },
+    { 112, 140, { pan_l = 26, pan_r = 30, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'f' } },
+    { 140, 170, { pan_l = 26, pan_r = 30, distance = 3, freq_lo = 250, freq_hi = 2500, dynamic = 'mp' } },
   } },
   { 'Bass', nil, '#9673a6', {
     { 62, 140, { pan_l = -3, pan_r = 3, distance = 4, freq_lo = 40, freq_hi = 200, density = 3, dynamic = 'mp' } },

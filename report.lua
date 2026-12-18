@@ -15,7 +15,7 @@ M.SCALE = 2 -- PNG pixels per SVG pixel
 -- Page order, by the start of the file name: the order the course meets the diagrams.
 -- Other SVG files in the folder go last.
 M.KINDS = { 'Form chart', 'Frequency spectrum', 'Frequency over time', 'Holistic environment',
-  'Stereo location' }
+  'Stereo location', 'Loudness balance' }
 M.OTHER = 'Other figures'
 
 local B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'

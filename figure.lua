@@ -128,16 +128,40 @@ function M.key_width(entries)
 end
 
 -- The key: each swatch shows the source's color, pattern and outline, the same as its
--- boxes. entries: {name, fill, stroke, pattern, dash}. Returns the y below the key.
+-- boxes. entries: {name, fill, stroke, pattern, dash}; an entry with `line` (a stroke
+-- width) is drawn on its figure as a line, so its swatch is a line in that width and dash.
+-- Returns the y below the key.
 function M.key(add, entries, x, top, fill_opacity)
   add({ kind = 'text', x = x, y = top + 4, text = 'Key', size = 12, weight = 'bold', baseline = 'top' })
   for i, e in ipairs(entries) do
     local y = top + 24 + (i - 1) * 22
-    add({ kind = 'rect', x = x, y = y, w = 24, h = 16, rx = 1, fill = e.fill, fill_opacity = fill_opacity,
-          stroke = e.stroke, stroke_width = 1.5, pattern = e.pattern, dash = e.dash })
+    if e.line then
+      add({ kind = 'line', x1 = x, y1 = y + 8, x2 = x + 24, y2 = y + 8, stroke = e.stroke, stroke_width = e.line,
+            dash = e.dash })
+    else
+      add({ kind = 'rect', x = x, y = y, w = 24, h = 16, rx = 1, fill = e.fill, fill_opacity = fill_opacity,
+            stroke = e.stroke, stroke_width = 1.5, pattern = e.pattern, dash = e.dash })
+    end
     add({ kind = 'text', x = x + 30, y = y + 8, text = e.name, size = 11, baseline = 'middle' })
   end
   return top + 24 + #entries * 22
+end
+
+-- Entries ({tier}) as panels {name, entries}: with mode 'tiers', one per tier folder
+-- (sources outside any tier first, as name ''), in ANALYSIS folder order; otherwise, or
+-- when only one panel would have sources, a single panel.
+function M.panels(entries, tiers, mode)
+  local panels = {}
+  if mode == 'tiers' and #(tiers or {}) > 0 then
+    local by, order = { [''] = {} }, { '' }
+    for _, t in ipairs(tiers) do by[t] = {}; order[#order + 1] = t end
+    for _, e in ipairs(entries) do table.insert(by[e.tier or ''] or by[''], e) end
+    for _, name in ipairs(order) do
+      if #by[name] > 0 then panels[#panels + 1] = { name = name, entries = by[name] } end
+    end
+  end
+  if #panels <= 1 then panels = { { name = '', entries = entries } } end
+  return panels
 end
 
 return M

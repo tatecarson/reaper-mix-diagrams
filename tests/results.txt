@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 11:09
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 11:42
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -65,6 +65,12 @@ PASS stereo over time tells sources apart without color and labels bands without
 PASS stereo over time can stack one panel per tier
 PASS stereo over time covers a run of sections or the whole song
 PASS stereo over time slants a band where the image moves
+PASS loudness balance merges touching spans at the same level and clips to the window
+PASS loudness balance draws a line per source on a shared pp-ff axis with a key and section bar
+PASS loudness balance tells sources apart without color and names lines without collisions
+PASS loudness balance can stack one panel per tier and covers sections like the other figures
+PASS carry finds the section around the cursor and the one after it
+PASS carry plans a span for each source sounding at the end, and never where one exists
 PASS export makes file names safe on Windows and macOS
 PASS export asks for a saved project first
 PASS report encodes base64 with padding and any bytes
@@ -83,7 +89,8 @@ PASS actions rename, recolor, move between tiers and remove sources
 PASS actions add, edit and delete sections
 PASS actions mark, split and set values on spans
 PASS actions choose over-time sources, undoably, and keep the choice across tier moves
-PASS actions export the form chart, frequency, stereo location and holistic figures
+PASS actions carry states into the next section as one undo step
+PASS actions export the form chart, frequency, stereo location, holistic and loudness balance figures
 PASS actions export one holistic figure for a project without sections
 PASS each export rebuilds the report from every SVG in the folder
 PASS open report asks for a saved project first

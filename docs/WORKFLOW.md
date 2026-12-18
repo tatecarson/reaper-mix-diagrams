@@ -23,7 +23,7 @@ Read the assignment page on the course site for the full instructions and rubric
 | Frequency plot | **Frequency spectrum** or **Frequency over time** | Frequency, Density |
 | Stereo image graph | **Stereo location** | Stereo |
 | Holistic sound stage | **Holistic environment** | Stereo, Distance |
-| Loudness graph | Draw it yourself ([below](#diagram-you-draw-yourself)) | Dynamic |
+| Loudness graph | **Loudness balance** | Dynamic |
 
 The two frequency figures count as **one** type. The form chart counts as a type too.
 
@@ -121,7 +121,7 @@ In the demo, the first vocal span runs from 250 Hz to 5 kHz with density **3**.
 
 ## 7. Check your work
 
-Every span should have the values your figures need. A source that plays with no frequency range is listed under the frequency figure. The demo leaves Low Synth without a range so you can see this. The stereo location graph does the same for a source with no stereo position, and the holistic environment does it for a source with no stereo position or no distance.
+Every span should have the values your figures need. A source that plays with no frequency range is listed under the frequency figure. The demo leaves Low Synth without a range so you can see this. The stereo location graph does the same for a source with no stereo position, the holistic environment does it for a source with no stereo position or no distance, and the loudness balance graph does it for a source with no dynamic level.
 
 The panel also names those sources in a message at the bottom after you export.
 
@@ -150,6 +150,10 @@ On the **Space** tab, under **3. Export**, use the **Holistic environment** row.
 
 On the **Space** tab, under **3. Export**, use the **Stereo location** row. It has the same **Covers** and **Choose…** options, plus the tier option. Click the export button.
 
+### Loudness balance graph
+
+On the **Loudness** tab, under **3. Export**, use the **Loudness balance** row. Each source is a line that steps up and down between **pp** at the bottom and **ff** at the top as its **Dynamic** value changes. A gap in a line means the source is silent. Sources at the same level run side by side, each with its own line style, so none hides another. This row starts on **Whole song**, because the graph is about how the balance changes from section to section. It has the same **Covers**, **Choose…** and tier options as the stereo location graph. Click the export button.
+
 A figure with only the sources you are writing about is easier to read.
 
 ### Find your files
@@ -176,14 +180,6 @@ Google Docs can't insert SVG files. Use Word.
 4. Choose **File > Export as > SVG** (or **PNG**) and put that picture in Word.
 
 Fix wrong values in REAPER and export again. That way your `.rpp` file and your figures agree.
-
-## Diagram you draw yourself
-
-The tool does not export a loudness graph yet. Draw it in [draw.io](https://app.diagrams.net/), using the class example from the Waxahatchee "Fire" lecture in week 15 as a model.
-
-- **Loudness graph.** Draw loudness (pp to ff) going up and time going across. Use your **Dynamic** values and your listening.
-
-Your notes in the panel give you the numbers.
 
 ## Before you submit
 
