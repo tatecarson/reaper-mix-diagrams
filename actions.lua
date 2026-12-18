@@ -3,6 +3,7 @@
 -- ok (boolean) and a short message for the status line.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
+local carry = dofile(here .. 'carry.lua')
 local export = dofile(here .. 'export.lua')
 local layout_form = dofile(here .. 'layout_form.lua')
 local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
@@ -154,6 +155,49 @@ function M.split_span(r, proj, item, t)
     return 'Split. The span after the cursor is selected; change only what is different.'
   end)
   return ok, msg, right
+end
+
+-- "Vocals and Keys", "Vocals, Keys and Bass".
+local function list(names)
+  if #names < 2 then return names[1] or '' end
+  return table.concat(names, ', ', 1, #names - 1) .. ' and ' .. names[#names]
+end
+
+-- Copy what each source sounds like at the end of the section around time t (the edit
+-- cursor) into the next section, so only the changes need editing (see carry.lua).
+-- keep_track: the source the student is working on; its new span gets selected. Only one
+-- is selected, because panel edits apply to every selected span.
+function M.carry_states(r, proj, t, keep_track)
+  local project = model.read(r, proj)
+  if #project.sections == 0 then return false, 'Add sections on the Sections tab first.' end
+  local current, nxt = carry.sections_at(project.sections, t)
+  if not current then return false, 'Put the edit cursor inside the section you want to copy from.' end
+  if not nxt then return false, ('%s is the last section, so there is nowhere to carry to.'):format(current.name) end
+  local plan = carry.plan(project, current, nxt)
+  if #plan.copies == 0 then
+    if #plan.kept > 0 then
+      return false, ('Nothing to carry: %s already has spans for %s.'):format(nxt.name, list(plan.kept))
+    end
+    return false, ('Nothing plays at the end of %s, so there is nothing to carry.'):format(current.name)
+  end
+  return edit(r, proj, 'Carry states into next section', function()
+    r.SelectAllMediaItems(proj, false)
+    local names = {}
+    for i, c in ipairs(plan.copies) do
+      local item = model.copy_state(r, c.source.track, c.state.item, c.start, c.finish)
+      if c.source.track == keep_track then r.SetMediaItemSelected(item, true) end
+      names[i] = c.source.name
+    end
+    local what = #names <= 3 and list(names) or ('%d sources'):format(#names)
+    local msg = ('Carried %s from %s into %s. Change only what is different there.'):format(what, current.name, nxt.name)
+    if #plan.kept > 0 then
+      msg = msg .. (' Already marked in %s, so left alone: %s.'):format(nxt.name, list(plan.kept))
+    end
+    if #plan.stopped > 0 then
+      msg = msg .. (' Stopped before %s ends, so not carried: %s.'):format(current.name, list(plan.stopped))
+    end
+    return msg
+  end)
 end
 
 -- values: {name = value | false}; false clears that value. Applies to every item.

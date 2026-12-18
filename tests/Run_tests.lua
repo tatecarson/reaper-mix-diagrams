@@ -1555,6 +1555,62 @@ test('stereo over time slants a band where the image moves', function()
   write_file('stereo-moving.drawio', out)
 end)
 
+-- ---------------------------------------------------------------- carry into the next section (pure)
+
+local carry = dofile(bundle .. 'carry.lua')
+
+test('carry finds the section around the cursor and the one after it', function()
+  local secs = { { name = 'Intro', start = 0, finish = 10 }, { name = 'Verse', start = 10, finish = 20 },
+                 { name = 'Outro', start = 25, finish = 30 } }
+  local function at(t)
+    local a, b = carry.sections_at(secs, t)
+    return (a and a.name or '-') .. '>' .. (b and b.name or '-')
+  end
+  assert(at(0) == 'Intro>Verse' and at(9.9) == 'Intro>Verse', at(0))
+  assert(at(10) == 'Verse>Outro', 'a cursor on a boundary is in the later section: ' .. at(10))
+  assert(at(22) == '->-' and at(30) == '->-' and at(-1) == '->-', 'a gap or past the end is in no section')
+  assert(at(27) == 'Outro>-', 'the last section has nowhere to go')
+  assert(carry.sections_at({}, 0) == nil)
+  -- A region inside another one: the inner one is current, and the next one after both.
+  table.insert(secs, 2, { name = 'Pickup', start = 8, finish = 10 })
+  assert(at(9) == 'Pickup>Verse', 'the region that started last wins: ' .. at(9))
+end)
+
+test('carry plans a span for each source sounding at the end, and never where one exists', function()
+  local v1, v2 = { name = 'Verse 1', start = 10, finish = 20 }, { name = 'Verse 2', start = 20, finish = 40 }
+  local function src(name, ...)
+    local states = {}
+    for _, s in ipairs({ ... }) do states[#states + 1] = { start = s[1], finish = s[2], id = s[3] } end
+    return { name = name, states = states }
+  end
+  local project = { sources = {
+    src('Vocals', { 10, 14, 'a' }, { 14, 20, 'b' }),
+    src('Crosses', { 12, 30 }),
+    src('Enters later', { 10, 20 }, { 25, 35 }),
+    src('Only next', { 22, 30 }),
+    src('Stopped', { 10, 16 }),
+    src('Before', { 0, 8 }),
+    src('Silent'),
+    src('Short', { 12, 19.98 }),
+    src('Over', { 12, 20.03 }),
+    src('Stacked', { 10, 20, 'under' }, { 15, 20, 'over' }),
+    src('Third', { 10, 20 }, { 39.97, 50 }),
+  } }
+  local plan = carry.plan(project, v1, v2)
+  local got = {}
+  for _, c in ipairs(plan.copies) do
+    got[c.source.name] = ('%s %.2f-%.2f'):format(c.state.id or '?', c.start, c.finish)
+  end
+  assert(got['Vocals'] == 'b 20.00-40.00', tostring(got['Vocals']))
+  assert(got['Short'] == '? 20.00-40.00', 'a hair short of the boundary still counts: ' .. tostring(got['Short']))
+  assert(got['Over'] == '? 20.03-40.00', 'a hair over is butted up to, not overlapped: ' .. tostring(got['Over']))
+  assert(got['Stacked'] == 'over 20.00-40.00', tostring(got['Stacked']))
+  assert(got['Third'] == '? 20.00-39.97', 'stops where the following span starts: ' .. tostring(got['Third']))
+  assert(#plan.copies == 5, 'copies: ' .. #plan.copies)
+  assert(table.concat(plan.kept, ',') == 'Crosses,Enters later', 'kept: ' .. table.concat(plan.kept, ','))
+  assert(table.concat(plan.stopped, ',') == 'Stopped', 'stopped: ' .. table.concat(plan.stopped, ','))
+end)
+
 -- ---------------------------------------------------------------- export (pure parts)
 
 test('export makes file names safe on Windows and macOS', function()
@@ -1998,6 +2054,84 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
   assert(not source_named(proj, 'Vocals').hide_stereo_time, 'and the other way round')
   assert(actions.set_in_stereo_time(r, proj, all, true))
   assert(not source_named(proj, 'Pad').hide_stereo_time)
+end)
+
+in_scratch_project('actions carry states into the next section as one undo step', function(proj)
+  local r = real
+  for _, n in ipairs({ 'Vocals', 'Keys', 'Bass', 'Toms', 'Pad' }) do assert(actions.add_source(r, proj, n)) end
+  local function track(n) return source_named(proj, n).track end
+  local ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Sections tab'), 'no sections: ' .. msg)
+  model.add_section(r, proj, 'Verse 1', 10, 20)
+  model.add_section(r, proj, 'Verse 2', 20, 40)
+  model.add_section(r, proj, 'Outro', 40, 50)
+  ok, msg = actions.carry_states(r, proj, 5)
+  assert(not ok and msg:find('edit cursor'), 'outside every section: ' .. msg)
+  ok, msg = actions.carry_states(r, proj, 45)
+  assert(not ok and msg:find('last section'), msg)
+  ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Nothing plays at the end of Verse 1'), msg)
+
+  model.add_state(r, track('Vocals'), 10, 14, { distance = 5, dynamic = 'p' })
+  model.add_state(r, track('Vocals'), 14, 20, { freq_lo = 200, freq_hi = 5000, distance = 1, dynamic = 'f' })
+  local keys = model.add_state(r, track('Keys'), 12, 26, { distance = 3 }) -- already crosses into Verse 2
+  model.add_state(r, track('Bass'), 10, 20, { distance = 4 })
+  local bass_later = model.add_state(r, track('Bass'), 30, 35, { distance = 2 })
+  model.add_state(r, track('Toms'), 10, 16, { distance = 2 })               -- stops early
+  model.add_state(r, track('Pad'), 15, 20, { pan_l = -20, pan_r = 0, pan_l_end = 10, pan_r_end = 30 })
+  r.Undo_OnStateChange2(proj, 'test setup') -- so undo returns here, not to before these spans
+  local function total()
+    return r.CountMediaItems(proj)
+  end
+  local before = total()
+  ok, msg = actions.carry_states(r, proj, 12, track('Vocals'))
+  assert(ok, msg)
+  assert(msg == 'Carried Vocals and Pad from Verse 1 into Verse 2. Change only what is different there.'
+    .. ' Already marked in Verse 2, so left alone: Keys and Bass. Stopped before Verse 1 ends, so not carried: Toms.', msg)
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Carry states into next section', tostring(r.Undo_CanUndo2(proj)))
+  assert(total() == before + 2, 'items added: ' .. (total() - before))
+
+  local vocals = source_named(proj, 'Vocals').states
+  local new = vocals[3]
+  assert(#vocals == 3 and new.start == 20 and new.finish == 40, 'the new span covers Verse 2')
+  assert(new.attrs.freq_lo == 200 and new.attrs.freq_hi == 5000 and new.attrs.distance == 1 and new.attrs.dynamic == 'f',
+    'values come from the span at the end of Verse 1')
+  assert(new.unset.pan_l and new.unset.density, 'unset values stay unset')
+  local shown = timeline.merge_spans(vocals)
+  assert(#shown == 1 and shown[1].start == 10 and shown[1].finish == 40, 'no gap where the sections meet')
+  local pad = source_named(proj, 'Pad').states[2]
+  assert(pad.attrs.pan_l == 10 and pad.attrs.pan_r == 30, 'a moving image starts where it ended up')
+  assert(not attrs.moves(pad.attrs, pad.unset) and pad.unset.pan_l_end and pad.unset.pan_r_end, 'and stays there')
+  assert(r.CountSelectedMediaItems(proj) == 1 and r.GetSelectedMediaItem(proj, 0) == new.item,
+    'only the carried span of the source being worked on is selected')
+
+  -- What was already there is untouched.
+  local k, b = model.read_state(r, keys), model.read_state(r, bass_later)
+  assert(k.start == 12 and k.finish == 26 and k.attrs.distance == 3, 'Keys changed')
+  assert(b.start == 30 and b.finish == 35 and b.attrs.distance == 2, 'Bass changed')
+  assert(#source_named(proj, 'Keys').states == 1 and #source_named(proj, 'Bass').states == 2)
+
+  r.Undo_DoUndo2(proj)
+  assert(total() == before, 'one undo removes every carried span')
+  r.Undo_DoRedo2(proj)
+  assert(total() == before + 2)
+  local again = source_named(proj, 'Vocals').states[3]
+  assert(again.attrs.dynamic == 'f' and not again.unset.dynamic, 'redo keeps the values')
+
+  -- Pressing it again adds nothing and records no undo step.
+  assert(actions.set_span_values(r, proj, { again.item }, { dynamic = 'ff' }))
+  ok, msg = actions.carry_states(r, proj, 12)
+  assert(not ok and msg:find('Nothing to carry: Verse 2 already has spans for'), msg)
+  assert(total() == before + 2 and r.Undo_CanUndo2(proj) == 'MUS 109: Set span values')
+  assert(model.read_state(r, again.item).attrs.dynamic == 'ff')
+
+  -- On the boundary the cursor is in Verse 2, so this goes on into the Outro. Nothing is
+  -- selected when the source being worked on isn't carried.
+  ok, msg = actions.carry_states(r, proj, 20, track('Toms'))
+  assert(ok and msg:find('from Verse 2 into Outro'), msg)
+  local out = source_named(proj, 'Vocals').states[4]
+  assert(out.start == 40 and out.finish == 50 and out.attrs.dynamic == 'ff', 'carries the edited value on')
+  assert(r.CountSelectedMediaItems(proj) == 0)
 end)
 
 local function file_text(path)

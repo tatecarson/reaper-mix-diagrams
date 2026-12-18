@@ -37,10 +37,12 @@ function M.scale(t0, t1, x0, x1)
   return function(t) return x0 + (t - t0) * k end
 end
 
+M.GAP = 0.05 -- seconds: two spans this close count as touching
+
 -- Merge states into presence spans: splitting an item to change an attribute must not
 -- show up as a gap. States are {start, finish}; gaps shorter than `gap` s are closed.
 function M.merge_spans(states, gap)
-  gap = gap or 0.05
+  gap = gap or M.GAP
   local sorted = {}
   for _, s in ipairs(states or {}) do sorted[#sorted + 1] = { start = s.start, finish = s.finish } end
   table.sort(sorted, function(a, b) return a.start < b.start end)
