@@ -98,6 +98,8 @@ To give several spans the same values, select them all. The panel says that chan
 
 A value you haven't set says **not set**. Click **Clear** to remove a value.
 
+On the Space and Frequency tabs, **Preview** shows your figure as you work. It shows the section at the edit cursor, or whatever you chose under **Covers**. In a wide window it sits beside the controls. In a narrow one it is at the bottom, so widen the window if you want to keep it in view.
+
 ### Space tab (stereo and distance)
 
 - **Stereo.** Drag across the arc to mark where you hear the sound, and how wide it is. L and R mark the speakers, at 30 degrees. The arc goes to 45 degrees for sounds that seem to come from outside the speakers. You can also type numbers in **Left edge** and **Right edge**. Minus means left.

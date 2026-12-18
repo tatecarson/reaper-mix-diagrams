@@ -10,6 +10,7 @@ The first version of MUS 109 Mix Diagrams.
 - Sections are REAPER regions, sources are tracks in an ANALYSIS folder, tiers are folders inside it, and spans are empty items.
 - Mark a span from the time selection, or split one at the edit cursor. Edit several selected spans at once.
 - Stereo position and width on an arc, with gradual pans. Distance, frequency range, density and dynamic level.
+- A live preview of the figure beside the controls on the Space and Frequency tabs.
 - Each change is one undo step.
 - A startup check for REAPER 7 and ReaImGui 0.10, with install steps if either is missing.
 
