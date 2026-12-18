@@ -401,7 +401,7 @@ function M.new(r, ImGui, ctx, opts)
     if opts.test_size then
       ImGui.SetNextWindowSize(ctx, opts.test_size[1], opts.test_size[2], ImGui.Cond_Always)
     else
-      -- Wide enough for the figure preview beside the steps on Space and Frequency.
+      -- Wide enough for the figure preview beside the steps on Space, Frequency and Loudness.
       ImGui.SetNextWindowSize(ctx, 1200, 720, ImGui.Cond_FirstUseEver)
     end
     local visible, open = ImGui.Begin(ctx, opts.title, true)

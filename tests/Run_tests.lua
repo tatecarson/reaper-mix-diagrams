@@ -3351,7 +3351,7 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
   result[#result + 1] = (sees and 'PASS ' or 'FAIL ') .. 'panel reads the project it shows'
   result[#result + 1] = (rep.dockable and 'PASS ' or 'FAIL ') .. 'window docking is enabled'
   local bad = {}
-  for _, key in ipairs({ 'holistic', 'stereo', 'spectrum', 'over_time' }) do
+  for _, key in ipairs({ 'holistic', 'stereo', 'spectrum', 'over_time', 'balance', 'contour' }) do
     local v = smoke_previews[key]
     if os.getenv('MIX_TEST_PREVIEW') then v = v or 1 end -- held on one figure for screenshots
     if type(v) ~= 'number' or v == 0 then bad[#bad + 1] = key .. ': ' .. tostring(v) end
