@@ -6,6 +6,7 @@ local model = dofile(here .. 'model.lua')
 local actions = dofile(here .. 'actions.lua')
 local palette = dofile(here .. 'palette.lua')
 local ui_spans = dofile(here .. 'ui_spans.lua')
+local ui_contour = dofile(here .. 'ui_contour.lua')
 local export = dofile(here .. 'export.lua')
 
 local M = {}
@@ -352,11 +353,14 @@ function M.new(r, ImGui, ctx, opts)
 
   -- ------------------------------------------------------------ window
 
-  local pending_tab, drawn_tab
+  local pending_tab, pending_sub, drawn_tab
   local spans_tab = ui_spans.new(r, ImGui, ctx, { report = report, export_row = export_row })
+  local contour_tab = ui_contour.new(r, ImGui, ctx, { report = report, export_row = export_row,
+                                                     helpers = spans_tab.export_helpers })
 
-  -- Switch tabs from code (tests, and later "go to" links in the panel).
-  function ui.select_tab(name) pending_tab = name end
+  -- Switch tabs from code (tests, and later "go to" links in the panel). A tab inside a
+  -- tab is named 'Loudness/Whole track'.
+  function ui.select_tab(name) pending_tab, pending_sub = name:match('^([^/]*)/?(.*)$') end
   function ui.drawn_tab() return drawn_tab end
 
   local function tab(label, draw)
@@ -366,6 +370,30 @@ function M.new(r, ImGui, ctx, opts)
       draw()
       ImGui.EndTabItem(ctx)
     end
+  end
+
+  -- A tab inside a tab; drawn_tab names both ('Loudness/Whole track').
+  local function sub_tab(parent, label, draw)
+    local flags = pending_sub == label and ImGui.TabItemFlags_SetSelected or ImGui.TabItemFlags_None
+    if ImGui.BeginTabItem(ctx, label, nil, flags) then
+      drawn_tab = parent .. '/' .. label
+      draw()
+      ImGui.EndTabItem(ctx)
+    end
+  end
+
+  -- Loudness has two diagrams that use different data: each source's dynamic level on its
+  -- spans, and one contour for the whole track. One inner tab each, so a student sees
+  -- only what the diagram in hand needs.
+  local function draw_loudness_tab()
+    if ImGui.BeginTabBar(ctx, 'loudness_tabs') then
+      sub_tab('Loudness', 'Each source', function() spans_tab.draw('loudness', proj, project) end)
+      sub_tab('Loudness', 'Whole track', function() contour_tab.draw(proj, project) end)
+      ImGui.EndTabBar(ctx)
+    end
+    -- Cleared here rather than with pending_tab: the outer tab may only show its content
+    -- a frame after it is selected.
+    pending_sub = nil
   end
 
   function ui.frame()
@@ -384,7 +412,7 @@ function M.new(r, ImGui, ctx, opts)
         -- One tab per kind of diagram, each with only the values that diagram uses.
         tab('Space', function() spans_tab.draw('space', proj, project) end)
         tab('Frequency', function() spans_tab.draw('frequency', proj, project) end)
-        tab('Loudness', function() spans_tab.draw('loudness', proj, project) end)
+        tab('Loudness', draw_loudness_tab)
         pending_tab = nil
         ImGui.EndTabBar(ctx)
       end

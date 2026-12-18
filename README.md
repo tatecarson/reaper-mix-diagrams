@@ -76,7 +76,8 @@ To try the tool first, open `demo/Fire demo.rpp`. It is a sample analysis of Wax
 | Frequency over time | When each source plays and where its range sits | Frequency tab | `Frequency over time 01 Intro`, or `Frequency over time - whole song` |
 | Holistic environment | Where each source sits on the sound stage, left to right and near to far, one figure per section | Space tab | `Holistic environment 01 Intro`, and so on |
 | Stereo location | Where each source sits from left to right as the song goes on | Space tab | `Stereo location 01 Intro`, or `Stereo location - whole song` |
-| Loudness balance | How loud each source seems next to the others, pp to ff, as the song goes on | Loudness tab | `Loudness balance - whole song`, or `Loudness balance 01 Intro` |
+| Loudness balance | How loud each source seems next to the others, pp to ff, as the song goes on | Loudness tab, **Each source** | `Loudness balance - whole song`, or `Loudness balance 01 Intro` |
+| Dynamic contour | How loud the whole track feels as it goes on, pp to ff, with the reference dynamic level (RDL) | Loudness tab, **Whole track** | `Dynamic contour - whole song`, or `Dynamic contour 01 Intro` |
 
 Each figure is saved twice, as an `.svg` for Word and a `.drawio` file you can edit. Both go in a `Diagrams` folder next to your `.rpp` file.
 

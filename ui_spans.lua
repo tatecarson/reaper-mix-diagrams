@@ -776,6 +776,14 @@ function M.new(r, ImGui, ctx, env)
     end
   end
 
+  -- For ui_contour.lua: the same export-table pieces, so every figure's row matches.
+  -- Each needs tab.draw's project handle, so call them while drawing a tab.
+  function tab.export_helpers(current_proj)
+    proj = current_proj
+    return { cover_option = cover_option, cover_button = cover_button, begin_exports = begin_exports,
+             end_exports = end_exports, THUMB_W = THUMB_W, THUMB_H = THUMB_H }
+  end
+
   return tab
 end
 

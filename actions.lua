@@ -10,6 +10,8 @@ local layout_freq = dofile(here .. 'layout_freq_snapshot.lua')
 local layout_freq_time = dofile(here .. 'layout_freq_time.lua')
 local layout_holistic = dofile(here .. 'layout_holistic.lua')
 local layout_stereo_time = dofile(here .. 'layout_stereo_time.lua')
+local layout_contour = dofile(here .. 'layout_dynamic_contour.lua')
+local contour = dofile(here .. 'contour.lua')
 local layout_loudness = dofile(here .. 'layout_loudness_balance.lua')
 
 local M = {}
@@ -376,6 +378,46 @@ end
 function M.export_stereo(r, proj, opts)
   return export_per_section(r, proj, layout_stereo_time, M.STEREO_PREFIX, 'stereo location',
     'stereo location', opts or {})
+end
+
+-- ---------------------------------------------------------------- dynamic contour
+
+-- Make the DYNAMIC CONTOUR track (installing its JSFX if this computer doesn't have it),
+-- or show it again, with its Dynamic level lane open and the track selected.
+function M.create_contour(r, proj)
+  local existed = model.contour_track(r, proj) ~= nil
+  return edit(r, proj, existed and 'Show dynamic contour track' or 'Create dynamic contour track', function()
+    local tr = model.ensure_contour(r, proj)
+    r.SetOnlyTrackSelected(tr)
+    r.Main_OnCommand(40913, 0) -- Track: Vertical scroll selected tracks into view
+    if existed then return 'The DYNAMIC CONTOUR track is selected, with its Dynamic level lane showing.' end
+    return 'Created the DYNAMIC CONTOUR track. Draw the contour on its Dynamic level lane.'
+  end)
+end
+
+-- level: on the contour scale (0 = pp ... 10 = ff), or nil to clear the RDL.
+function M.set_rdl(r, proj, level)
+  if not model.contour_track(r, proj) then return false, 'Create the dynamic contour track first (step 1).' end
+  return edit(r, proj, level and 'Set reference dynamic level' or 'Clear reference dynamic level', function()
+    model.set_rdl(r, proj, level)
+    return level and ('RDL set to %s.'):format(contour.level_name(level)) or 'RDL cleared.'
+  end)
+end
+
+M.CONTOUR_PREFIX = 'Dynamic contour'
+
+-- The dynamic contour. opts.cover / from / to as for export_frequency_time; the panel
+-- passes 'song' by default.
+function M.export_contour(r, proj, opts)
+  local c = model.read_contour(r, proj)
+  if not c then return false, 'Create the dynamic contour track first (step 1).' end
+  if #c.points == 0 then
+    return false, 'Draw the contour first: Shift-click on the DYNAMIC CONTOUR track\'s Dynamic level lane to add points.'
+  end
+  local ok, msg, info = export_per_section(r, proj, layout_contour, M.CONTOUR_PREFIX, 'dynamic contour', '',
+    opts or { cover = 'song' })
+  if ok and not model.get_rdl(r, proj) then msg = msg .. ' The RDL isn\'t set yet, so the figures leave it out.' end
+  return ok, msg, info
 end
 
 -- Loudness balance (each source's dynamic level over time). opts.cover / from / to as

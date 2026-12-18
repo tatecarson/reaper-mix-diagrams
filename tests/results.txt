@@ -1,4 +1,4 @@
-REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 11:42
+REAPER 7.86/macOS-arm64, ReaImGui 0.10.0.2, 2026-12-18 13:39
 PASS parse_version handles REAPER and ReaImGui strings
 PASS at_least compares numerically, not as text
 PASS check passes on this REAPER
@@ -65,6 +65,11 @@ PASS stereo over time tells sources apart without color and labels bands without
 PASS stereo over time can stack one panel per tier
 PASS stereo over time covers a run of sections or the whole song
 PASS stereo over time slants a band where the image moves
+PASS contour scale names levels and reads its envelope out of a track chunk
+PASS contour line steps at square points, ramps at linear ones and holds past the ends
+PASS dynamic contour figure draws the line on a pp-ff axis with a dashed RDL and the sections
+PASS dynamic contour figure covers a section or a run and labels measures
+PASS dynamic contour figure says what is missing
 PASS loudness balance merges touching spans at the same level and clips to the window
 PASS loudness balance draws a line per source on a shared pp-ff axis with a key and section bar
 PASS loudness balance tells sources apart without color and names lines without collisions
@@ -94,7 +99,9 @@ PASS actions export the form chart, frequency, stereo location, holistic and lou
 PASS actions export one holistic figure for a project without sections
 PASS each export rebuilds the report from every SVG in the folder
 PASS open report asks for a saved project first
+PASS model makes the dynamic contour track and reads its points and the RDL
+PASS actions make the contour track, set the RDL and export the contour
 PASS panel draws a populated project (20 frames)
-PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness)
+PASS panel draws every tab (Sections, Sources, Space, Frequency, Loudness/Each source, Loudness/Whole track)
 PASS panel reads the project it shows
 PASS window docking is enabled

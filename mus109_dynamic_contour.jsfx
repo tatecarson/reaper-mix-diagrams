@@ -1,0 +1,16 @@
+desc:MUS 109 Dynamic contour
+//tags: analysis utility
+//author: MUS 109 Mix Diagrams
+//
+// Holds the program dynamic contour for the MUS 109 Mix Diagrams script: draw the
+// "Dynamic level" envelope of this effect, from pp to ff, to show how loud the whole
+// track feels as it goes on. It doesn't change the sound.
+//
+// The script copies this file to <REAPER resource folder>/Effects/MUS109/ by itself.
+// Keep the slider's range and names in step with contour.lua (0 = pp ... 10 = ff,
+// odd values = between two levels).
+
+slider1:level=6<0,10,1{pp,between pp and p,p,between p and mp,mp,between mp and mf,mf,between mf and f,f,between f and ff,ff}>Dynamic level
+
+@sample
+// Nothing: audio passes through unchanged.

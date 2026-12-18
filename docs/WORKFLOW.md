@@ -23,9 +23,9 @@ Read the assignment page on the course site for the full instructions and rubric
 | Frequency plot | **Frequency spectrum** or **Frequency over time** | Frequency, Density |
 | Stereo image graph | **Stereo location** | Stereo |
 | Holistic sound stage | **Holistic environment** | Stereo, Distance |
-| Loudness graph | **Loudness balance** | Dynamic |
+| Loudness graph | **Loudness balance** or **Dynamic contour** | Dynamic, or the contour you draw |
 
-The two frequency figures count as **one** type. The form chart counts as a type too.
+The two frequency figures count as **one** type, and so do the two loudness figures. The form chart counts as a type too.
 
 Diagrams should help you compare recordings and support your argument. Pick the ones that show your point.
 
@@ -117,6 +117,8 @@ In the demo, the first vocal span runs from 250 Hz to 5 kHz with density **3**.
 
 ### Loudness tab (dynamic)
 
+Open **Each source** inside the Loudness tab. (**Whole track** is for the [dynamic contour](#dynamic-contour).)
+
 - **Dynamic.** Choose how loud the sound seems compared with the other sounds: **pp**, **p**, **mp**, **mf**, **f** or **ff**.
 
 ## 7. Check your work
@@ -152,9 +154,20 @@ On the **Space** tab, under **3. Export**, use the **Stereo location** row. It h
 
 ### Loudness balance graph
 
-On the **Loudness** tab, under **3. Export**, use the **Loudness balance** row. Each source is a line that steps up and down between **pp** at the bottom and **ff** at the top as its **Dynamic** value changes. A gap in a line means the source is silent. Sources at the same level run side by side, each with its own line style, so none hides another. This row starts on **Whole song**, because the graph is about how the balance changes from section to section. It has the same **Covers**, **Choose…** and tier options as the stereo location graph. Click the export button.
+On the **Loudness** tab, open **Each source**. Under **3. Export**, use the **Loudness balance** row. Each source is a line that steps up and down between **pp** at the bottom and **ff** at the top as its **Dynamic** value changes. A gap in a line means the source is silent. Sources at the same level run side by side, each with its own line style, so none hides another. This row starts on **Whole song**, because the graph is about how the balance changes from section to section. It has the same **Covers**, **Choose…** and tier options as the stereo location graph. Click the export button.
 
 A figure with only the sources you are writing about is easier to read.
+
+### Dynamic contour
+
+This figure is one line for how loud the whole track feels, not each source. On the **Loudness** tab, open **Whole track**.
+
+1. Click **Create dynamic contour track**. It adds a DYNAMIC CONTOUR track with a **Dynamic level** lane. The track doesn't change the sound.
+2. Listen to the whole track and draw on the lane. Drag the first point to the level the track starts at, then Shift-click to add a point wherever the level changes. The level slides in a straight line between points. For a sudden change, put two points close together.
+3. Choose the **RDL** (reference dynamic level), the track's home level.
+4. Click the export button. This row also starts on **Whole song**.
+
+If you open this project on another computer, open the MUS 109 Mix Diagrams panel there once first. That installs the small effect the lane needs.
 
 ### Find your files
 
