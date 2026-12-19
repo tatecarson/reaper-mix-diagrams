@@ -26,6 +26,7 @@ The first version of MUS 109 Mix Diagrams.
 - Loudness balance graph: each source's dynamic level, pp to ff, over time.
 - Dynamic contour: how loud the whole track feels, drawn as a REAPER envelope, with the reference dynamic level (RDL).
 - Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures, and by line style and labels on the lines in the loudness balance graph.
+- Each source keeps the same pattern and outline, or line style, in every figure.
 - Tier panels, source selection, and time or measure labels.
 - Export to SVG and draw.io, in a Diagrams folder next to the project.
 - Report page (`Diagrams/index.html`): every exported figure with its caption and a **Download PNG** button, for Google Docs.
