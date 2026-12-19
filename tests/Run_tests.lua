@@ -3111,6 +3111,7 @@ local function with_exported_figures(name, fn)
       local ok, msg, info = actions.export_all(r, proj, { dir = dir })
       assert(ok, msg)
       for _, res in ipairs(info.results) do assert(not res.skipped, res.name .. ' was skipped') end
+      return info.results
     end
     -- Each kind's numbered figures are exactly these ('01 Intro', ...), in both formats.
     function x.numbered(...)
@@ -3137,6 +3138,76 @@ local function with_exported_figures(name, fn)
     fn(x, proj, r)
   end)
 end
+
+with_exported_figures('re-export preserves edits and unsigned files in both formats', function(x)
+  local bases = { 'Form chart', 'Frequency spectrum 01 Intro' }
+  for _, base in ipairs(bases) do
+    for _, f in ipairs(export.FORMATS) do
+      local name = base .. '.' .. f.ext
+      x.write(name, x.read(name) .. 'edited')
+      x.write(base .. ' (edited).' .. f.ext, 'older')
+    end
+  end
+  local results = x.export()
+  for i, base in ipairs(bases) do
+    for _, f in ipairs(export.FORMATS) do
+      local name = base .. '.' .. f.ext
+      local copy = base .. ' (edited 2).' .. f.ext
+      assert(results[i].message:find(copy, 1, true), results[i].message)
+      assert(x.read(copy) == x.read(name) .. 'edited')
+      x.write(name, 'unsigned')
+    end
+  end
+  x.export()
+  local again = x.export()
+  for i, base in ipairs(bases) do
+    assert(not again[i].message:find('Kept'), again[i].message)
+    for _, f in ipairs(export.FORMATS) do
+      local name = base .. '.' .. f.ext
+      assert(export.is_own(name, x.read(name)))
+      assert(x.read(base .. ' (edited).' .. f.ext) == 'older')
+      assert(x.read(base .. ' (edited 2).' .. f.ext) == x.read(name) .. 'edited')
+      assert(x.read(base .. ' (edited 3).' .. f.ext) == 'unsigned')
+      assert(not x.read(base .. ' (edited 4).' .. f.ext))
+    end
+  end
+end)
+
+with_exported_figures('a new section name collides with a renamed copy', function(x, proj, r)
+  local original = x.read('Frequency spectrum 01 Intro.drawio')
+  x.write('Frequency spectrum 01 Intro edited.drawio', original)
+  model.update_section(r, proj, model.read(r, proj).sections[1], { name = 'Intro edited' })
+  x.export()
+  assert(x.read('Frequency spectrum 01 Intro edited (edited).drawio') == original)
+  local name = 'Frequency spectrum 01 Intro edited.drawio'
+  assert(export.is_own(name, x.read(name)))
+end)
+
+test('an unreadable figure is never opened for writing', function()
+  local open, attempted = io.open, false
+  io.open = function(path, mode)
+    if mode == 'wb' then attempted = true end
+    return nil, 'access denied', 13
+  end
+  local ran, files, err = pcall(export.write_doc, real, tmpdir, 'Unreadable', layout_form.build(fire_project()))
+  io.open = open
+  assert(ran and not files and err:find('access denied', 1, true) and not attempted, err)
+end)
+
+with_exported_figures('failed preservation leaves the original and reports earlier moves', function(x, proj, r)
+  x.write('Form chart.svg', 'first edit')
+  x.write('Form chart.drawio', 'second edit')
+  local rename = os.rename
+  os.rename = function(from, to)
+    if from == x.path('Form chart.drawio') then return nil, 'move denied' end
+    return rename(from, to)
+  end
+  local ran, ok, msg = pcall(actions.export_all, r, proj, { dir = x.dir })
+  os.rename = rename
+  assert(ran and not ok and msg:find('move denied', 1, true) and msg:find('Form chart (edited).svg', 1, true), msg)
+  assert(x.read('Form chart (edited).svg') == 'first edit')
+  assert(x.read('Form chart.drawio') == 'second edit')
+end)
 
 with_exported_figures('exporting again keeps renamed copies of every figure', function(x, proj, r)
   x.cover('song')

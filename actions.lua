@@ -275,7 +275,7 @@ end
 
 -- ---------------------------------------------------------------- export
 -- Exports don't change the project, so they aren't undo steps. Each returns
--- ok, message, info where info = {dir, files, figures, missing}, plus, for figures made
+-- ok, message, info where info = {dir, files, kept, figures, missing}, plus, for figures made
 -- per section, where = {source = {figure names}} and unset = what those sources lack.
 -- Each also rebuilds the folder's report page (index.html).
 
@@ -309,14 +309,23 @@ function M.open_report(r, proj)
   return true, ''
 end
 
+local function with_kept(msg, kept)
+  if #kept == 0 then return msg end
+  if #kept > 2 then
+    return msg .. (' Kept %d earlier files marked "edited" in the Diagrams folder.'):format(#kept)
+  end
+  return msg .. ' Kept your work as ' .. table.concat(kept, ' and ') .. '.'
+end
+
 function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
-  local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project))
-  if not files then return false, 'Could not save the form chart: ' .. tostring(werr) end
+  local kept = {}
+  local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project), kept)
+  if not files then return false, with_kept('Could not save the form chart: ' .. tostring(werr), kept) end
   local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
-  return true, msg, { dir = dir, files = files, figures = 1, missing = {} }
+  return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = 1, missing = {} }
 end
 
 -- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
@@ -332,13 +341,13 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
   -- chosen-sections figures (the ones with a label) are named for what they cover and only
   -- overwrite themselves, so a student can keep several.
   if figures[1] and not figures[1].label then export.clear_numbered(r, dir, prefix) end
-  local files, missing, where = {}, {}, {}
+  local files, missing, where, kept = {}, {}, {}, {}
   for i, fig in ipairs(figures) do
     local base = fig.section
       and ('%s %02d %s'):format(prefix, i, export.safe_name(fig.section.name))
       or (prefix .. ' - ' .. export.safe_name(fig.label or 'whole song'))
-    local written, werr = export.write_doc(r, dir, base, fig.doc)
-    if not written then return false, 'Could not save ' .. base .. ': ' .. tostring(werr) end
+    local written, werr = export.write_doc(r, dir, base, fig.doc, kept)
+    if not written then return false, with_kept('Could not save ' .. base .. ': ' .. tostring(werr), kept) end
     for _, path in ipairs(written) do files[#files + 1] = path end
     for _, name in ipairs(fig.doc.missing or {}) do
       if not where[name] then where[name] = {}; missing[#missing + 1] = name end
@@ -352,7 +361,7 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
     msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
   end
   msg = with_report(r, proj, dir, msg)
-  return true, msg, { dir = dir, files = files, figures = #figures, missing = missing, where = where, unset = unset }
+  return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = #figures, missing = missing, where = where, unset = unset }
 end
 
 -- Frequency spectrum snapshots, one per section. opts.panels: 'single' or 'tiers'.
