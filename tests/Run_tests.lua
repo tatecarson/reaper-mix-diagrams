@@ -1159,7 +1159,7 @@ test('drawio merges a centered label into its box and draws dashed lines', funct
     .. 'fontColor=#000000;labelBackgroundColor=#ffffff;" vertex="1" parent="1">\n'
     .. '          <mxGeometry x="10" y="10" width="80" height="30" as="geometry" />\n        </mxCell>'
   assert(out:find(box, 1, true), out)
-  local line = '<mxCell id="c3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#999999;dashed=1;dashPattern=3 3;" edge="1" parent="1">\n'
+  local line = '<mxCell id="c3" value="" style="endArrow=none;html=1;rounded=0;strokeColor=#999999;dashed=1;dashPattern=3 3;fixDash=1;" edge="1" parent="1">\n'
     .. '          <mxGeometry relative="1" as="geometry">\n'
     .. '            <mxPoint x="0" y="50" as="sourcePoint" />\n'
     .. '            <mxPoint x="200" y="50" as="targetPoint" />\n'
@@ -1168,6 +1168,23 @@ test('drawio merges a centered label into its box and draws dashed lines', funct
   assert(not out:find('id="c4"', 1, true), 'the label should not also be its own cell')
   assert(out:find('<diagram id="mus109" name="T &amp; &quot;x&quot;">', 1, true))
   assert(out:find('pageWidth="200" pageHeight="100" background="#ffffff"', 1, true))
+end)
+
+test('drawio keeps dash lengths the same at every stroke width, as the SVG does', function()
+  for _, w in ipairs({ 1, 1.5, 3.5 }) do
+    local doc = { width = 100, height = 100, shapes = {
+      { kind = 'line', x1 = 0, y1 = 5, x2 = 90, y2 = 5, dash = { 8, 4 }, stroke_width = w },
+      { kind = 'polyline', points = { 0, 0, 10, 10, 20, 0 }, dash = { 8, 4 }, stroke_width = w },
+      { kind = 'rect', x = 0, y = 0, w = 9, h = 9, stroke = '#000000', dash = { 8, 4 }, stroke_width = w, pattern = 'hatch' },
+      { kind = 'polygon', points = { 0, 0, 9, 0, 9, 9 }, stroke = '#000000', dash = { 8, 4 }, stroke_width = w },
+    } }
+    local _, fixed = drawio.render(doc):gsub('dashPattern=8 4;fixDash=1;', '')
+    assert(fixed == 4, ('%g px: %d of 4 shapes have fixed dashes'):format(w, fixed))
+    local _, same = svg.render(doc):gsub('stroke%-dasharray="8[ ,]4"', '')
+    assert(same >= 4, 'the SVG writes the same lengths, got ' .. same)
+  end
+  local solid = drawio.render({ width = 10, height = 10, shapes = { { kind = 'line', x1 = 0, y1 = 0, x2 = 9, y2 = 9 } } })
+  assert(not solid:find('fixDash', 1, true), 'solid lines need no dash style')
 end)
 
 test('drawio escapes text, joins lines with <br>, and draws polygons and polylines', function()
@@ -1921,6 +1938,164 @@ test('loudness balance can stack one panel per tier and covers sections like the
   write_svg(figs[1].doc, 'loudness-run.svg')
   figs = layout_loudness.build_all(p, { cover = 'sections', from = 1, to = 2 })
   assert(#figs == #p.sections and figs[3].doc.title:find('Balance: Verse 2, mm. ', 1, true))
+end)
+
+test('the two loudness figures share one pp-ff axis', function()
+  local axis = dofile(bundle .. 'dynamic_axis.lua')
+  assert(#contour.NAMED == #attrs.DYNAMICS)
+  for i, l in ipairs(contour.NAMED) do
+    assert(l[1] == attrs.DYNAMICS[i] and l[2] == 2 * (i - 1), 'the two scales name the same levels: ' .. l[1])
+  end
+  local y_of, band_h = axis.y_mapper(100, 400)
+  assert(band_h == 50 and y_of(10) == 125 and y_of(0) == 375 and y_of(9) == 150, 'a halfway step is a band edge')
+  assert(y_of(12) == y_of(10) and y_of(-1) == y_of(0), 'clamped to pp..ff')
+
+  -- Names and ticks, as offsets from the axis and fractions of its height: the same in both
+  -- figures, and in each tier panel of the loudness balance.
+  local function axes(doc)
+    local out = {}
+    for _, a in ipairs(find_all(doc, function(s) return s.kind == 'line' and s.x1 == s.x2 and not s.dash
+                                                        and s.stroke == palette.INK end)) do
+      local marks, h = {}, a.y2 - a.y1
+      for _, s in ipairs(doc.shapes) do
+        if s.kind == 'line' and s.y1 == s.y2 and s.x2 == a.x1 and s.x1 < a.x1 and not s.dash
+          and s.y1 > a.y1 and s.y1 < a.y2 then
+          marks[#marks + 1] = ('tick %g %s %.3f'):format(s.x1 - a.x1, s.stroke, (s.y1 - a.y1) / h)
+        elseif s.kind == 'text' and attrs.dynamic_index(s.text) and s.y > a.y1 and s.y < a.y2 then
+          marks[#marks + 1] = ('%s %g %g %s %s %.3f'):format(s.text, s.x - a.x1, s.size, s.weight, tostring(s.italic),
+            (s.y - a.y1) / h)
+        end
+      end
+      assert(#marks == 17, '11 ticks and 6 names, got ' .. #marks)
+      out[#out + 1] = table.concat(marks, '\n')
+    end
+    return out
+  end
+  local c = axes(layout_contour.build(contour_project('time', 5), { whole = true }))
+  local b = axes(layout_loudness.build(loudness_project(), { whole = true, panels = 'tiers' }))
+  assert(#c == 1 and #b == 2, ('axes: %d and %d'):format(#c, #b))
+  assert(c[1] == b[1] and c[1] == b[2], 'the axes differ:\n' .. c[1] .. '\n--\n' .. b[1])
+
+  -- The lines use it too: the contour's mf and a balance line's mf band sit at the same
+  -- fraction of the height.
+  local band, band_top = layout_loudness.bands(100, 4, 7, 50)
+  assert(band == 50 and band_top(4) + band / 2 == y_of(6), 'mf band is centered on the mf step')
+end)
+
+-- Ten sources that can all be drawn in every figure that uses looks. The first is silent
+-- in section 2.
+local function looks_project()
+  local p = { title = 'Looks', timebase = 'time', tiers = { 'Drums' }, sources = {}, sections = {
+    { name = 'Verse', start = 0, finish = 20 }, { name = 'Chorus', start = 20, finish = 40 } } }
+  for i = 1, 10 do
+    local function values()
+      return { pan_l = -45 + 8 * i, pan_r = -40 + 8 * i, freq_lo = 50 * i, freq_hi = 400 * i,
+               dynamic = attrs.DYNAMICS[(i - 1) % 6 + 1] }
+    end
+    p.sources[i] = { name = 'S' .. i, tier = i > 6 and 'Drums' or nil,
+                     states = { st(0, 20, values()), i > 1 and st(20, 40, values()) or nil } }
+  end
+  return p
+end
+
+local LOOK_FIGURES = {
+  { name = 'frequency over time', layout = layout_freq_time, hide = 'hide_freq_time', unset = { 'freq_lo', 'freq_hi' } },
+  { name = 'stereo location', layout = layout_stereo_time, hide = 'hide_stereo_time', unset = { 'pan_l', 'pan_r' } },
+  { name = 'loudness balance', layout = layout_loudness, hide = 'hide_loudness', unset = { 'dynamic' }, line = true },
+}
+
+-- Each source's look and stroke color as drawn, after checking its key swatch matches.
+local function drawn_looks(doc, line)
+  local function key(s)
+    return (line and s.stroke_width .. '/' or '') .. look_key(s) .. '/' .. s.stroke
+  end
+  local out, swatches = {}, 0
+  for _, s in ipairs(find_all(doc, function(s) return (s.id or ''):match('^source:') end)) do
+    local n = s.id:sub(8)
+    assert(out[n] == nil or out[n] == key(s), n .. ' is drawn two ways in one figure')
+    out[n] = key(s)
+  end
+  local drawn = 0
+  for _ in pairs(out) do drawn = drawn + 1 end
+  for i, t in ipairs(doc.shapes) do
+    local sw = doc.shapes[i - 1]
+    if t.kind == 'text' and t.baseline == 'middle' and out[t.text] and not t.halo and not sw.id then
+      assert(key(sw) == out[t.text], 'key swatch differs for ' .. t.text)
+      swatches = swatches + 1
+    end
+  end
+  assert(swatches == drawn, ('%d swatches for %d sources'):format(swatches, drawn))
+  return out, drawn
+end
+
+test('a source keeps its look when others are silent, hidden or unset, and in every section and panel', function()
+  for _, f in ipairs(LOOK_FIGURES) do
+    local full, count = drawn_looks(f.layout.build(looks_project(), { section = 1 }), f.line)
+    assert(count == 10, f.name .. ' draws all ten sources')
+    for i = 1, 10 do
+      local look = f.layout.look(i)
+      local want = (f.line and look.width .. '/' or '') .. look_key(look)
+      assert(full['S' .. i]:sub(1, #want + 1) == want .. '/', ('%s: S%d should have look %d'):format(f.name, i, i))
+    end
+    local function same(what, project, opts, n)
+      local doc = f.layout.build(project, opts)
+      assert(shapes.validate(doc))
+      local looks, drawn = drawn_looks(doc, f.line)
+      assert(drawn == n, ('%s, %s: drew %d sources'):format(f.name, what, drawn))
+      for name, l in pairs(looks) do
+        assert(l == full[name], ('%s, %s: %s changed from %s to %s'):format(f.name, what, name, full[name], l))
+      end
+    end
+    same('first source silent', looks_project(), { section = 2 }, 9)
+    same('whole song', looks_project(), { whole = true }, 10)
+    same('tier panels', looks_project(), { section = 2, panels = 'tiers' }, 9)
+    local p = looks_project()
+    p.sources[2][f.hide] = true
+    same('a hidden source', p, { section = 1 }, 9)
+    p = looks_project()
+    for _, state in ipairs(p.sources[3].states) do
+      state.attrs, state.unset = attrs.normalize({})
+    end
+    same('a source without values', p, { section = 1 }, 9)
+  end
+end)
+
+test('a source has the same pattern, outline and color in frequency over time and stereo location', function()
+  local p = looks_project()
+  p.sources[2].hide_freq_time = true    -- left out of one figure only
+  p.sources[4].hide_stereo_time = true
+  local freq = drawn_looks(layout_freq_time.build(p, { section = 1 }))
+  local stereo = drawn_looks(layout_stereo_time.build(p, { section = 2 }))
+  local shared = 0
+  for name, l in pairs(freq) do
+    if stereo[name] then
+      shared = shared + 1
+      assert(stereo[name] == l, ('%s is %s in one figure and %s in the other'):format(name, l, stereo[name]))
+    end
+  end
+  assert(shared == 7, 'sources in both figures: ' .. shared)
+end)
+
+test('sources without a track color keep one fallback color in every figure', function()
+  local p = looks_project()
+  p.sources[2].hide_freq_time = true
+  local want = {}
+  for i, src in ipairs(p.sources) do
+    for _, state in ipairs(src.states) do state.attrs.distance, state.unset.distance = 3, nil end
+    local fill, stroke = palette.for_source(src, i)
+    want[src.name] = { fill = fill, stroke = stroke }
+  end
+  for name, layout in pairs({ form = layout_form, spectrum = layout_freq, holistic = layout_holistic,
+                              over_time = layout_freq_time, stereo = layout_stereo_time, loudness = layout_loudness }) do
+    local n = 0
+    for _, s in ipairs(find_all(layout.build(p, { section = 2 }), function(s) return (s.id or ''):match('^source:') end)) do
+      local w = want[s.id:sub(8)]
+      assert(s.stroke == w.stroke, name .. ': outline of ' .. s.id)
+      assert(s.kind == 'polyline' or s.fill == w.fill, name .. ': fill of ' .. s.id)
+      n = n + 1
+    end
+    assert(n >= 8, name .. ' draws the sources, got ' .. n)
+  end
 end)
 
 -- ---------------------------------------------------------------- carry into the next section (pure)
@@ -3334,7 +3509,7 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
   result[#result + 1] = (sees and 'PASS ' or 'FAIL ') .. 'panel reads the project it shows'
   result[#result + 1] = (rep.dockable and 'PASS ' or 'FAIL ') .. 'window docking is enabled'
   local bad = {}
-  for _, key in ipairs({ 'holistic', 'stereo', 'spectrum', 'over_time' }) do
+  for _, key in ipairs({ 'holistic', 'stereo', 'spectrum', 'over_time', 'balance', 'contour' }) do
     local v = smoke_previews[key]
     if os.getenv('MIX_TEST_PREVIEW') then v = v or 1 end -- held on one figure for screenshots
     if type(v) ~= 'number' or v == 0 then bad[#bad + 1] = key .. ': ' .. tostring(v) end

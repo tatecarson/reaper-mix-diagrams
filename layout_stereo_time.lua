@@ -210,7 +210,7 @@ function M.build(project, opts)
       local blocks, sounds = M.blocks(src.states, t0, t1)
       if #blocks > 0 then
         local fill, stroke = palette.for_source(src, i)
-        local look = M.look(#entries + 1)
+        local look = M.look(i)
         entries[#entries + 1] = { name = src.name, tier = src.tier, fill = fill, stroke = stroke, blocks = blocks,
                                   pattern = look.pattern, dash = look.dash }
       elseif sounds then

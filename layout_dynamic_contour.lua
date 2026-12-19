@@ -16,6 +16,7 @@ local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local figure = dofile(here .. 'figure.lua')
 local contour = dofile(here .. 'contour.lua')
+local axis = dofile(here .. 'dynamic_axis.lua')
 
 local M = {}
 
@@ -28,29 +29,16 @@ M.DEFAULTS = {
   line_width = 2,
 }
 
-M.PAD = 14          -- px between pp / ff and the plot's bottom / top
-M.LEVEL_SIZE = 13   -- the pp ... ff labels
 M.RDL_SIZE = 11
 
 M.span = timeline.span
-
--- Contour level (0 = pp ... contour.TOP = ff) -> y: ff at the top.
-function M.y_mapper(top, bottom)
-  local y0, y1 = top + M.PAD, bottom - M.PAD
-  return function(v)
-    v = math.max(0, math.min(contour.TOP, v))
-    return y1 - v / contour.TOP * (y1 - y0)
-  end
-end
 
 local function rdl_box_w() return math.ceil(shapes.text_width('RDL', M.RDL_SIZE, 'bold')) + 10 end
 
 -- Left of the plot: the RDL box, then the level labels, then the ticks. Also wide enough
 -- for the 'Measures' and 'Sections' captions.
 local function gutter()
-  local labels = 0
-  for _, l in ipairs(contour.NAMED) do labels = math.max(labels, shapes.text_width(l[1], M.LEVEL_SIZE, 'bold')) end
-  local w = rdl_box_w() + 8 + labels + 12
+  local w = rdl_box_w() + 8 + axis.names_width() + 12
   w = math.max(w, shapes.text_width('Measures', 10) + shapes.text_width('0:00', 10) / 2,
     shapes.text_width('Sections', 11, 'bold'))
   return math.ceil(w) + 6
@@ -92,7 +80,7 @@ function M.build(project, opts)
   local x_of = timeline.scale(t0, t1, x0, x0 + plot_w)
   local top = project.title and 64 or 52
   local bottom = top + o.plot_h
-  local y_of = M.y_mapper(top, bottom)
+  local y_of = axis.y_mapper(top, bottom)
 
   local out = {}
   local function add(s) out[#out + 1] = s end
@@ -101,14 +89,7 @@ function M.build(project, opts)
     add({ kind = 'text', x = width / 2, y = 50, text = project.title, size = 12, anchor = 'middle', color = palette.MUTED })
   end
 
-  -- Axes, with a tick at every level and a shorter one between levels.
-  add({ kind = 'line', x1 = x0, y1 = top, x2 = x0, y2 = bottom, stroke = palette.INK })
-  add({ kind = 'line', x1 = x0, y1 = bottom, x2 = x0 + plot_w, y2 = bottom, stroke = palette.INK })
-  for v = 0, contour.TOP do
-    local named = v % 2 == 0
-    add({ kind = 'line', x1 = x0 - (named and 6 or 3), y1 = y_of(v), x2 = x0, y2 = y_of(v),
-          stroke = named and palette.INK or palette.MUTED })
-  end
+  axis.draw(add, x0, plot_w, top, bottom)
 
   -- The RDL: dashed across the plot, under the contour so the contour stays readable
   -- where they meet.
@@ -128,12 +109,7 @@ function M.build(project, opts)
   if #pts == 2 then pts[3], pts[4] = pts[1] + 0.01, pts[2] end
   add({ kind = 'polyline', points = pts, stroke = palette.INK, stroke_width = o.line_width, id = 'contour' })
 
-  -- Level names, and the RDL box to their left (Moylan Fig 9.2).
-  local label_x = x0 - 10
-  for _, l in ipairs(contour.NAMED) do
-    add({ kind = 'text', x = label_x, y = y_of(l[2]), text = l[1], size = M.LEVEL_SIZE, weight = 'bold', italic = true,
-          anchor = 'end', baseline = 'middle' })
-  end
+  -- The RDL box, left of the level names (Moylan Fig 9.2).
   if rdl then
     local bw, bh = rdl_box_w(), M.RDL_SIZE + 7
     local y = y_of(rdl)

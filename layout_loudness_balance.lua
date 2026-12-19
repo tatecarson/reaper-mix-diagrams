@@ -23,6 +23,7 @@ local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local figure = dofile(here .. 'figure.lua')
 local attrs = dofile(here .. 'attrs.lua')
+local axis = dofile(here .. 'dynamic_axis.lua')
 
 local M = {}
 
@@ -39,8 +40,8 @@ M.DEFAULTS = {
 
 M.LEVELS = attrs.DYNAMICS -- pp .. ff, quietest first
 
--- Line looks, given to sources in folder order: a dash pattern and a width, 8 distinct
--- before repeating (the line version of figure.LOOKS).
+-- Line looks: a dash pattern and a width, 8 distinct before repeating (the line version
+-- of figure.LOOKS, and given the same way: by position among all the project's sources).
 M.LINE_LOOKS = {
   { width = 2 },
   { width = 2, dash = { 7, 4 } },
@@ -100,7 +101,9 @@ end
 -- giving the y of a source's lane (1 = first in the panel) inside a level's band.
 function M.bands(top, n, lane, min_band_h)
   local band_h = math.max(min_band_h, n * lane + lane)
-  local function band_top(level) return top + (#M.LEVELS - level) * band_h end
+  local y_of = axis.y_mapper(top, top + #M.LEVELS * band_h)
+  -- Level 1 = pp ... 6 = ff is step 0, 2, ... 10 of the axis.
+  local function band_top(level) return y_of(2 * (level - 1)) - band_h / 2 end
   local function lane_y(level, k)
     return band_top(level) + (band_h - n * lane) / 2 + (k - 0.5) * lane
   end
@@ -172,9 +175,7 @@ end
 
 -- Left of the plot: the level names; also the 'Time' / 'Sections' captions.
 local function gutter()
-  local w = 0
-  for _, d in ipairs(M.LEVELS) do w = math.max(w, shapes.text_width(d, 13, 'bold')) end
-  return math.ceil(math.max(w, timeline.caption_width())) + 16
+  return math.ceil(math.max(axis.names_width(), timeline.caption_width())) + 16
 end
 
 -- opts: overrides for M.DEFAULTS, plus what to cover (see timeline.span), panels and
@@ -197,7 +198,7 @@ function M.build(project, opts)
       local blocks, sounds = M.blocks(src.states, t0, t1)
       if #blocks > 0 then
         local _, stroke = palette.for_source(src, i)
-        local look = M.look(#entries + 1)
+        local look = M.look(i)
         entries[#entries + 1] = { name = src.name, tier = src.tier, stroke = stroke, blocks = blocks,
                                   line = look.width, dash = look.dash }
       elseif sounds then
@@ -284,19 +285,8 @@ function M.build(project, opts)
   end
   local labels = M.line_labels(label_items, o.label_size)
 
-  -- Axis lines and level names, drawn over the stripes.
-  for _, p in ipairs(panels) do
-    add({ kind = 'line', x1 = x0, y1 = p.top, x2 = x0, y2 = p.bottom, stroke = palette.INK })
-    add({ kind = 'line', x1 = x0, y1 = p.bottom, x2 = x0 + plot_w, y2 = p.bottom, stroke = palette.INK })
-    for level, name in ipairs(M.LEVELS) do
-      local by = p.band_top(level)
-      if level < #M.LEVELS then
-        add({ kind = 'line', x1 = x0 - 6, y1 = by, x2 = x0, y2 = by, stroke = palette.INK })
-      end
-      add({ kind = 'text', x = x0 - 10, y = by + p.band_h / 2, text = name, size = 13, weight = 'bold', italic = true,
-            anchor = 'end', baseline = 'middle' })
-    end
-  end
+  -- Axis lines, ticks and level names, drawn over the stripes.
+  for _, p in ipairs(panels) do axis.draw(add, x0, plot_w, p.top, p.bottom) end
 
   local below = timeline.axis_below(add, project, secs, t0, t1, x_of, x0, plot_w, bottom, o.bar_h)
 
