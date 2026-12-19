@@ -1,6 +1,6 @@
 # Student workflow guide
 
-This guide takes you from a song to finished diagrams. Install the tool first with [INSTALL.md](INSTALL.md).
+This guide takes you from a song to finished diagrams. Install the tool first with [INSTALL.md](INSTALL.md), and run **MUS 109 Check Setup** there to make sure it works.
 
 The examples come from `demo/Fire demo.rpp`, a sample analysis of Waxahatchee's "Fire". Open it and follow along. It has no audio, and its values are only examples, so do your own listening.
 
@@ -86,6 +86,21 @@ The **Space**, **Frequency** and **Loudness** tabs all start with **1. Mark when
 
 If the sound changes partway through, split the span. Click the span in REAPER, put the edit cursor where the change happens, and click **Split at edit cursor**. The part after the cursor keeps the same values. Change only what is different.
 
+### Carry a section into the next one
+
+Most sources keep sounding when a new section starts. Instead of marking them again, copy them forward.
+
+1. Put the edit cursor anywhere inside the section you want to copy from. Click the ruler to place it.
+2. Click the **Carry** button under **Mark when**. It names both sections, such as **Carry Verse 1 into Verse 2**.
+
+The button copies every source that is still playing at the end of that section. Each copy covers the next section and keeps the values you set, so you only change what is different. The panel's message lists what it carried.
+
+- A source that stopped before the end of the section is not carried. The message names it.
+- A source that already has a span in the next section is left alone, even if that span doesn't cover all of it. A gap there may be on purpose.
+- A gradual pan is carried as a still position, at where it ended.
+- The button is greyed out when the edit cursor is in the last section, or outside every section.
+- **Edit > Undo** removes all the copies in one step.
+
 In the demo, Vocals has one span from 1:02 to 1:15 and another from 1:15 on. The second one is louder (**f** instead of **mf**) and reaches higher.
 
 If the source stops and starts again, mark two separate spans. The demo's Hi-hat has a gap like that.
@@ -98,7 +113,7 @@ To give several spans the same values, select them all. The panel says that chan
 
 A value you haven't set says **not set**. Click **Clear** to remove a value.
 
-On the Space and Frequency tabs, **Preview** shows your figure as you work. It shows the section at the edit cursor, or whatever you chose under **Covers**. In a wide window it sits beside the controls. In a narrow one it is at the bottom, so widen the window if you want to keep it in view.
+The Space, Frequency and Loudness tabs show a **Preview** of your figure as you work. The tab names the figures it can show, such as **Frequency spectrum** and **Frequency over time**. Click one to switch. The preview shows the section at the edit cursor, or whatever you chose under **Covers** in step 3. On **Loudness**, both **Each source** (loudness balance) and **Whole track** (dynamic contour) have a preview. Their **Covers** starts on **Whole song**. A source you left out with **Choose…** is left out of the preview too. In a wide window the preview sits beside the controls. In a narrow one it is a **Preview** block at the bottom, so widen the window if you want it beside them.
 
 ### Space tab (stereo and distance)
 
@@ -165,17 +180,26 @@ A figure with only the sources you are writing about is easier to read.
 This figure is one line for how loud the whole track feels, not each source. On the **Loudness** tab, open **Whole track**.
 
 1. Click **Create dynamic contour track**. It adds a DYNAMIC CONTOUR track with a **Dynamic level** lane. The track doesn't change the sound.
-2. Listen to the whole track and draw on the lane. Drag the first point to the level the track starts at, then Shift-click to add a point wherever the level changes. The level slides in a straight line between points. For a sudden change, put two points close together.
-3. Choose the **RDL** (reference dynamic level), the track's home level.
+2. Listen to the whole track and draw on the lane. Drag the first point to the level the track starts at, then Shift-click to add a point wherever the level changes. The level slides in a straight line between points. For a sudden change, put two points close together. To draw freehand, Ctrl-drag (Cmd on a Mac). In the panel, the small drawing in this step follows your edit cursor, and hovering over it names the level. The **Preview** shows the finished figure.
+3. Choose the **RDL** (reference dynamic level), the track's home level. **Clear** puts it back to **Not set**.
 4. Click the export button. This row also starts on **Whole song**.
 
 If you open this project on another computer, open the MUS 109 Mix Diagrams panel there once first. That installs the small effect the lane needs.
 
 ### Find your files
 
-Click **Open Diagrams folder** at the bottom of the panel. Each figure is there twice, as an `.svg` and a `.drawio` file.
+At the bottom of the panel, once the project is saved, there are two buttons on every tab.
 
-Exporting again replaces the earlier figures. It can also delete renamed copies, such as `Form chart edited.drawio`. If you edit a `.drawio` file, move it to another folder before you export again.
+- **Open Diagrams folder** opens the folder. Each figure is there twice, as an `.svg` and a `.drawio` file.
+- **Open report** opens `index.html` from that folder in your web browser. It shows every figure you have exported, in course order, with its caption. Each has a **Download PNG** button. Use it to put a figure in Google Docs (see step 9). The page is rebuilt every time you export, so reload it to see the newest figures.
+
+### Exporting again, and figures you edited
+
+Exporting again replaces the earlier figures of that kind. The tool removes its own old files, such as the figure for a section you renamed or deleted. It keeps any file you renamed or changed.
+
+- **Save an edited copy under a new name.** If you edit a `.drawio` file, save it as, for example, `Form chart edited.drawio` before you export again. The tool keeps files you renamed.
+- **A figure you edit and keep under its original name is still replaced** the next time you export that figure. Today the tool only protects files you rename. The one exception: if you edit a numbered figure and later rename or delete its section, the tool keeps the edited file.
+- Figures exported before this protection existed have no mark, so the tool keeps them. If a section was renamed or removed before your next export, delete its old figure by hand.
 
 ## 9. Put the figures in Word
 
@@ -185,7 +209,15 @@ Exporting again replaces the earlier figures. It can also delete renamed copies,
 4. Right-click the figure and choose **Insert Caption** (or use **References > Insert Caption**). This numbers your figures.
 5. In your text, use **References > Cross-reference** to point to a figure by number. Then say what the figure shows.
 
-Google Docs can't insert SVG files. Use Word.
+### Put the figures in Google Docs
+
+Google Docs can't insert SVG files, so use a PNG.
+
+1. Click **Open report** at the bottom of the panel.
+2. Under the figure, click **Download PNG**.
+3. In Google Docs, choose **Insert > Image > Upload from computer** and pick the PNG.
+
+If you edit a figure in draw.io, use **File > Export as > PNG** instead.
 
 ### Edit a figure in draw.io
 
