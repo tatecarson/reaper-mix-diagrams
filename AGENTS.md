@@ -135,3 +135,7 @@ REAPER's undo doesn't restore project ext state. The song title and timebase the
 On the stereo location graph every source shown gets its name on the figure where a spot can be found, not only in the key: inside its band clear of smaller bands on top, inside the slanted band of a source that moves across its whole span, or just above or below a band whose middle is covered (Kick -2..2 over Vocals -4..4) where no other source's band or label is drawn, inside the panel. A band too thin for its name or boxed in above and below is left off the figure and named in the key only. `figure.place_labels` / `box_labels` do this; only the stereo layout sets `spill` (`bounds` keeps the name inside its panel). The Space tab preview and the export share the layout, so they draw the same labels.
 
 `MUS109_Check_Setup.lua` finds Lua files by following `dofile` lines and separately checks bundled non-Lua files in `OTHER_FILES` (currently `mus109_dynamic_contour.jsfx`). Add each new bundled non-Lua file to `OTHER_FILES`.
+
+## Mix Diagrams ReaPack
+
+The dynamic contour JSFX stays where it is: the script copies it from its own folder into `<resource>/Effects/MUS109/`, and projects save it as `JS:MUS109/mus109_dynamic_contour.jsfx`. When the tool ships through ReaPack, the JSFX goes into the script's package as a plain file, not as a ReaPack effect (which would land in `Effects/<index name>/<category>/` and change the saved name). `docs/REAPACK.md` has the comparison and what the index needs.
