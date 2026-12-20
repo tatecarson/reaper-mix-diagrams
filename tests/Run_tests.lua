@@ -196,6 +196,39 @@ test('check setup names missing and damaged tool files', function()
   for _, name in ipairs({ 'MUS109_Mix_Diagrams.lua', 'ui.lua', 'model.lua' }) do os.remove(partial .. name) end
 end)
 
+test('check setup reports a missing or empty contour effect', function()
+  local FX = 'mus109_dynamic_contour.jsfx'
+  assert(FX == dofile(bundle .. 'contour.lua').FX_FILE, 'Check Setup looks for the wrong effect file')
+  local copy = check_dir .. 'bundle/'
+  real.RecursiveCreateDirectory(copy, 0)
+  local names = { FX }
+  real.EnumerateFiles(bundle, -1)
+  local i = 0
+  while true do
+    local name = real.EnumerateFiles(bundle, i)
+    if not name then break end
+    if name:match('%.lua$') then names[#names + 1] = name end
+    i = i + 1
+  end
+  for _, name in ipairs(names) do put_file(copy .. name, read_file(bundle .. name)) end
+
+  local report, by = run_check({ dir = copy })
+  local c = by['Mix Diagrams files']
+  assert(report.ok and c.status == 'PASS', report.text)
+
+  os.remove(copy .. FX)
+  report, by = run_check({ dir = copy })
+  c = by['Mix Diagrams files']
+  assert(not report.ok and report.failures == 1 and c.status == 'FAIL', report.text)
+  assert(c.detail:find('missing: ' .. FX .. ' (looked in', 1, true), c.detail)
+  assert(c.fix:find('unzip', 1, true) and report.box:find(FX, 1, true))
+
+  put_file(copy .. FX, '')
+  report, by = run_check({ dir = copy })
+  assert(by['Mix Diagrams files'].detail:find('damaged: ' .. FX, 1, true), report.text)
+  for _, name in ipairs(names) do os.remove(copy .. name) end
+end)
+
 -- The action finds the tool's files by reading dofile lines, so every load must name its file there.
 test('check setup can see every file the tool loads', function()
   local i = 0
