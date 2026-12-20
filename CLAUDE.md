@@ -129,7 +129,7 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
   - Boxes are see-through and drawn biggest first, with a key on the right.
   - `time_ticks` (from `timeline.lua`) uses barlines (from `model.read` `section.barlines`) in measures mode, otherwise round-second steps.
   - Sources are never told apart by color alone (Tate asked for this, 2026-11-15, for color-blind readers and grayscale printing):
-    - Each shown source gets a `LOOKS` entry (from `figure.lua`) (fill pattern × solid or dashed outline, 8 before repeating), and the key swatches show the same look.
+    - Each shown source gets a `LOOKS` entry (from `figure.lua`) (fill pattern × solid or dashed outline, 8 before repeating), and the key swatches show the same look. Pass `look()` the source’s index in `project.sources`. Hidden, silent and unset sources still count, so each source keeps its look across figures (Tate, 2026-12-18). Sources eight positions apart can share a look even when only two appear.
     - `place_labels` writes names inside boxes without collisions. Boxes in the same spot share one label in folder order; a label is left off when there's no room.
   - Students choose which sources appear with the Frequency tab's "Includes N of M sources Choose…" popup, stored per track as `P_EXT:mus109_freq_time = 'hide'` (`source.hide_freq_time`; it carries over when moving tiers). Hidden sources leave the figure, the key and the missing note.
 - `layout_stereo_time.lua` (pure) draws the stereo location graph over time, like Moylan's Figures 8.4 and 8.5. It reuses `timeline.lua` and `figure.lua` the same way `layout_freq_time.lua` does (covers, section strip, barline ticks, looks, labels, key, `doc.missing`):
@@ -138,15 +138,16 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
   - `runs` joins blocks that touch in time and overlap at the join, and `outline` draws each run as one shape: a rect for a lone still span, otherwise one polygon whose edges step at a jump and slant during a gradual pan. Labels go in the run's widest still stretch.
   - `panels = 'tiers'` gives one panel per tier, with untiered sources first.
   - Students choose its sources separately from frequency over time: `P_EXT:mus109_stereo_time = 'hide'` (`source.hide_stereo_time`).
+- `dynamic_axis.lua` (pure) draws the shared pp–ff axis for dynamic contour and loudness balance. `y_mapper(top, bottom)` returns a function mapping contour steps 0–10 to y and the height of one of six equal bands. Each level name sits at its band’s center, so odd contour steps fall on band edges. `names_width` measures the widest name and `draw` adds the axis lines, ticks and names.
 - `layout_dynamic_contour.lua` (pure) draws the program dynamic contour, like Moylan Fig 9.2 and the Waxahatchee loudness graph:
-  - The level names pp … ff are on the left (ff at the top), with a tick between each pair.
+  - The level names and ticks come from `dynamic_axis.lua`. The names pp … ff are on the left (ff at the top), with a tick between each pair.
   - The contour is one black polyline (`id = 'contour'`). The RDL is a dashed line (`id = 'rdl'`) with a boxed "RDL" label (`id = 'rdl_label'`) left of the level names. When the RDL falls between two levels, its dashes cross the label column.
   - Time or measure ticks run along the bottom, with the section bar under them.
   - `span` / `build_all` work as in the stereo graph, and the panel defaults to the whole song. Without sections, the drawn points set the time span. `doc.no_rdl` is true when the RDL isn't set.
 - `layout_loudness_balance.lua` (pure) draws the loudness balance graph, after Moylan's musical balance graph and the loudness graph in Tate's Fire analysis: each source's dynamic level (pp–ff) over time on one shared axis. It reuses `timeline.lua` and `figure.lua` like the stereo location graph (covers, section bar underneath, tier panels, key, `doc.missing`):
   - Each dynamic marking is a horizontal band (ff at the top, alternate bands shaded) and each source a step line (`polyline`). Inside every band each source has its own lane, in the same order in every band (`bands`), so sources at the same level run side by side instead of hiding one another. With six levels several sources usually share one, which is why it isn't a plain line chart.
   - `blocks` clips spans and merges touching spans at the same level; spans with no dynamic set are gaps. `runs` groups touching steps into one unbroken line, so a silence breaks the line.
-  - Sources are told apart without color by `LINE_LOOKS` (dash pattern × width, 8 before repeating), matched by the key's line samples (`figure.key` draws a line sample for entries with `line`), and by `line_labels`: the name sits on its own line with a halo, once per run, without collisions.
+  - As with `LOOKS`, pass `look()` the index in `project.sources` even when earlier sources are omitted. Sources are told apart without color by `LINE_LOOKS` (dash pattern × width, 8 before repeating), matched by the key's line samples (`figure.key` draws a line sample for entries with `line`), and by `line_labels`: the name sits on its own line with a halo, once per run, without collisions.
   - Its own source choice: `P_EXT:mus109_loudness = 'hide'` (`source.hide_loudness`). `model.set_source_tier` carries all three hide choices to the new track.
 - `timeline.axis_below` draws the time axis plus the section bar under a plot (with the Time/Measures and Sections captions); `figure.panels` splits entries into one panel per tier. The stereo location and loudness balance graphs share both.
 - `layout_holistic.lua` (pure) draws the holistic environment sound stage for one section, like the course's Waxahatchee Figure 2: a trapezoid stage, wider at the back, with a listener below it.
@@ -155,7 +156,7 @@ See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check
 - `drawio.lua` (pure) renders a doc to uncompressed `.drawio` XML. It copies the conventions of Tate's own draw.io figures, read from the XML embedded in `content/lectures/week-15/waxahatchee-fire/figures/*.drawio.png` on the MUS 109 site:
   - A text centered on a box with an `id` becomes that box's `value`, so a label and its box edit as one cell. Row labels such as the form chart's source names stay separate `text;` cells.
   - Patterns map to `fillStyle=dots|hatch|cross-hatch`, drawn in the outline color, because draw.io draws a pattern in the fill color and a pastel fill made it faint. `fill_opacity` maps to `fillOpacity`.
-  - Lines become `endArrow=none` edges.
+  - Lines become `endArrow=none` edges. Dashed strokes get `fixDash=1` so draw.io keeps the dash lengths fixed instead of multiplying them by the stroke width.
   - Polygons use `shape=mxgraph.basic.polygon;polyCoords=…`.
   - A halo becomes `labelBackgroundColor`.
   - Standalone text is placed in a box sized from `shapes.block_width`, because draw.io has no baseline anchor. Rotated text rotates around the box center, not the SVG anchor.
