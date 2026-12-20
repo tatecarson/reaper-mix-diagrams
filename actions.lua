@@ -100,29 +100,21 @@ function M.remove_source(r, proj, tr, name)
   end)
 end
 
--- Show or leave out sources in frequency-over-time figures. tracks: list of tracks.
-function M.set_in_freq_time(r, proj, tracks, include)
-  return edit(r, proj, 'Choose over-time sources', function()
-    for _, tr in ipairs(tracks) do model.set_in_freq_time(r, tr, include) end
-    return ''
-  end)
+-- The chooser changes one track or all tracks in a single undo step.
+local function choose_sources(figure, set_in)
+  return function(r, proj, tracks, include)
+    return edit(r, proj, 'Choose ' .. figure .. ' sources', function()
+      for _, tr in ipairs(tracks) do set_in(r, tr, include) end
+      return ''
+    end)
+  end
 end
 
--- Show or leave out sources in stereo location figures. tracks: list of tracks.
-function M.set_in_stereo_time(r, proj, tracks, include)
-  return edit(r, proj, 'Choose stereo location sources', function()
-    for _, tr in ipairs(tracks) do model.set_in_stereo_time(r, tr, include) end
-    return ''
-  end)
-end
-
--- Show or leave out sources in loudness balance figures. tracks: list of tracks.
-function M.set_in_loudness(r, proj, tracks, include)
-  return edit(r, proj, 'Choose loudness balance sources', function()
-    for _, tr in ipairs(tracks) do model.set_in_loudness(r, tr, include) end
-    return ''
-  end)
-end
+M.set_in_freq_snapshot = choose_sources('frequency spectrum', model.set_in_freq_snapshot)
+M.set_in_freq_time = choose_sources('over-time', model.set_in_freq_time)
+M.set_in_holistic = choose_sources('holistic environment', model.set_in_holistic)
+M.set_in_stereo_time = choose_sources('stereo location', model.set_in_stereo_time)
+M.set_in_loudness = choose_sources('loudness balance', model.set_in_loudness)
 
 -- Select the source's track and scroll it into view. Not an undoable edit.
 function M.reveal_source(r, tr)
@@ -328,6 +320,11 @@ function M.export_form(r, proj)
   return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = 1, missing = {} }
 end
 
+local function all_hidden(sources, field)
+  for _, s in ipairs(sources) do if not s[field] then return false end end
+  return #sources > 0
+end
+
 -- One figure per section from layout.build_all, saved as '<prefix> NN <section>'.
 -- what names the figures in the message ('frequency spectrum'), and unset names the
 -- value a source that plays can be missing ('frequency range').
@@ -335,6 +332,10 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
+  -- A direct call after choosing None must not replace the previous figures with placeholders.
+  if layout.HIDDEN and all_hidden(project.sources, layout.HIDDEN) then
+    return false, 'Every source is left out of this figure. Choose some under Export.'
+  end
   local figures = layout.build_all(project, layout_opts)
   -- A one-per-section export replaces the earlier numbered figures, so renamed or deleted
   -- sections leave none behind, even when no sections are left. Whole-song and
@@ -475,7 +476,7 @@ end
 --             out (something the student hasn't made), or nil
 M.EXPORTS = {
   { action = 'export_form', name = 'Form chart' },
-  { action = 'export_frequency', name = 'Frequency spectrum',
+  { action = 'export_frequency', name = 'Frequency spectrum', hidden = layout_freq.HIDDEN,
     options = function(r, proj) return { panels = M.saved_panels(r, proj, 'freq_panels') } end },
   { action = 'export_frequency_time', name = 'Frequency over time', hidden = 'hide_freq_time',
     options = function(r, proj, project) return over_time_options(r, proj, project, 'freq_time') end },
@@ -485,7 +486,7 @@ M.EXPORTS = {
       opts.panels = M.saved_panels(r, proj, 'stereo_panels')
       return opts
     end },
-  { action = 'export_holistic', name = 'Holistic environment' },
+  { action = 'export_holistic', name = 'Holistic environment', hidden = layout_holistic.HIDDEN },
   { action = 'export_loudness', name = 'Loudness balance', hidden = 'hide_loudness',
     options = function(r, proj, project)
       local opts = over_time_options(r, proj, project, 'loudness', 'song')
@@ -500,11 +501,6 @@ M.EXPORTS = {
     end,
     options = function(r, proj, project) return over_time_options(r, proj, project, 'contour', 'song') end },
 }
-
-local function all_hidden(sources, field)
-  for _, s in ipairs(sources) do if not s[field] then return false end end
-  return #sources > 0
-end
 
 local function run_exports(r, proj, project)
   local info = { files = {}, figures = 0, missing = {}, results = {} }

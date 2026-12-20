@@ -12,6 +12,7 @@ local axis = dofile(here .. 'freq_axis.lua')
 local figure = dofile(here .. 'figure.lua')
 
 local M = {}
+M.HIDDEN = 'hide_freq_snapshot'
 
 M.DEFAULTS = {
   width = 640,        -- preferred total width; grows when many lanes need room
@@ -82,7 +83,7 @@ function M.build(project, opts)
   -- Gather what sounds in this section.
   local entries, missing = {}, {}
   for i, src in ipairs(project.sources or {}) do
-    local st = M.state_in(src.states, t0, t1)
+    local st = not src[M.HIDDEN] and M.state_in(src.states, t0, t1)
     if st then
       if st.unset and st.unset.freq_lo and st.unset.freq_hi then
         missing[#missing + 1] = src.name

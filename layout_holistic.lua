@@ -28,6 +28,7 @@ local figure = dofile(here .. 'figure.lua')
 local snapshot = dofile(here .. 'layout_freq_snapshot.lua')
 
 local M = {}
+M.HIDDEN = 'hide_holistic'
 
 M.DEFAULTS = {
   stage_w = 640,      -- width of the back wall (distance 5); the front edge is narrower
@@ -120,7 +121,7 @@ function M.build(project, opts)
   -- Gather what sounds in this section and where it sits.
   local entries, missing, no_pan, no_dist = {}, {}, {}, {}
   for i, src in ipairs(project.sources or {}) do
-    local st = snapshot.state_in(src.states, t0, t1)
+    local st = not src[M.HIDDEN] and snapshot.state_in(src.states, t0, t1)
     if st then
       local has_pan, has_dist = placed(st)
       if has_pan and has_dist then

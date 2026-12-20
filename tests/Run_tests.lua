@@ -2079,6 +2079,8 @@ end)
 test('sources without a track color keep one fallback color in every figure', function()
   local p = looks_project()
   p.sources[2].hide_freq_time = true
+  p.sources[3].hide_freq_snapshot = true
+  p.sources[4].hide_holistic = true
   local want = {}
   for i, src in ipairs(p.sources) do
     for _, state in ipairs(src.states) do state.attrs.distance, state.unset.distance = 3, nil end
@@ -2581,7 +2583,7 @@ in_scratch_project('actions mark, split and set values on spans', function(proj)
   assert(not attrs.moves(still.attrs, still.unset), 'clearing the end position stops the move')
 end)
 
-in_scratch_project('actions choose over-time sources, undoably, and keep the choice across tier moves', function(proj)
+in_scratch_project('actions choose sources per figure, undoably, and keep the choices across tier moves', function(proj)
   local r = real
   assert(actions.add_source(r, proj, 'Vocals'))
   assert(actions.add_source(r, proj, 'Pad'))
@@ -2615,10 +2617,28 @@ in_scratch_project('actions choose over-time sources, undoably, and keep the cho
   assert(source_named(proj, 'Pad').hide_loudness and not source_named(proj, 'Pad').hide_stereo_time
     and not source_named(proj, 'Vocals').hide_loudness)
   assert(actions.set_in_stereo_time(r, proj, { source_named(proj, 'Pad').track }, false))
+  pad = source_named(proj, 'Pad')
+  assert(not pad.hide_freq_snapshot and not pad.hide_holistic, 'the per-section figures still include Pad')
+  assert(actions.set_in_freq_snapshot(r, proj, { pad.track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose frequency spectrum sources')
+  assert(not source_named(proj, 'Pad').hide_holistic)
+  assert(actions.set_in_holistic(r, proj, { pad.track }, false))
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Choose holistic environment sources')
   assert(actions.set_source_tier(r, proj, source_named(proj, 'Pad').track, 'Synths'))
   local moved = source_named(proj, 'Pad')
-  assert(moved.tier == 'Synths' and moved.hide_loudness and moved.hide_stereo_time and moved.hide_freq_time,
+  assert(moved.tier == 'Synths' and moved.hide_loudness and moved.hide_stereo_time and moved.hide_freq_time
+    and moved.hide_freq_snapshot and moved.hide_holistic,
     'every figure\'s choice should survive a tier move')
+  assert(actions.set_in_freq_snapshot(r, proj, { moved.track }, true))
+  moved = source_named(proj, 'Pad')
+  assert(not moved.hide_freq_snapshot and moved.hide_holistic and moved.hide_freq_time)
+  assert(actions.set_in_holistic(r, proj, { moved.track }, true))
+  moved = source_named(proj, 'Pad')
+  assert(not moved.hide_holistic and moved.hide_stereo_time and moved.hide_loudness)
+  r.Undo_DoUndo2(proj)
+  assert(source_named(proj, 'Pad').hide_holistic)
+  r.Undo_DoUndo2(proj)
+  assert(source_named(proj, 'Pad').hide_freq_snapshot)
 end)
 
 in_scratch_project('actions carry states into the next section as one undo step', function(proj)
@@ -3034,6 +3054,66 @@ test('export all lists every export action', function()
   end
 end)
 
+in_scratch_project('spectrum and holistic previews, individual exports and Export all use independent choices', function(proj)
+  local r = real
+  local preview = dofile(bundle .. 'ui_preview.lua')
+  local vocals = model.add_source(r, proj, 'Vocals')
+  local bass = model.add_source(r, proj, 'Bass', { tier = 'Band' })
+  local pad = model.add_source(r, proj, 'Pad')
+  local keys = model.add_source(r, proj, 'Keys')
+  for _, track in ipairs({ vocals, bass }) do
+    model.add_state(r, track, 0, 20, { freq_lo = 150, freq_hi = 900, pan_l = -15, pan_r = 15, distance = 2 })
+  end
+  model.add_state(r, pad, 0, 20)
+  model.add_state(r, keys, 0, 20)
+  model.add_section(r, proj, 'Verse', 0, 20)
+  model.set_setting(r, proj, 'freq_panels', 'tiers')
+  local form = svg.render(layout_form.build(model.read(r, proj)))
+  assert(actions.set_in_freq_snapshot(r, proj, { vocals, pad }, false))
+  assert(actions.set_in_holistic(r, proj, { bass, keys }, false))
+  local project = model.read(r, proj)
+  assert(svg.render(layout_form.build(project)) == form, 'the form chart must keep every source')
+
+  local dir = tmpdir .. 'chosen-' .. os.time()
+  local ok, msg = actions.export_all(r, proj, { dir = dir })
+  assert(ok, msg)
+  local function check(kind, action, set_in, shown, hidden, missing, omitted)
+    local fig = preview.FIGURES[kind][1]
+    local opts = preview.figure_opts(fig, project, 1, { panels = 'tiers' })
+    local doc = preview.build(fig, project, opts)
+    local text = svg.render(doc)
+    assert(text:find(shown, 1, true) and not text:find(hidden, 1, true), fig.name)
+    assert(#doc.missing == 1 and doc.missing[1] == missing and text:find(missing, 1, true)
+      and not text:find(omitted, 1, true), fig.name .. ' missing note')
+    local saved, message, single = action(r, proj, opts)
+    assert(saved and #single.missing == 1 and single.where[missing] and not message:find(omitted, 1, true), message)
+    for i, format in ipairs(export.FORMATS) do
+      local name = fig.name .. ' 01 Verse.' .. format.ext
+      local want = export.sign(name, format.render(doc))
+      assert(file_text(single.files[i]) == want, name .. ' differs from preview')
+      assert(file_text(dir .. export.sep(r) .. name) == want, name .. ' differs in Export all')
+    end
+
+    -- None stops this export only and leaves the previous files intact.
+    local all = { vocals, bass, pad, keys }
+    assert(set_in(r, proj, all, false))
+    local empty = preview.build(fig, model.read(r, proj), opts)
+    assert(svg.render(empty):find('Every source is left out', 1, true), fig.name)
+    local previous = file_text(single.files[1])
+    local wrote, reason = action(r, proj, opts)
+    assert(not wrote and reason:find('Every source is left out', 1, true), reason)
+    assert(file_text(single.files[1]) == previous, fig.name .. ' was replaced')
+    local ran, summary, info = actions.export_all(r, proj, { dir = dir })
+    assert(ran and info.figures == 5, summary)
+    for _, result in ipairs(info.results) do
+      if result.name == fig.name then assert(result.skipped, fig.name .. ' should be skipped') end
+    end
+    assert(set_in(r, proj, all, true))
+  end
+  check('frequency', actions.export_frequency, actions.set_in_freq_snapshot, 'Bass', 'Vocals', 'Keys', 'Pad')
+  check('space', actions.export_holistic, actions.set_in_holistic, 'Vocals', 'Bass', 'Pad', 'Keys')
+end)
+
 in_scratch_project('actions export all follows the saved choices and survives a failing export', function(proj)
   local r = real
   local dir = tmpdir .. 'export-all-' .. os.time()
@@ -3314,6 +3394,8 @@ local function student_rpp(reference)
     real.SetTempoTimeSigMarker(proj, -1, 0, -1, -1, 90, 3, 4, false)
     model.set_setting(real, proj, 'timebase', 'measures')
     model.set_setting(real, proj, 'freq_time_cover', 'song')
+    model.set_in_freq_snapshot(real, vocals, false)
+    model.set_in_holistic(real, pad, false)
     model.add_state(real, vocals, 0, 40, { freq_lo = 250, freq_hi = 5000, pan_l = -5, pan_r = 5 })
     model.add_state(real, pad, 20, 40, { pan_l = -30, pan_r = 30 })
     model.add_section(real, proj, 'Intro', 0, 20)
@@ -3411,6 +3493,7 @@ test('batch export regenerates every submission without touching the students\' 
   assert(report.projects[1].figures == 9, summary)
   -- The copy loses nothing the diagrams use: identical to the student's own export.
   for _, name in ipairs({ 'Form chart', 'Frequency spectrum 01 Intro', 'Frequency spectrum 02 Verse',
+                          'Holistic environment 01 Intro', 'Holistic environment 02 Verse',
                           'Frequency over time - whole song', 'Stereo location 01 Intro', 'Stereo location 02 Verse' }) do
     local want = file_text(at('reference/' .. name .. '.svg'))
     assert(want and file_text(at('Alice/Diagrams/' .. name .. '.svg')) == want, name .. ' differs from the project\'s own export')

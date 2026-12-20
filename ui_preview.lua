@@ -42,12 +42,14 @@ end
 -- Each dofile names its file: Check Setup reads these lines to list the tool's files.
 M.FIGURES = {
   space = {
-    { key = 'holistic', name = 'Holistic environment', build = dofile(here .. 'layout_holistic.lua').build },
+    { key = 'holistic', name = 'Holistic environment', build = dofile(here .. 'layout_holistic.lua').build,
+      hidden = 'hide_holistic' },
     { key = 'stereo', name = 'Stereo location', build = dofile(here .. 'layout_stereo_time.lua').build,
       panels = 'stereo_panels', cover = 'stereo_time', hidden = 'hide_stereo_time' },
   },
   frequency = {
-    { key = 'spectrum', name = 'Frequency spectrum', build = dofile(here .. 'layout_freq_snapshot.lua').build, panels = 'freq_panels' },
+    { key = 'spectrum', name = 'Frequency spectrum', build = dofile(here .. 'layout_freq_snapshot.lua').build,
+      panels = 'freq_panels', hidden = 'hide_freq_snapshot' },
     { key = 'over_time', name = 'Frequency over time', build = dofile(here .. 'layout_freq_time.lua').build,
       cover = 'freq_time', hidden = 'hide_freq_time' },
   },

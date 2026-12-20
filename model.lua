@@ -18,10 +18,16 @@ local M = {}
 M.ROOT_NAME = 'ANALYSIS'
 M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
-local FREQ_TIME = 'P_EXT:' .. attrs.PREFIX .. 'freq_time' -- 'hide' leaves a source out of over-time figures
-local STEREO_TIME = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time' -- 'hide' leaves it out of stereo location figures
 local RDL = 'P_EXT:' .. attrs.PREFIX .. 'rdl' -- on the contour track: the reference dynamic level
-local LOUDNESS = 'P_EXT:' .. attrs.PREFIX .. 'loudness' -- 'hide' leaves it out of loudness balance figures
+
+-- The same track fields are read by the layouts and copied when a tier move replaces a track.
+local SOURCE_CHOICES = {
+  hide_freq_snapshot = 'P_EXT:' .. attrs.PREFIX .. 'freq_snapshot',
+  hide_freq_time = 'P_EXT:' .. attrs.PREFIX .. 'freq_time',
+  hide_holistic = 'P_EXT:' .. attrs.PREFIX .. 'holistic',
+  hide_stereo_time = 'P_EXT:' .. attrs.PREFIX .. 'stereo_time',
+  hide_loudness = 'P_EXT:' .. attrs.PREFIX .. 'loudness',
+}
 
 -- ---------------------------------------------------------------- helpers
 
@@ -168,21 +174,18 @@ function M.track_index(r, tr) return math.floor(r.GetMediaTrackInfo_Value(tr, 'I
 
 function M.rename_track(r, tr, name) set_str(r, tr, 'P_NAME', name) end
 
--- Whether a source appears in frequency-over-time figures (stored on its track, so it
--- survives renames and tier moves).
-function M.set_in_freq_time(r, tr, include)
-  set_str(r, tr, FREQ_TIME, include and '' or 'hide')
+-- Sources start out included. Only an explicit 'hide' leaves one out of a figure.
+local function source_choice(key)
+  return function(r, tr, include)
+    set_str(r, tr, key, include and '' or 'hide')
+  end
 end
 
--- The same for stereo location figures.
-function M.set_in_stereo_time(r, tr, include)
-  set_str(r, tr, STEREO_TIME, include and '' or 'hide')
-end
-
--- The same for loudness balance figures.
-function M.set_in_loudness(r, tr, include)
-  set_str(r, tr, LOUDNESS, include and '' or 'hide')
-end
+M.set_in_freq_snapshot = source_choice(SOURCE_CHOICES.hide_freq_snapshot)
+M.set_in_freq_time = source_choice(SOURCE_CHOICES.hide_freq_time)
+M.set_in_holistic = source_choice(SOURCE_CHOICES.hide_holistic)
+M.set_in_stereo_time = source_choice(SOURCE_CHOICES.hide_stereo_time)
+M.set_in_loudness = source_choice(SOURCE_CHOICES.hide_loudness)
 
 -- Delete a non-folder track without disturbing the folder structure: whatever folders it
 -- closed are closed by the track before it instead.
@@ -228,7 +231,7 @@ function M.set_source_tier(r, proj, tr, tier)
   local new = M.add_source(r, proj, get_str(r, tr, 'P_NAME'), { tier = tier })
   r.SetMediaTrackInfo_Value(new, 'I_CUSTOMCOLOR', r.GetMediaTrackInfo_Value(tr, 'I_CUSTOMCOLOR'))
   -- Which figures leave the source out goes with it.
-  for _, key in ipairs({ FREQ_TIME, STEREO_TIME, LOUDNESS }) do
+  for _, key in pairs(SOURCE_CHOICES) do
     local hide = get_str(r, tr, key)
     if hide ~= '' then set_str(r, new, key, hide) end
   end
@@ -618,15 +621,16 @@ function M.read(r, proj)
     elseif get_str(r, k.track, ROLE) == 'contour' then
       -- The DYNAMIC CONTOUR track dragged into ANALYSIS is still not a source.
     else
-      project.sources[#project.sources + 1] = {
+      local source = {
         guid = r.GetTrackGUID(k.track), name = name, track = k.track, index = k.index,
         color = M.native_to_hex(r, r.GetMediaTrackInfo_Value(k.track, 'I_CUSTOMCOLOR')),
         tier = k.level > 1 and folder_names[k.level - 1] or nil,
         states = read_states(r, k.track),
-        hide_freq_time = get_str(r, k.track, FREQ_TIME) == 'hide',
-        hide_stereo_time = get_str(r, k.track, STEREO_TIME) == 'hide',
-        hide_loudness = get_str(r, k.track, LOUDNESS) == 'hide',
       }
+      for field, key in pairs(SOURCE_CHOICES) do
+        source[field] = get_str(r, k.track, key) == 'hide'
+      end
+      project.sources[#project.sources + 1] = source
     end
   end
   return project
