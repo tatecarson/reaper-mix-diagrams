@@ -129,3 +129,5 @@ bd prime                # Refresh Beads context
 ## Mix Diagrams Storage
 
 REAPER's undo doesn't restore project ext state. The song title and timebase therefore live on the always-present master track as `P_EXT:mus109_setting_title` / `_timebase`, with old `MUS109_MIX` project ext state as a read fallback; setting them creates no tracks. Panel and cover options deliberately remain in project ext state and aren't undo steps, so an unlabeled option change isn't captured by a later title/timebase undo. The RDL is separate, on the contour track as `P_EXT:mus109_rdl`.
+
+`MUS109_Check_Setup.lua` finds Lua files by following `dofile` lines and separately checks bundled non-Lua files in `OTHER_FILES` (currently `mus109_dynamic_contour.jsfx`). Add each new bundled non-Lua file to `OTHER_FILES`.
