@@ -301,6 +301,11 @@ return function(test, bundle, fixtures)
   local function with_preview(fn)
     local stored, cursor, width = {}, 0, 1184
     local r = {
+      GetMasterTrack = function() return 'master' end,
+      GetSetMediaTrackInfo_String = function(_, key, value, set)
+        if set then stored[key] = value end
+        return true, stored[key] or ''
+      end,
       GetProjExtState = function(_, _, key) local v = stored[key]; return v and 1 or 0, v or '' end,
       SetProjExtState = function(_, _, key, v) stored[key] = v end,
       GetCursorPositionEx = function() return cursor end,

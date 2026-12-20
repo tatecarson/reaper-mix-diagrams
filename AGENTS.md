@@ -125,3 +125,9 @@ bd prime                # Refresh Beads context
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
+
+## Mix Diagrams Storage
+
+REAPER's undo doesn't restore project ext state. The song title and timebase therefore live on the always-present master track as `P_EXT:mus109_setting_title` / `_timebase`, with old `MUS109_MIX` project ext state as a read fallback; setting them creates no tracks. Panel and cover options deliberately remain in project ext state and aren't undo steps, so an unlabeled option change isn't captured by a later title/timebase undo. The RDL is separate, on the contour track as `P_EXT:mus109_rdl`.
+
+`MUS109_Check_Setup.lua` finds Lua files by following `dofile` lines and separately checks bundled non-Lua files in `OTHER_FILES` (currently `mus109_dynamic_contour.jsfx`). Add each new bundled non-Lua file to `OTHER_FILES`.
