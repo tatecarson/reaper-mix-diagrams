@@ -14,7 +14,7 @@ A REAPER script for MUS 109 (Musicianship II). Students annotate a finished ster
   - Startup guard: check for a minimum REAPER version (7.x) and for ReaImGui. If `ImGui_CreateContext` is missing, show a `reaper.MB` with install steps and the detected versions, then exit cleanly.
   - A week-1 "Check setup" action reports OS, REAPER and ReaImGui versions so install problems surface before the first diagram assignment.
   - Windows needs its own test pass before release (paths, export folder, HiDPI).
-  - Later: publish as a ReaPack repository so students get mid-semester fixes without re-downloading. Requires a public repo.
+  - Later: publish as a ReaPack repository so students get mid-semester fixes without re-downloading. Requires a public repo. The contour JSFX ships inside the script's package as a plain file; see [docs/REAPACK.md](docs/REAPACK.md).
   - Custom canvases (stereo arc, frequency axis, diagram preview) use the ImGui draw list and `InvisibleButton` for drag handling.
 
 ## Course references
