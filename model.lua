@@ -7,6 +7,9 @@
 --               ANALYSIS is a tier (e.g. Drums) and its tracks are that tier's sources.
 --   States    = items on a source track; each item's span is when that state holds,
 --               and its attributes live in P_EXT:mus109_* (see attrs.lua).
+--   Settings = title and timebase on the master track, in P_EXT:mus109_setting_* (with
+--              old project ext state as a read fallback). Figure options remain in
+--              project ext state: unlike title and timebase, they aren't undo steps.
 --   Dynamic contour = the "Dynamic level" envelope of mus109_dynamic_contour.jsfx on a
 --               DYNAMIC CONTOUR track (role 'contour', outside ANALYSIS), which also
 --               holds the reference dynamic level (RDL) in P_EXT:mus109_rdl. See contour.lua.
@@ -19,6 +22,8 @@ M.ROOT_NAME = 'ANALYSIS'
 M.EXT_SECTION = 'MUS109_MIX'
 local ROLE = 'P_EXT:' .. attrs.PREFIX .. 'role'
 local RDL = 'P_EXT:' .. attrs.PREFIX .. 'rdl' -- on the contour track: the reference dynamic level
+local SETTING = 'P_EXT:' .. attrs.PREFIX .. 'setting_' -- on the master track, so undo restores it
+local MASTER_SETTINGS = { title = true, timebase = true }
 
 -- The same track fields are read by the layouts and copied when a tier move replaces a track.
 local SOURCE_CHOICES = {
@@ -414,14 +419,31 @@ function M.measure_at(r, proj, t)
   return measure + 1, beat + 1
 end
 
+-- REAPER doesn't undo project ext state. The master track always exists, so the title and
+-- timebase can live there without making an ANALYSIS or contour track. '=' marks a value
+-- as present, including an empty one; otherwise a cleared legacy title would reappear.
+-- Figure options deliberately stay in project ext state: they aren't undo steps, and an
+-- unlabeled option change must not be captured by a later undo of the title or timebase.
 function M.get_setting(r, proj, key, default)
-  local ok, v = r.GetProjExtState(proj, M.EXT_SECTION, key)
-  if ok > 0 and v ~= '' then return v end
+  if MASTER_SETTINGS[key] then
+    local master = r.GetMasterTrack(proj)
+    local ok, v = r.GetSetMediaTrackInfo_String(master, SETTING .. key, '', false)
+    if ok and v:sub(1, 1) == '=' then
+      v = v:sub(2)
+      return v ~= '' and v or default
+    end
+  end
+  local old_ok, old = r.GetProjExtState(proj, M.EXT_SECTION, key)
+  if old_ok > 0 and old ~= '' then return old end
   return default
 end
 
 function M.set_setting(r, proj, key, value)
-  r.SetProjExtState(proj, M.EXT_SECTION, key, tostring(value))
+  if MASTER_SETTINGS[key] then
+    r.GetSetMediaTrackInfo_String(r.GetMasterTrack(proj), SETTING .. key, '=' .. tostring(value), true)
+  else
+    r.SetProjExtState(proj, M.EXT_SECTION, key, tostring(value))
+  end
 end
 
 -- Song title for diagram headings: the 'title' setting, else the project file name.

@@ -2674,6 +2674,75 @@ in_scratch_project('actions add, edit and delete sections', function(proj)
   assert(actions.set_timebase(r, proj, 'measures') and model.read(r, proj).timebase == 'measures')
 end)
 
+in_scratch_project('undo restores the song title and timebase without creating tracks', function(proj)
+  local r = real
+  assert(r.CountTracks(proj) == 0)
+  local initial_count = r.GetProjectStateChangeCount(proj)
+  assert(actions.set_title(r, proj, 'Fire'))
+  assert(model.get_setting(r, proj, 'title', '') == 'Fire')
+  local changed_count = r.GetProjectStateChangeCount(proj)
+  assert(changed_count ~= initial_count, 'the panel would not re-read a title change')
+  r.Undo_DoUndo2(proj)
+  local undone_title = model.get_setting(r, proj, 'title', '')
+  assert(r.GetProjectStateChangeCount(proj) ~= changed_count, 'the panel would not re-read an undone title')
+  r.Undo_DoRedo2(proj)
+  assert(model.get_setting(r, proj, 'title', '') == 'Fire', 'redo did not restore the title')
+  r.Undo_DoUndo2(proj)
+  assert(actions.set_timebase(r, proj, 'measures'))
+  assert(model.get_setting(r, proj, 'timebase', 'time') == 'measures')
+  r.Undo_DoUndo2(proj)
+  local undone_timebase = model.get_setting(r, proj, 'timebase', 'time')
+  assert(undone_title == '' and undone_timebase == 'time',
+    ('undo left title=%q and timebase=%q'):format(undone_title, undone_timebase))
+  assert(r.CountTracks(proj) == 0, 'changing settings must not create tracks')
+end)
+
+in_scratch_project('unlabeled figure options stay independent of a title undo', function(proj)
+  local r = real
+  assert(actions.set_title(r, proj, 'Fire'))
+  model.set_setting(r, proj, 'freq_panels', 'tiers')
+  assert(actions.saved_panels(r, proj, 'freq_panels') == 'tiers')
+  assert(r.Undo_CanUndo2(proj) == 'MUS 109: Set song title',
+    'a figure option created an undo step: ' .. tostring(r.Undo_CanUndo2(proj)))
+  r.Undo_DoUndo2(proj)
+  assert(model.get_setting(r, proj, 'title', '') == '')
+  assert(actions.saved_panels(r, proj, 'freq_panels') == 'tiers', 'title undo also changed a figure option')
+end)
+
+in_scratch_project('old project settings survive and the first edit undoes to their values', function(proj)
+  local r = real
+  model.add_section(r, proj, 'Intro', 0, 20)
+  model.add_section(r, proj, 'Verse', 20, 40)
+  local sections = model.read(r, proj).sections
+  local old = { title = 'Old song', timebase = 'measures', freq_panels = 'tiers',
+                stereo_panels = 'tiers', loudness_panels = 'tiers' }
+  for _, key in ipairs({ 'freq_time', 'stereo_time', 'loudness', 'contour' }) do
+    old[key .. '_cover'] = 'range'
+    old[key .. '_from'] = tostring(sections[1].number)
+    old[key .. '_to'] = tostring(sections[2].number)
+  end
+  for key, value in pairs(old) do r.SetProjExtState(proj, model.EXT_SECTION, key, value) end
+  assert(model.read(r, proj).title == 'Old song' and model.read(r, proj).timebase == 'measures')
+  for _, key in ipairs({ 'freq_panels', 'stereo_panels', 'loudness_panels' }) do
+    assert(actions.saved_panels(r, proj, key) == 'tiers', key .. ' was lost')
+  end
+  for _, key in ipairs({ 'freq_time', 'stereo_time', 'loudness', 'contour' }) do
+    local cover, from, to = actions.saved_cover(r, proj, sections, key)
+    assert(cover == 'range' and from == 1 and to == 2, key .. ' cover was lost')
+  end
+
+  assert(actions.set_title(r, proj, 'New song'))
+  r.Undo_DoUndo2(proj)
+  assert(model.get_setting(r, proj, 'title', '') == 'Old song', 'undo did not restore the legacy title')
+  assert(actions.set_title(r, proj, '  '))
+  assert(model.get_setting(r, proj, 'title', '') == '', 'a cleared title must not fall back to the legacy title')
+  r.Undo_DoUndo2(proj)
+  assert(model.get_setting(r, proj, 'title', '') == 'Old song', 'undo of a clear did not restore the legacy title')
+  assert(actions.set_timebase(r, proj, 'time'))
+  r.Undo_DoUndo2(proj)
+  assert(model.get_setting(r, proj, 'timebase', 'time') == 'measures', 'undo did not restore the legacy timebase')
+end)
+
 in_scratch_project('actions mark, split and set values on spans', function(proj)
   local r = real
   assert(actions.add_source(r, proj, 'Vocals'))
@@ -3530,6 +3599,7 @@ local function student_rpp(reference)
     model.add_source(real, proj, 'Unused')
     -- A tempo, a timebase and a saved cover, so the figures depend on all of them.
     real.SetTempoTimeSigMarker(proj, -1, 0, -1, -1, 90, 3, 4, false)
+    model.set_setting(real, proj, 'title', 'Fire (Waxahatchee)')
     model.set_setting(real, proj, 'timebase', 'measures')
     model.set_setting(real, proj, 'freq_time_cover', 'song')
     model.set_in_freq_snapshot(real, vocals, false)
@@ -3626,7 +3696,8 @@ test('batch export regenerates every submission without touching the students\' 
   assert(not file_text(tmp .. sep .. 'Fire.rpp') and not file_text(tmp .. sep .. 'v1.rpp'), 'temporary copy left behind')
 
   local alice = file_text(at('Alice/Diagrams/Form chart.svg')) or ''
-  assert(alice:find('Form: Fire', 1, true) and alice:find('>Vocals<', 1, true), 'form chart titled by file name')
+  assert(alice:find('Form: Fire (Waxahatchee)', 1, true) and alice:find('>Vocals<', 1, true),
+    'the stripped project lost its saved title')
   assert(file_text(at('Alice/Diagrams/Frequency over time - whole song.drawio')) and file_text(at('Alice/Diagrams/' .. batch.MARKER)))
   assert(report.projects[1].figures == 9, summary)
   -- The copy loses nothing the diagrams use: identical to the student's own export.
