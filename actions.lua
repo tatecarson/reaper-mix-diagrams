@@ -294,7 +294,7 @@ end
 function M.open_report(r, proj)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
-  local path, n = write_report(r, proj, dir)
+  local path, n = export.with_lock(r, dir, function() return write_report(r, proj, dir) end)
   if not path then return false, 'Could not save the report: ' .. tostring(n) end
   if n == 0 then return false, 'Export a diagram first. The report shows your exported figures.' end
   export.open_path(r, path)
@@ -313,11 +313,13 @@ function M.export_form(r, proj)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
   local project = model.read(r, proj)
-  local kept = {}
-  local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project), kept)
-  if not files then return false, with_kept('Could not save the form chart: ' .. tostring(werr), kept) end
-  local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
-  return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = 1, missing = {} }
+  return export.with_lock(r, dir, function()
+    local kept = {}
+    local files, werr = export.write_doc(r, dir, M.FORM_FILE, layout_form.build(project), kept)
+    if not files then return false, with_kept('Could not save the form chart: ' .. tostring(werr), kept) end
+    local msg = with_report(r, proj, dir, ('Saved %s to the Diagrams folder.'):format(M.FORM_FILE))
+    return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = 1, missing = {} }
+  end)
 end
 
 local function all_hidden(sources, field)
@@ -341,28 +343,30 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
   -- sections leave none behind, even when no sections are left. Whole-song and
   -- chosen-sections figures (the ones with a label) are named for what they cover and only
   -- overwrite themselves, so a student can keep several.
-  if figures[1] and not figures[1].label then export.clear_numbered(r, dir, prefix) end
-  local files, missing, where, kept = {}, {}, {}, {}
-  for i, fig in ipairs(figures) do
-    local base = fig.section
-      and ('%s %02d %s'):format(prefix, i, export.safe_name(fig.section.name))
-      or (prefix .. ' - ' .. export.safe_name(fig.label or 'whole song'))
-    local written, werr = export.write_doc(r, dir, base, fig.doc, kept)
-    if not written then return false, with_kept('Could not save ' .. base .. ': ' .. tostring(werr), kept) end
-    for _, path in ipairs(written) do files[#files + 1] = path end
-    for _, name in ipairs(fig.doc.missing or {}) do
-      if not where[name] then where[name] = {}; missing[#missing + 1] = name end
-      where[name][#where[name] + 1] = fig.section and fig.section.name or fig.label or 'whole song'
+  return export.with_lock(r, dir, function()
+    if figures[1] and not figures[1].label then export.clear_numbered(r, dir, prefix) end
+    local files, missing, where, kept = {}, {}, {}, {}
+    for i, fig in ipairs(figures) do
+      local base = fig.section
+        and ('%s %02d %s'):format(prefix, i, export.safe_name(fig.section.name))
+        or (prefix .. ' - ' .. export.safe_name(fig.label or 'whole song'))
+      local written, werr = export.write_doc(r, dir, base, fig.doc, kept)
+      if not written then return false, with_kept('Could not save ' .. base .. ': ' .. tostring(werr), kept) end
+      for _, path in ipairs(written) do files[#files + 1] = path end
+      for _, name in ipairs(fig.doc.missing or {}) do
+        if not where[name] then where[name] = {}; missing[#missing + 1] = name end
+        where[name][#where[name] + 1] = fig.section and fig.section.name or fig.label or 'whole song'
+      end
     end
-  end
-  local msg = ('Saved %d %s figure%s to the Diagrams folder.'):format(#figures, what, #figures == 1 and '' or 's')
-  if #missing > 0 then
-    local parts = {}
-    for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
-    msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
-  end
-  msg = with_report(r, proj, dir, msg)
-  return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = #figures, missing = missing, where = where, unset = unset }
+    local msg = ('Saved %d %s figure%s to the Diagrams folder.'):format(#figures, what, #figures == 1 and '' or 's')
+    if #missing > 0 then
+      local parts = {}
+      for _, name in ipairs(missing) do parts[#parts + 1] = ('%s (%s)'):format(name, table.concat(where[name], ', ')) end
+      msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
+    end
+    msg = with_report(r, proj, dir, msg)
+    return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = #figures, missing = missing, where = where, unset = unset }
+  end)
 end
 
 -- Frequency spectrum snapshots, one per section. opts.panels: 'single' or 'tiers'.
