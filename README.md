@@ -89,7 +89,7 @@ Three things in the panel save time:
 
 Each figure is saved twice, as an `.svg` for Word and a `.drawio` file you can edit. Both go in a `Diagrams` folder next to your `.rpp` file. Every export also rebuilds `Diagrams/index.html`, the report page.
 
-If you edit a figure in draw.io, save it under a new name. Exporting again keeps files you renamed. See [Find your files](docs/WORKFLOW.md#find-your-files).
+You can save edits under the original name. When you export again, the tool moves your edits to `Form chart (edited).drawio`, for example, then writes the new figure as `Form chart.drawio`. If the first copy already exists, it tries `(edited 2)`, `(edited 3)` and so on. It also protects older files without the tool's signature. The panel lists the files it kept or tells you how many. See [Exporting again](docs/WORKFLOW.md#exporting-again-and-figures-you-edited).
 
 ## Course context
 
