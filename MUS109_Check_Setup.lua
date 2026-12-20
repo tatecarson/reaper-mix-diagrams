@@ -11,6 +11,8 @@ local r = opts.reaper or reaper
 local TITLE = 'MUS 109 Check Setup'
 local VERSION = '0.0.1'
 local MAIN = 'MUS109_Mix_Diagrams.lua'
+-- Bundled files that no dofile line names: the effect behind the dynamic contour track.
+local OTHER_FILES = { 'mus109_dynamic_contour.jsfx' }
 local dir = opts.dir or debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 
 local loaded, setup = pcall(dofile, dir .. 'setup_check.lua')
@@ -33,8 +35,8 @@ local UNZIP_FIX = 'Download the MUS 109 Mix Diagrams zip again, unzip all of it,
 local UNZIP_HELP = 'Step 4: load and run MUS 109 Mix Diagrams'
 
 -- The main script's files: follow every dofile starting from the entry script, so this
--- list never falls behind the code. Returns how many were found, and the names of the
--- missing and the damaged ones.
+-- list never falls behind the code, then look for OTHER_FILES. Returns how many files
+-- there are, and the names of the missing and the damaged ones.
 local function tool_files()
   local queue, seen, missing, damaged = { MAIN, 'setup_check.lua' }, {}, {}, {}
   for _, name in ipairs(queue) do seen[name] = true end
@@ -61,7 +63,16 @@ local function tool_files()
     end
     i = i + 1
   end
-  return #queue, missing, damaged
+  for _, name in ipairs(OTHER_FILES) do
+    local file = io.open(dir .. name, 'r')
+    if not file then
+      missing[#missing + 1] = name
+    else
+      if not file:read(1) then damaged[#damaged + 1] = name end
+      file:close()
+    end
+  end
+  return #queue + #OTHER_FILES, missing, damaged
 end
 
 local function check_reaper()
