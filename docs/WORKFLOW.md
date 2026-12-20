@@ -148,6 +148,10 @@ The panel also names those sources in a message at the bottom after you export.
 
 Save your project first. If it has never been saved, the panel says **Save the project to export diagrams.**
 
+Use each figure to make one comparison. Pick the 4 or 5 sources whose relationship you are writing about, and leave the rest out.
+
+Each **Choose…** button applies only to its own figure. The form chart always shows every source.
+
 ### Form chart
 
 On the **Sections** tab, click **Export form chart**.
@@ -156,14 +160,16 @@ On the **Sections** tab, click **Export form chart**.
 
 On the **Frequency** tab, under **3. Export**, you have two rows.
 
-- **Frequency spectrum** compares each source's range, with one figure per section. If a value changes during a section, the figure shows the one that lasts longest. If you have tiers, you can check **Put each tier in its own panel**.
+- **Frequency spectrum** compares each source's range, with one figure per section. If a value changes during a section, the figure shows the one that lasts longest. Next to **Includes N of M sources**, click **Choose…** and uncheck the sources you want to leave out. If you have tiers, you can check **Put each tier in its own panel**.
 - **Frequency over time** shows when each source plays and where its range sits. After **Covers**, choose **Each section**, **Whole song** or **Some sections**. For **Some sections**, pick **From** and **to**. Next to **Includes N of M sources**, click **Choose…** to leave out sources you don't need.
 
 Then click the export button on that row. It says how many figures you will get, such as **Export 6 figures**.
 
 ### Holistic environment
 
-On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts. Click the export button.
+On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts.
+
+Next to **Includes N of M sources**, click **Choose…** and uncheck the sources you want to leave out. Check the preview, then click the export button.
 
 ### Stereo location graph
 
@@ -172,8 +178,6 @@ On the **Space** tab, under **3. Export**, use the **Stereo location** row. It h
 ### Loudness balance graph
 
 On the **Loudness** tab, open **Each source**. Under **3. Export**, use the **Loudness balance** row. Each source is a line that steps up and down between **pp** at the bottom and **ff** at the top as its **Dynamic** value changes. A gap in a line means the source is silent. Sources at the same level run side by side, each with its own line style, so none hides another. This row starts on **Whole song**, because the graph is about how the balance changes from section to section. It has the same **Covers**, **Choose…** and tier options as the stereo location graph. Click the export button.
-
-A figure with only the sources you are writing about is easier to read.
 
 ### Dynamic contour
 
@@ -195,11 +199,13 @@ At the bottom of the panel, once the project is saved, there are two buttons on 
 
 ### Exporting again, and figures you edited
 
-Exporting again replaces the earlier figures of that kind. The tool removes its own old files, such as the figure for a section you renamed or deleted. It keeps any file you renamed or changed.
+You can save your edits to an `.svg` or `.drawio` file under its original name. For example, if you edit `Form chart.drawio` and export the form chart again, the tool renames your version `Form chart (edited).drawio` and writes the new figure as `Form chart.drawio`. If the first name is taken, it tries `Form chart (edited 2).drawio`, then `Form chart (edited 3).drawio`, until it finds a free name.
 
-- **Save an edited copy under a new name.** If you edit a `.drawio` file, save it as, for example, `Form chart edited.drawio` before you export again. The tool keeps files you renamed.
-- **A figure you edit and keep under its original name is still replaced** the next time you export that figure. Today the tool only protects files you rename. The one exception: if you edit a numbered figure and later rename or delete its section, the tool keeps the edited file.
-- Figures exported before this protection existed have no mark, so the tool keeps them. If a section was renamed or removed before your next export, delete its old figure by hand.
+Figures exported before the tool began signing files have no signature to check. When a new export needs the same name, the tool keeps the unsigned file as an edited copy even if you never changed it.
+
+Check the message at the bottom of the panel. For one or two files, it lists their names, for example, **Kept your work as Form chart (edited).drawio.** For three or more, it gives a count, for example, **Kept 3 earlier files marked "edited" in the Diagrams folder.** Click **Open Diagrams folder** to find them.
+
+When you rename or delete a section and export again, the tool removes obsolete figures of that kind only if it can verify they are unchanged. Renamed, edited and unsigned files stay in place if the new export doesn't need their names.
 
 ## 9. Put the figures in Word
 
