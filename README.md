@@ -8,7 +8,7 @@ Your notes are saved inside your REAPER project file (`.rpp`). That is the same 
 
 ## Screenshots
 
-These come from the Fire demo (`demo/Fire demo.rpp`). Some use a copy of it with 5 of its 13 sources chosen (Vocals, Keys, Guitar 1, Guitar 2 and Kick) and an example dynamic contour drawn, which the demo file does not include. The Word screenshot is not taken yet.
+These come from the Fire demo (`demo/Fire demo.rpp`). Some use a copy of it with 5 of its 13 sources chosen (Vocals, Keys, Guitar 1, Guitar 2 and Kick) and an example dynamic contour drawn, which the demo file does not include.
 
 1. The panel on the Sections tab, with the Fire demo's six sections.
 
@@ -73,8 +73,6 @@ These come from the Fire demo (`demo/Fire demo.rpp`). Some use a copy of it with
 16. The report page that **Open report** opens.
 
     ![Report page with a Download PNG button](docs/images/report-page.png)
-
-17. A figure placed in Word with a caption.
 
 ## Install
 
