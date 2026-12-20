@@ -121,6 +121,45 @@ function M.clear_numbered(r, dir, prefix)
   end
 end
 
+-- REAPER Lua has neither exclusive io.open nor link. Claim the folder by renaming
+-- a private candidate to one fixed name. Windows rename refuses an existing file.
+-- POSIX rename replaces files, but cannot replace a nonempty directory, so there
+-- we publish a directory containing a marker. Move it back intact before cleanup:
+-- even a momentarily empty lock directory could be replaced by the next exporter.
+-- Never steal a lock on a timer. The owner might just be paused mid-preserve.
+function M.with_lock(r, dir, fn)
+  local lock = dir .. M.sep(r) .. '.mus109-export-lock'
+  local candidate = lock .. '-' .. r.genGuid()
+  local windows = M.is_windows(r)
+  local marker = windows and candidate or candidate .. '/busy'
+  if not windows then r.RecursiveCreateDirectory(candidate, 0) end
+  local file, err = io.open(marker, 'wb')
+  if not file then
+    if not windows then os.remove(candidate) end
+    return false, 'Could not prepare the export lock: ' .. tostring(err)
+  end
+  file:close()
+  local function cleanup()
+    os.remove(marker)
+    if not windows then os.remove(candidate) end
+  end
+  local acquired, reason = os.rename(candidate, lock)
+  if not acquired then
+    cleanup()
+    return false, 'Could not lock the Diagrams folder. Try again after other exports finish. '
+      .. 'If REAPER crashed, remove .mus109-export-lock only when no export is running. ' .. tostring(reason)
+  end
+
+  local ran, ok, msg, info = pcall(fn)
+  local released, why = os.rename(lock, candidate)
+  if released then cleanup() end
+  if not ran then error(ok, 0) end
+  if not released then
+    return false, tostring(msg) .. ' Could not release the export lock: ' .. tostring(why)
+  end
+  return ok, msg, info
+end
+
 -- Only ENOENT means we can proceed without reading the previous contents.
 local ENOENT, EEXIST = 2, 17
 
