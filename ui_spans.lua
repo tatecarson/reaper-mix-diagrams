@@ -592,10 +592,13 @@ function M.new(r, ImGui, ctx, env)
         ImGui.TableNextColumn(ctx)
         ImGui.Text(ctx, 'Holistic environment')
         ImGui.TextDisabled(ctx, 'Where each source sits on the sound stage, one figure per section.')
+        local stage_shown = sources_option(project, 'hide_holistic', actions.set_in_holistic, 'Holistic environment')
         ImGui.TableNextColumn(ctx)
+        ImGui.BeginDisabled(ctx, stage_shown == 0)
         env.export_row(cover_button(project, 'sections') .. '##holistic',
           'Saves to the Diagrams folder as "Holistic environment 01 …".',
           function() return actions.export_holistic(r, proj) end)
+        ImGui.EndDisabled(ctx)
 
         -- Stereo location over time.
         ImGui.TableNextRow(ctx)
@@ -648,9 +651,12 @@ function M.new(r, ImGui, ctx, env)
         ImGui.Text(ctx, 'Frequency spectrum')
         ImGui.TextDisabled(ctx, 'Each source\'s range side by side, one figure per section.')
         local panels = panels_option(project, 'freq_panels')
+        local spectrum_shown = sources_option(project, 'hide_freq_snapshot', actions.set_in_freq_snapshot, 'Frequency spectrum')
         ImGui.TableNextColumn(ctx)
+        ImGui.BeginDisabled(ctx, spectrum_shown == 0)
         env.export_row(button .. '##spectrum', 'Saves to the Diagrams folder as "Frequency spectrum 01 …".',
           function() return actions.export_frequency(r, proj, { panels = panels }) end)
+        ImGui.EndDisabled(ctx)
 
         -- Frequency over time.
         ImGui.TableNextRow(ctx)
