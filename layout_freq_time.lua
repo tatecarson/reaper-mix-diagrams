@@ -136,7 +136,7 @@ function M.build(project, opts)
   end
 
   -- Boxes, biggest first so smaller ones stay visible on top.
-  local boxes, name_of, order_of = {}, {}, {}
+  local draws = {}
   for ei, e in ipairs(entries) do
     for _, b in ipairs(e.blocks) do
       local bx0, bx1 = x_of(b.start), x_of(b.finish)
@@ -148,15 +148,16 @@ function M.build(project, opts)
       local box = { kind = 'rect', x = bx0, y = y_top, w = math.max(bx1 - bx0, 1), h = y_bot - y_top, rx = 1,
                     fill = e.fill, fill_opacity = o.fill_opacity, stroke = e.stroke, stroke_width = 1.5,
                     pattern = e.pattern, dash = e.dash, id = 'source:' .. e.name }
-      boxes[#boxes + 1] = box
-      name_of[box], order_of[box] = e.name, ei
+      draws[#draws + 1] = { shape = box, x = box.x, w = box.w, h = box.h,
+                            name = e.name, order = ei, bands = { figure.rect_band(box) }, label_box = box }
     end
   end
-  figure.biggest_first(boxes)
-  for _, b in ipairs(boxes) do add(b) end
+  figure.biggest_first(draws)
+  for _, d in ipairs(draws) do add(d.shape) end
 
-  -- Names on the boxes; boxes in exactly the same place share one label.
-  local box_labels = figure.box_labels(boxes, name_of, order_of, o.box_label_size)
+  -- Names on the boxes, off any smaller box on top; boxes in exactly the same place share
+  -- one label.
+  local box_labels = figure.box_labels(draws, o.box_label_size)
 
   axis.band_labels(add, x0, y_of)
   axis.hz_ticks(add, x0 + plot_w, top, y_of)

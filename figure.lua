@@ -60,58 +60,92 @@ M.LOOKS = {
 
 function M.look(i) return M.LOOKS[(i - 1) % #M.LOOKS + 1] end
 
--- Place labels inside boxes, top-left first, moving down to avoid labels already placed;
--- a label that doesn't fit anywhere in its box is left off (the key still names it).
--- items: {box = rect, text}. Returns text shapes.
-function M.place_labels(items, size)
-  local placed, out = {}, {}
-  local h = size + 3
-  local function free(x, y, w)
-    for _, p in ipairs(placed) do
-      if x < p.x + p.w and p.x < x + w and y < p.y + h and p.y < y + h then return false end
+-- A plain rect as a band (the form the stereo graph's slanted bands also use): its top and
+-- bottom y at its left edge (a_top, a_bot) and at its right edge (z_top, z_bot).
+function M.rect_band(r)
+  return { x0 = r.x, x1 = r.x + r.w, a_top = r.y, a_bot = r.y + r.h, z_top = r.y, z_bot = r.y + r.h }
+end
+
+-- The part of a band between xa and xb, as its highest and lowest y there; nil if the
+-- band isn't there at all.
+local function band_extent(b, xa, xb)
+  local l, r = math.max(b.x0, xa), math.min(b.x1, xb)
+  if r - l < 0.01 then return nil end
+  local function at(x, a, z) return a + (z - a) * (x - b.x0) / (b.x1 - b.x0) end
+  return math.min(at(l, b.a_top, b.z_top), at(r, b.a_top, b.z_top)),
+    math.max(at(l, b.a_bot, b.z_bot), at(r, b.a_bot, b.z_bot))
+end
+
+-- The first uncovered spot for a label `w` wide and at least `h` tall in `box`, as far
+-- left and then as far up as it goes. Returns x, y and the height free there, or nil.
+local function open_spot(box, covers, w, h)
+  local xs = { box.x }
+  for _, c in ipairs(covers) do if c.x1 > box.x then xs[#xs + 1] = c.x1 end end
+  table.sort(xs)
+  for _, x in ipairs(xs) do
+    if x + w > box.x + box.w then return nil end
+    local taken = {}
+    for _, c in ipairs(covers) do
+      local top, bot = band_extent(c, x, x + w)
+      if top then taken[#taken + 1] = { top = top, bot = bot } end
     end
-    return true
+    table.sort(taken, function(a, b) return a.top < b.top end)
+    taken[#taken + 1] = { top = box.y + box.h, bot = box.y + box.h }
+    local y = box.y
+    for _, t in ipairs(taken) do
+      local free = math.min(t.top, box.y + box.h) - y
+      if free >= h then return x, y, free end
+      y = math.max(y, t.bot)
+    end
   end
+end
+
+-- Place labels inside boxes, each where nothing drawn on top of its box covers it, so a
+-- name is never read as belonging to a smaller box. A label with no such spot is left off
+-- (the key still names it). Labels can't collide: each stays inside its own box, and the
+-- labels of the boxes below stay out of that box.
+-- items: {box = rect, text, covers = bands drawn over the box}. Returns text shapes.
+function M.place_labels(items, size)
+  local out = {}
   for _, it in ipairs(items) do
-    local b = it.box
-    local w = shapes.text_width(it.text, size) + 4
-    if w <= b.w - 6 and h <= b.h - 4 then
-      local y = b.y + 3
-      while y + h <= b.y + b.h - 1 do
-        if free(b.x + 4, y, w) then
-          placed[#placed + 1] = { x = b.x + 4, y = y, w = w }
-          out[#out + 1] = { kind = 'text', x = b.x + 5, y = y, text = it.text, size = size, baseline = 'top',
-                            halo = '#ffffff' }
-          break
-        end
-        y = y + h
-      end
+    local x, y, free = open_spot(it.box, it.covers, shapes.text_width(it.text, size) + 10, size + 1)
+    if x then
+      out[#out + 1] = { kind = 'text', x = x + 5, y = y + math.min(3, (free - size) / 2), text = it.text, size = size,
+                        baseline = 'top', halo = '#ffffff' }
     end
   end
   return out
 end
 
--- Names for a list of drawn boxes. Boxes in exactly the same place share one label,
--- listing the names in `order_of` order (ANALYSIS folder order), and smaller boxes
--- choose spots first because they have the least room.
--- name_of[box] / order_of[box]: each box's source name and position. Returns text shapes.
-function M.box_labels(boxes, name_of, order_of, size)
+-- Names for everything drawn, given in drawing order (see biggest_first). Each entry:
+-- {name, order = place in ANALYSIS folder order, bands = the area it covers (see
+-- rect_band), label_box = rect its name may go in, or nil}. Entries whose label boxes are
+-- in exactly the same place share one label, listing the names in folder order.
+-- Returns text shapes.
+function M.box_labels(drawn, size)
   local items, by_spot = {}, {}
-  for _, b in ipairs(boxes) do
-    local spot = ('%.1f %.1f %.1f %.1f'):format(b.x, b.y, b.w, b.h)
-    if not by_spot[spot] then
-      by_spot[spot] = { box = b, boxes = {} }
-      items[#items + 1] = by_spot[spot]
+  for i, d in ipairs(drawn) do
+    local b = d.label_box
+    if b then
+      local spot = ('%.1f %.1f %.1f %.1f'):format(b.x, b.y, b.w, b.h)
+      if not by_spot[spot] then
+        by_spot[spot] = { box = b, drawn = {} }
+        items[#items + 1] = by_spot[spot]
+      end
+      table.insert(by_spot[spot].drawn, d)
+      by_spot[spot].last = i
     end
-    table.insert(by_spot[spot].boxes, b)
   end
   for _, it in ipairs(items) do
-    table.sort(it.boxes, function(a, b) return order_of[a] < order_of[b] end)
+    table.sort(it.drawn, function(a, b) return a.order < b.order end)
     local names = {}
-    for i, b in ipairs(it.boxes) do names[i] = name_of[b] end
+    for i, d in ipairs(it.drawn) do names[i] = d.name end
     it.text = table.concat(names, ', ')
+    it.covers = {}
+    for i = it.last + 1, #drawn do
+      for _, band in ipairs(drawn[i].bands) do it.covers[#it.covers + 1] = band end
+    end
   end
-  table.sort(items, function(a, b) return a.box.w * a.box.h < b.box.w * b.box.h end)
   return M.place_labels(items, size)
 end
 

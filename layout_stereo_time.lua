@@ -276,7 +276,7 @@ function M.build(project, opts)
   -- Bands, biggest first so smaller ones stay visible on top. Each run of a source's
   -- touching bands is drawn as one shape (see M.outline): a lone still band is a rect,
   -- anything else a polygon whose edges step or slant where the image changes.
-  local draws, label_boxes, name_of, order_of = {}, {}, {}, {}
+  local draws, order_of = {}, {}
   for ei, e in ipairs(entries) do order_of[e] = ei end
   for _, p in ipairs(panels) do
     for _, e in ipairs(p.entries) do
@@ -284,19 +284,17 @@ function M.build(project, opts)
         local shape, label_box, area = M.outline(run)
         shape.fill, shape.fill_opacity, shape.stroke, shape.stroke_width = e.fill, o.fill_opacity, e.stroke, 1.5
         shape.pattern, shape.dash, shape.id = e.pattern, e.dash, 'source:' .. e.name
-        draws[#draws + 1] = { shape = shape, x = run[1].x0, w = 1, h = area }
-        if label_box then
-          label_boxes[#label_boxes + 1] = label_box
-          name_of[label_box], order_of[label_box] = e.name, order_of[e]
-        end
+        draws[#draws + 1] = { shape = shape, x = run[1].x0, w = 1, h = area,
+                              name = e.name, order = order_of[e], bands = run, label_box = label_box }
       end
     end
   end
   figure.biggest_first(draws)
   for _, d in ipairs(draws) do add(d.shape) end
 
-  -- Names on the bands; bands in exactly the same place share one label.
-  local box_labels = figure.box_labels(label_boxes, name_of, order_of, o.box_label_size)
+  -- Names on the bands, off any smaller band on top; bands in exactly the same place
+  -- share one label.
+  local box_labels = figure.box_labels(draws, o.box_label_size)
 
   for _, p in ipairs(panels) do degree_labels(add, x0, p.y_of) end
 
