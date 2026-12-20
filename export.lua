@@ -121,19 +121,57 @@ function M.clear_numbered(r, dir, prefix)
   end
 end
 
--- Write one doc in every format, signed. base is a file name without extension (already
--- safe). Returns the list of paths written, or nil and an error.
-function M.write_doc(r, dir, base, doc)
-  local written = {}
+-- Only ENOENT means we can proceed without reading the previous contents.
+local ENOENT, EEXIST = 2, 17
+
+local function preserve(folder, base, ext, kept)
+  local name = base .. '.' .. ext
+  local path = folder .. name
+  local file, err, code = io.open(path, 'rb')
+  if not file then
+    if code == ENOENT then return true end
+    return nil, err
+  end
+  local text, read_err = file:read('a')
+  file:close()
+  if not text then return nil, read_err end
+  if M.is_own(name, text) then return true end
+
+  for i = 1, math.huge do
+    local suffix = i == 1 and ' (edited)' or (' (edited %d)'):format(i)
+    local copy = base .. suffix .. '.' .. ext
+    local target = folder .. copy
+    -- On Unix rename can replace an existing destination. A rename to itself
+    -- checks the directory entry even for dangling links and unreadable files.
+    local exists, probe_err, probe_code = os.rename(target, target)
+    -- Windows can return EEXIST even for a rename to the same name.
+    if not exists and probe_code ~= EEXIST then
+      if probe_code ~= ENOENT then return nil, probe_err end
+      local moved, move_err = os.rename(path, target)
+      if not moved then return nil, move_err end
+      kept[#kept + 1] = copy
+      return true
+    end
+  end
+end
+
+-- Write one doc in every format, signed. Append preserved names to kept as we
+-- go so the panel can report them even if a later write fails.
+function M.write_doc(r, dir, base, doc, kept)
+  local written, folder = {}, dir .. M.sep(r)
+  kept = kept or {}
   for _, f in ipairs(M.FORMATS) do
     local name = base .. '.' .. f.ext
-    local path = dir .. M.sep(r) .. name
+    local path = folder .. name
     local ok, text = pcall(f.render, doc)
     if not ok then return nil, tostring(text) end
+    local safe, reason = preserve(folder, base, f.ext, kept)
+    if not safe then return nil, 'Could not keep ' .. name .. ': ' .. tostring(reason) end
     local file, err = io.open(path, 'wb')
     if not file then return nil, err end
-    file:write(M.sign(name, text))
-    file:close()
+    local saved, write_err = file:write(M.sign(name, text))
+    local closed, close_err = file:close()
+    if not saved or not closed then return nil, write_err or close_err end
     written[#written + 1] = path
   end
   return written
