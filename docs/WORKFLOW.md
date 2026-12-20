@@ -227,6 +227,8 @@ Check the message at the bottom of the panel. For one or two files, it lists the
 
 When you rename or delete a section and export again, the tool removes obsolete figures of that kind only if it can verify they are unchanged. Renamed, edited and unsigned files stay in place if the new export doesn't need their names.
 
+If an export says **Could not lock the Diagrams folder**, another export may still be running, or REAPER quit in the middle of one. Wait for other exports to finish and try again. If nothing else is exporting, click **Clear the export lock…** under the message, then export again. Clearing removes only the lock, never your figures.
+
 ## 9. Put the figures in Word
 
 1. In Word, click where the figure should go.

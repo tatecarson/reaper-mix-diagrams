@@ -3623,6 +3623,84 @@ with_exported_figures('a competing export cannot overwrite an edit or clear numb
   assert(x.read('Form chart (edited).svg') == 'student edit')
 end)
 
+-- A folder with one figure, for the export lock tests. Returns dir and a reader.
+local function lock_folder(name)
+  local dir = ('%slock-%s-%d'):format(tmpdir, name, os.time())
+  real.RecursiveCreateDirectory(dir, 0)
+  local figure = dir .. export.sep(real) .. 'Form chart.svg'
+  write_bytes(figure, 'student figure')
+  return dir, function() return file_text(figure) end
+end
+
+in_scratch_project('a lock from an earlier REAPER session is cleared only with its token', function(proj)
+  local dir, figure = lock_folder('earlier')
+  model.add_state(real, model.add_source(real, proj, 'Vocals'), 0, 20, { dynamic = 'f' })
+  model.add_section(real, proj, 'Intro', 0, 20)
+  -- A second copy of export.lua, as another script in this REAPER would load, shares the session.
+  assert(dofile(bundle .. 'export.lua').session(real) == export.session(real))
+  local made = os.time() - 3600
+  assert(export.claim(real, dir, { session = 'an-earlier-session', time = made })) -- never released: a crash
+  local ok, msg, info = export.with_lock(real, dir, function() error('must not run') end)
+  assert(not ok and msg:find('REAPER may have quit during an export', 1, true)
+    and msg:find(os.date('%Y-%m-%d %H:%M', made), 1, true) and msg:find('Clear the export lock', 1, true), msg)
+  local lock = info.lock
+  assert(info.dir == dir and lock and not lock.mine and not lock.running and not lock.stale and lock.time == made)
+  -- Every export action passes the lock on, so the panel can offer to clear it.
+  local _, amsg, ainfo = actions.export_all(real, proj, { dir = dir })
+  assert(ainfo and ainfo.lock and ainfo.lock.token == lock.token, amsg)
+  local _, fails = amsg:gsub('REAPER may have quit', '')
+  assert(fails == 1, 'the lock is explained more than once: ' .. amsg)
+  local cleared, why = export.clear_lock(real, dir, 'some other token')
+  assert(not cleared and why:find('changed', 1, true) and export.lock_info(real, dir), why)
+  cleared, why = export.clear_lock(real, dir, lock.token)
+  assert(cleared and not export.lock_info(real, dir), why)
+  assert(figure() == 'student figure', 'clearing touched a figure')
+  -- Nothing else of the lock is left in the folder.
+  real.EnumerateSubdirectories(dir, -1)
+  real.EnumerateFiles(dir, -1)
+  assert(not real.EnumerateSubdirectories(dir, 0), 'a folder was left: ' .. tostring(real.EnumerateSubdirectories(dir, 0)))
+  assert(real.EnumerateFiles(dir, 0) == 'Form chart.svg' and not real.EnumerateFiles(dir, 1))
+  assert(export.with_lock(real, dir, function() return true end))
+  cleared, why = export.clear_lock(real, dir, lock.token)
+  assert(cleared and why:find('already gone', 1, true), why)
+end)
+
+test('a lock left by this REAPER session with no export running is certainly stale', function()
+  local dir, figure = lock_folder('mine')
+  assert(export.claim(real, dir))
+  local ok, msg, info = export.with_lock(real, dir, function() error('must not run') end)
+  assert(not ok and info.lock.mine and info.lock.stale and msg:find('safe to clear', 1, true), msg)
+  assert(export.clear_lock(real, dir, info.lock.token))
+  assert(figure() == 'student figure' and export.with_lock(real, dir, function() return true end))
+end)
+
+test('a lock from a version that recorded nothing can still be cleared', function()
+  local dir = lock_folder('unsigned')
+  assert(export.claim(real, dir))
+  local lock = export.lock_info(real, dir)
+  write_bytes(export.is_windows(real) and lock.path or lock.path .. '/busy', '')
+  local _, msg, info = export.with_lock(real, dir, function() error('must not run') end)
+  assert(info.lock.token == nil and not info.lock.stale and not info.lock.when, msg)
+  assert(msg:find('another export holds its lock. ', 1, true), msg)
+  assert(export.clear_lock(real, dir, nil) and not export.lock_info(real, dir))
+end)
+
+test('the lock of a running export is never cleared', function()
+  local dir, figure = lock_folder('running')
+  local ran, err = pcall(export.with_lock, real, dir, function()
+    local lock = export.lock_info(real, dir)
+    assert(lock.mine and lock.running and not lock.stale)
+    local ok, msg, info = dofile(bundle .. 'export.lua').with_lock(real, dir, function() error('must not run') end)
+    assert(not ok and msg:find('running right now', 1, true) and info.lock.running, msg)
+    -- Even with the right token: the confirmation can't be offered for a running export.
+    local cleared, why = export.clear_lock(real, dir, lock.token)
+    assert(not cleared and why:find('running right now', 1, true) and export.lock_info(real, dir), why)
+    return true
+  end)
+  assert(ran, err)
+  assert(not export.lock_info(real, dir) and figure() == 'student figure', 'the lock was not released')
+end)
+
 with_exported_figures('failed preservation leaves the original and reports earlier moves', function(x, proj, r)
   x.write('Form chart.svg', 'first edit')
   x.write('Form chart.drawio', 'second edit')
@@ -3894,6 +3972,34 @@ test('batch export regenerates every submission without touching the students\' 
   assert(open_tabs() == tabs and real.EnumProjects(-1) == current, 'tabs not restored after changed copies')
 end)
 
+test('batch export reports a locked Diagrams folder once and leaves the lock', function()
+  local sep = export.sep(real)
+  local root = tmpdir .. 'batch-lock-' .. os.time()
+  local diagrams = root .. sep .. 'Gia' .. sep .. 'Diagrams'
+  real.RecursiveCreateDirectory(diagrams, 0)
+  write_bytes(root .. sep .. 'Gia' .. sep .. 'Fire.rpp', student_rpp(root .. sep .. 'reference'))
+  write_bytes(diagrams .. sep .. batch.MARKER, 'from an earlier run')
+  write_bytes(diagrams .. sep .. 'Form chart.svg', 'earlier figure')
+  local made = os.time() - 86400
+  assert(export.claim(real, diagrams, { session = 'a-student-session', time = made }))
+  local report = batch.run(real, root)
+  local summary = file_text(root .. sep .. batch.SUMMARY_NAME) or ''
+  local gia
+  for _, p in ipairs(report.projects) do if p.rel:find('Gia', 1, true) then gia = p end end
+  assert(gia and not gia.ok and not report.stopped, summary)
+  local _, n = summary:gsub('is locked', '')
+  assert(n == 1, 'the lock should be reported once:\n' .. summary)
+  for _, want in ipairs({ '"Diagrams" is locked (lock made ' .. os.date('%Y-%m-%d %H:%M', made),
+      'REAPER quit during an export', 'Form chart, Frequency spectrum', 'The lock was left in place',
+      'Clear the export lock', export.LOCK_NAME }) do
+    assert(summary:find(want, 1, true), 'summary lacks ' .. want .. '\n' .. summary)
+  end
+  local lock = export.lock_info(real, diagrams)
+  assert(lock and lock.session == 'a-student-session', 'the batch cleared the lock')
+  assert(file_text(diagrams .. sep .. 'Form chart.svg') == 'earlier figure')
+  assert(export.clear_lock(real, diagrams, lock.token))
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
@@ -3971,6 +4077,7 @@ local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness/Each
 local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
 local smoke_places = {}   -- each frame's figure position in the side column, and where the steps ended
 local smoke_layouts = {}  -- 'beside' / 'below' -> true once a preview was drawn that way
+local smoke_lock = {}     -- {dir, offer = ui.lock_offer(), cleared}
 -- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
 -- between a wide window (preview beside the steps) and a narrow one (preview below).
 local fixed_width = tonumber(os.getenv('MIX_TEST_WIDTH') or '') or (hold > 0 and 1200) or nil
@@ -3997,9 +4104,31 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
         { pan_l_end = false, pan_r_end = false })
     end
     if not fixed_width then smoke_size[1] = n % 4 < 2 and 1200 or 680 end
+    -- An export finds a lock left by a crash: the status line offers to clear it, and the
+    -- button draws for a few frames. MIX_TEST_LOCK=1 keeps it for screenshots.
+    if n == 3 then
+      local dir = export.diagram_dir(real, smoke_proj)
+      smoke_lock.dir = dir
+      if dir and export.claim(real, dir, { session = 'an-earlier-session', time = os.time() - 600 }) then
+        ui.report(actions.export_form(real, smoke_proj))
+        smoke_lock.offer = ui.lock_offer()
+      end
+    elseif n == 8 and smoke_lock.offer and not os.getenv('MIX_TEST_LOCK') then
+      ui.report(export.clear_lock(real, smoke_lock.dir, smoke_lock.offer.lock.token))
+      smoke_lock.cleared = not export.lock_info(real, smoke_lock.dir) and not ui.lock_offer()
+    end
   end,
   done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
+  local offered = smoke_lock.offer and smoke_lock.offer.lock and not smoke_lock.offer.lock.mine
+  local lock_ok = offered and (smoke_lock.cleared or os.getenv('MIX_TEST_LOCK') ~= nil)
+  if smoke_lock.dir then
+    pcall(function()
+      local left = export.lock_info(real, smoke_lock.dir)
+      if left then export.clear_lock(real, smoke_lock.dir, left.token) end
+    end)
+  end
+  result[#result + 1] = (lock_ok and 'PASS ' or 'FAIL ') .. 'panel offers to clear a lock left by a crash'
   if rep.ui and rep.ui.drawn_tab() then tabs_drawn[rep.ui.drawn_tab()] = true end
   local shown = rep.ui and rep.ui.project()
   close_smoke_project()

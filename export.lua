@@ -127,37 +127,160 @@ end
 -- we publish a directory containing a marker. Move it back intact before cleanup:
 -- even a momentarily empty lock directory could be replaced by the next exporter.
 -- Never steal a lock on a timer. The owner might just be paused mid-preserve.
-function M.with_lock(r, dir, fn)
-  local lock = dir .. M.sep(r) .. '.mus109-export-lock'
-  local candidate = lock .. '-' .. r.genGuid()
+--
+-- A crash leaves the lock behind, so the marker records who took it: a token for this
+-- lock, this REAPER session's id and the time. While fn runs, the token is also kept in
+-- non-persistent ext state (shared by every script in this REAPER, gone when it quits).
+-- Exports run synchronously on REAPER's main thread, so when another export finds a lock
+-- from its own session whose token isn't the running one, nothing can still hold it: it
+-- is certainly stale. A lock from another session may belong to a second REAPER that is
+-- exporting now, so only the student can say it is safe to clear (clear_lock).
+M.LOCK_NAME = '.mus109-export-lock'
+local EXT = 'MUS109_MIX_EXPORT'
+
+-- This REAPER session's id, made on first use and never saved.
+function M.session(r)
+  local id = r.GetExtState(EXT, 'session')
+  if id == '' then
+    id = r.genGuid()
+    r.SetExtState(EXT, 'session', id, false)
+  end
+  return id
+end
+
+local function lock_path(r, dir) return dir .. M.sep(r) .. M.LOCK_NAME end
+-- The file holding the owner's details inside a lock (or a candidate) at path.
+local function marker_of(r, path) return M.is_windows(r) and path or path .. '/busy' end
+
+local function read_marker(r, path)
+  local file = io.open(marker_of(r, path), 'rb')
+  local text = file and file:read('a')
+  if file then file:close() end
+  local fields = {}
+  for key, value in (text or ''):gmatch('(%w+)=([^\n]*)') do fields[key] = value end
+  return fields
+end
+
+-- Whether anything is at path. A rename to itself checks the directory entry for files
+-- and folders alike; Windows may refuse it with EEXIST (see preserve). Anything but
+-- ENOENT counts as there, so an unreadable lock is never taken for a missing one.
+local function exists(path)
+  local ok, _, code = os.rename(path, path)
+  return ok ~= nil or code ~= 2
+end
+
+-- The lock on dir, or nil if there is none: {token, session, time (os.time, or nil for a
+-- lock from a version that didn't record it), when (readable time or nil), mine (taken in
+-- this REAPER session), running (its export is running in this REAPER now), stale (mine
+-- and not running, so certainly left behind)}.
+function M.lock_info(r, dir)
+  local lock = lock_path(r, dir)
+  if not exists(lock) then return nil end
+  local f = read_marker(r, lock)
+  local info = { path = lock, token = f.token, session = f.session, time = tonumber(f.time) }
+  info.when = info.time and os.date('%Y-%m-%d %H:%M', info.time) or nil
+  info.mine = f.session ~= nil and f.session == M.session(r)
+  info.running = f.token ~= nil and r.GetExtState(EXT, 'running') == f.token
+  info.stale = info.mine and not info.running
+  return info
+end
+
+-- What to tell a student whose export found the lock taken.
+function M.lock_message(info)
+  local made = info.when and (' (made ' .. info.when .. ')') or ''
+  if info.running then
+    return 'Could not lock the Diagrams folder: an export in this REAPER is running right now. Try again when it finishes.'
+  elseif info.stale then
+    return 'Could not lock the Diagrams folder: an earlier export in this REAPER stopped before it finished and left its lock'
+      .. made .. '. No export is running now, so it is safe to clear: click "Clear the export lock".'
+  end
+  return 'Could not lock the Diagrams folder: another export holds its lock' .. made .. '. '
+    .. 'Another export may still be running, or REAPER may have quit during an export. '
+    .. 'Try again when other exports finish. If none is running, click "Clear the export lock".'
+end
+
+-- Claim dir's lock. owner: optional {session, time}, for tests that fake a lock from an
+-- earlier session. Returns a handle for release, or nil and a message, and the lock's
+-- info when another export holds it.
+function M.claim(r, dir, owner)
+  owner = owner or {}
+  local lock = lock_path(r, dir)
+  local token = r.genGuid()
+  local candidate = lock .. '-' .. token
   local windows = M.is_windows(r)
-  local marker = windows and candidate or candidate .. '/busy'
+  local marker = marker_of(r, candidate)
   if not windows then r.RecursiveCreateDirectory(candidate, 0) end
   local file, err = io.open(marker, 'wb')
   if not file then
     if not windows then os.remove(candidate) end
-    return false, 'Could not prepare the export lock: ' .. tostring(err)
+    return nil, 'Could not prepare the export lock: ' .. tostring(err)
   end
+  file:write(('MUS 109 export lock\ntoken=%s\nsession=%s\ntime=%d\n'):format(token,
+    owner.session or M.session(r), owner.time or os.time()))
   file:close()
-  local function cleanup()
-    os.remove(marker)
-    if not windows then os.remove(candidate) end
-  end
+  local handle = { lock = lock, candidate = candidate, marker = marker, windows = windows, token = token }
   local acquired, reason = os.rename(candidate, lock)
   if not acquired then
-    cleanup()
-    return false, 'Could not lock the Diagrams folder. Try again after other exports finish. '
-      .. 'If REAPER crashed, remove .mus109-export-lock only when no export is running. ' .. tostring(reason)
+    M.discard(handle)
+    local info = M.lock_info(r, dir)
+    if not info then return nil, 'Could not lock the Diagrams folder: ' .. tostring(reason) end
+    return nil, M.lock_message(info), info
   end
+  return handle
+end
 
+-- Remove a candidate that is no longer (or never was) the lock.
+function M.discard(handle)
+  os.remove(handle.marker)
+  if not handle.windows then os.remove(handle.candidate) end
+end
+
+-- Give the lock back: true, or nil and a message.
+function M.release(handle)
+  local released, why = os.rename(handle.lock, handle.candidate)
+  if not released then return nil, 'Could not release the export lock: ' .. tostring(why) end
+  M.discard(handle)
+  return true
+end
+
+-- Run fn() holding dir's lock. Returns what fn returns, or false, a message and
+-- {dir, lock = lock_info} when another export holds the lock.
+function M.with_lock(r, dir, fn)
+  local handle, err, held = M.claim(r, dir)
+  if not handle then return false, err, held and { dir = dir, lock = held } or nil end
+  r.SetExtState(EXT, 'running', handle.token, false)
   local ran, ok, msg, info = pcall(fn)
-  local released, why = os.rename(lock, candidate)
-  if released then cleanup() end
+  if r.GetExtState(EXT, 'running') == handle.token then r.DeleteExtState(EXT, 'running', false) end
+  local released, why = M.release(handle)
   if not ran then error(ok, 0) end
-  if not released then
-    return false, tostring(msg) .. ' Could not release the export lock: ' .. tostring(why)
-  end
+  if not released then return false, tostring(msg) .. ' ' .. why end
   return ok, msg, info
+end
+
+-- Remove dir's lock after the student confirmed, and nothing else in the folder. token is
+-- the lock_info token the confirmation described, so a lock that changed since then (one
+-- export finished and another started) is left alone. A lock whose export is running in
+-- this REAPER is never removed. Returns ok, message.
+function M.clear_lock(r, dir, token)
+  local info = M.lock_info(r, dir)
+  if not info then return true, 'The export lock is already gone. Export again.' end
+  if info.running then
+    return false, 'An export in this REAPER is running right now, so its lock stays. Try again when it finishes.'
+  end
+  if (info.token or '') ~= (token or '') then
+    return false, 'The export lock changed after you asked to clear it, so another export may be running. Try exporting again.'
+  end
+  -- Move it aside first, so a lock another export claims meanwhile is never deleted.
+  local aside = info.path .. '-cleared-' .. r.genGuid()
+  local moved, err = os.rename(info.path, aside)
+  if not moved then return false, 'Could not clear the export lock: ' .. tostring(err) end
+  if (read_marker(r, aside).token or '') ~= (token or '') then
+    os.rename(aside, info.path)
+    return false, 'The export lock changed after you asked to clear it, so another export may be running. Try exporting again.'
+  end
+  local handle = { candidate = aside, marker = marker_of(r, aside), windows = M.is_windows(r) }
+  M.discard(handle)
+  return true, 'Cleared the export lock. Export again.'
 end
 
 -- Only ENOENT means we can proceed without reading the previous contents.
