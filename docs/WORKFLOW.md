@@ -2,7 +2,7 @@
 
 This guide takes you from a song to finished diagrams. Install the tool first with [INSTALL.md](INSTALL.md), and run **MUS 109 Check Setup** there to make sure it works.
 
-The examples come from `demo/Fire demo.rpp`, a sample analysis of Waxahatchee's "Fire". Open it and follow along. It has no audio, and its values are only examples, so do your own listening.
+The examples come from `demo/Fire demo.rpp`, a sample analysis of Waxahatchee's "Fire". Open it and follow along. It has no audio, and its values are only examples, so do your own listening. Some screenshots use a copy of the demo with 5 of its 13 sources chosen and an example dynamic contour drawn.
 
 ## What the final paper asks for
 
@@ -93,6 +93,8 @@ Most sources keep sounding when a new section starts. Instead of marking them ag
 1. Put the edit cursor anywhere inside the section you want to copy from. Click the ruler to place it.
 2. Click the **Carry** button under **Mark when**. It names both sections, such as **Carry Verse 1 into Verse 2**.
 
+![Carry Verse 3 into Verse 4 button under Mark when](images/panel-carry.png)
+
 The button copies every source that is still playing at the end of that section. Each copy covers the next section and keeps the values you set, so you only change what is different. The panel's message lists what it carried.
 
 - A source that stopped before the end of the section is not carried. The message names it.
@@ -114,6 +116,8 @@ To give several spans the same values, select them all. The panel says that chan
 A value you haven't set says **not set**. Click **Clear** to remove a value.
 
 The Space, Frequency and Loudness tabs show a **Preview** of your figure as you work. The tab names the figures it can show, such as **Frequency spectrum** and **Frequency over time**. Click one to switch. The preview shows the section at the edit cursor, or whatever you chose under **Covers** in step 3. On **Loudness**, both **Each source** (loudness balance) and **Whole track** (dynamic contour) have a preview. Their **Covers** starts on **Whole song**. A source you left out with **Choose…** is left out of the preview too. In a wide window the preview sits beside the controls. In a narrow one it is a **Preview** block at the bottom, so widen the window if you want it beside them.
+
+![Space tab with the holistic environment preview beside the controls](images/panel-space.png)
 
 ### Space tab (stereo and distance)
 
@@ -152,6 +156,8 @@ Use each figure to make one comparison. Pick the 4 or 5 sources whose relationsh
 
 Each **Choose…** button applies only to its own figure. The form chart always shows every source.
 
+![Source choices for the holistic environment, with 5 of 13 sources checked](images/panel-choose.png)
+
 ### Form chart
 
 On the **Sections** tab, click **Export form chart**.
@@ -165,11 +171,15 @@ On the **Frequency** tab, under **3. Export**, you have two rows.
 
 Then click the export button on that row. It says how many figures you will get, such as **Export 6 figures**.
 
+![Frequency tab with the frequency spectrum preview and both export rows](images/panel-frequency.png)
+
 ### Holistic environment
 
 On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts.
 
 Next to **Includes N of M sources**, click **Choose…** and uncheck the sources you want to leave out. Check the preview, then click the export button.
+
+![Exported holistic environment for Verse 3](images/holistic-environment.png)
 
 ### Stereo location graph
 
@@ -178,6 +188,10 @@ On the **Space** tab, under **3. Export**, use the **Stereo location** row. It h
 ### Loudness balance graph
 
 On the **Loudness** tab, open **Each source**. Under **3. Export**, use the **Loudness balance** row. Each source is a line that steps up and down between **pp** at the bottom and **ff** at the top as its **Dynamic** value changes. A gap in a line means the source is silent. Sources at the same level run side by side, each with its own line style, so none hides another. This row starts on **Whole song**, because the graph is about how the balance changes from section to section. It has the same **Covers**, **Choose…** and tier options as the stereo location graph. Click the export button.
+
+![Loudness tab, Each source, with the loudness balance preview](images/panel-loudness.png)
+
+![Exported loudness balance for the whole song](images/loudness-balance.png)
 
 ### Dynamic contour
 
@@ -190,12 +204,18 @@ This figure is one line for how loud the whole track feels, not each source. On 
 
 If you open this project on another computer, open the MUS 109 Mix Diagrams panel there once first. That installs the small effect the lane needs.
 
+![Loudness tab, Whole track, with the four steps and the preview](images/panel-contour.png)
+
+![Exported dynamic contour with the RDL](images/dynamic-contour.png)
+
 ### Find your files
 
 At the bottom of the panel, once the project is saved, there are two buttons on every tab.
 
 - **Open Diagrams folder** opens the folder. Each figure is there twice, as an `.svg` and a `.drawio` file.
 - **Open report** opens `index.html` from that folder in your web browser. It shows every figure you have exported, in course order, with its caption. Each has a **Download PNG** button. Use it to put a figure in Google Docs (see step 9). The page is rebuilt every time you export, so reload it to see the newest figures.
+
+![Report page with the form chart and its Download PNG button](images/report-page.png)
 
 ### Exporting again, and figures you edited
 

@@ -8,7 +8,7 @@ Your notes are saved inside your REAPER project file (`.rpp`). That is the same 
 
 ## Screenshots
 
-These come from the Fire demo (`demo/Fire demo.rpp`). The Word screenshot is not taken yet.
+These come from the Fire demo (`demo/Fire demo.rpp`). Some use a copy of it with 5 of its 13 sources chosen (Vocals, Keys, Guitar 1, Guitar 2 and Kick) and an example dynamic contour drawn, which the demo file does not include. The Word screenshot is not taken yet.
 
 1. The panel on the Sections tab, with the Fire demo's six sections.
 
@@ -18,35 +18,63 @@ These come from the Fire demo (`demo/Fire demo.rpp`). The Word screenshot is not
 
    ![Sources tab](docs/images/panel-sources.png)
 
-3. The Space tab, with a span selected and the stereo arc filled in.
+3. The Carry button, under **Mark when**.
 
-   ![Space tab](docs/images/panel-space.png)
+   ![Carry Verse 3 into Verse 4 button](docs/images/panel-carry.png)
 
-4. The Frequency tab, showing steps 1 to 3.
+4. The Space tab, with a span selected and the holistic environment preview.
+
+   ![Space tab with preview](docs/images/panel-space.png)
+
+5. Choosing which sources a figure includes.
+
+   ![Source choices for the holistic environment, with 5 of 13 checked](docs/images/panel-choose.png)
+
+6. The Frequency tab, with the frequency spectrum preview.
 
    ![Frequency tab](docs/images/panel-frequency.png)
 
-5. The Loudness tab.
+7. Loudness, **Each source**, with the loudness balance preview.
 
-   ![Loudness tab](docs/images/panel-loudness.png)
+   ![Loudness tab, Each source](docs/images/panel-loudness.png)
 
-6. An exported form chart.
+8. Loudness, **Whole track**, with the dynamic contour preview.
+
+   ![Loudness tab, Whole track](docs/images/panel-contour.png)
+
+9. An exported form chart.
 
    ![Form chart](docs/images/form-chart.png)
 
-7. An exported frequency spectrum (one section).
+10. An exported frequency spectrum (one section).
 
-   ![Frequency spectrum for Verse 3](docs/images/frequency-spectrum.png)
+    ![Frequency spectrum for Verse 3](docs/images/frequency-spectrum.png)
 
-8. An exported frequency over time figure.
+11. An exported frequency over time figure.
 
-   ![Frequency over time for Verse 1](docs/images/frequency-over-time.png)
+    ![Frequency over time for Verse 1](docs/images/frequency-over-time.png)
 
-9. An exported stereo location graph.
+12. An exported stereo location graph.
 
-   ![Stereo location for the whole song](docs/images/stereo-location.png)
+    ![Stereo location for the whole song](docs/images/stereo-location.png)
 
-10. A figure placed in Word with a caption.
+13. An exported holistic environment.
+
+    ![Holistic environment for Verse 3](docs/images/holistic-environment.png)
+
+14. An exported loudness balance graph.
+
+    ![Loudness balance for the whole song](docs/images/loudness-balance.png)
+
+15. An exported dynamic contour with its RDL.
+
+    ![Dynamic contour for the whole song](docs/images/dynamic-contour.png)
+
+16. The report page that **Open report** opens.
+
+    ![Report page with a Download PNG button](docs/images/report-page.png)
+
+17. A figure placed in Word with a caption.
 
 ## Install
 
