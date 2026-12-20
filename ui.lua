@@ -27,6 +27,7 @@ function M.new(r, ImGui, ctx, opts)
   local name_edits, color_edits, section_edits, section_colors = {}, {}, {}, {}
   local title_edit
   local confirm_remove
+  local held_lock
 
   local function refresh(force)
     local current = r.EnumProjects(-1)
@@ -38,9 +39,58 @@ function M.new(r, ImGui, ctx, opts)
     end
   end
 
-  local function report(ok, msg)
-    if msg and msg ~= '' then status_text, status_ok = msg, ok end
+  -- info.lock: an export found the Diagrams folder locked (export.lock_info), so the
+  -- status line offers to clear it.
+  local function report(ok, msg, info)
+    if msg and msg ~= '' then
+      status_text, status_ok = msg, ok
+      held_lock = type(info) == 'table' and info.lock and { dir = info.dir, lock = info.lock } or nil
+    end
     refresh(true)
+  end
+
+  -- "Clear the export lock" under the status line, after an export found the lock taken.
+  -- It always asks first, saying when the lock was made and whether it is certainly left
+  -- over (export.lock_info). Clearing removes only the lock (export.clear_lock).
+  local function draw_lock_button()
+    if not held_lock then return end
+    if ImGui.SmallButton(ctx, 'Clear the export lock…') then
+      -- Describe the lock as it is now, not as the failed export saw it.
+      local now = export.lock_info(r, held_lock.dir)
+      if now then
+        held_lock.lock = now
+        ImGui.OpenPopup(ctx, 'Clear the export lock?')
+      else
+        report(true, 'The export lock is already gone. Export again.')
+      end
+    end
+    ImGui.SetItemTooltip(ctx, 'Removes only the lock file, never your figures.')
+    if not held_lock or not ImGui.BeginPopupModal(ctx, 'Clear the export lock?', nil, ImGui.WindowFlags_AlwaysAutoResize) then
+      return
+    end
+    local lock = held_lock.lock
+    local made = lock.when and ('The lock was made ' .. lock.when) or 'This lock doesn\'t say when it was made'
+    ImGui.PushTextWrapPos(ctx, ImGui.GetFontSize(ctx) * 32)
+    if lock.running then
+      ImGui.TextWrapped(ctx, made .. ', by an export in this REAPER that is still running. Wait for it to finish.')
+    elseif lock.stale then
+      ImGui.TextWrapped(ctx, made .. ', by an export in this REAPER that stopped before it finished. '
+        .. 'No export is running now, so it is safe to clear.')
+    else
+      ImGui.TextWrapped(ctx, made .. ', by another REAPER session: one that quit or crashed during an export, '
+        .. 'or another REAPER that is exporting into this folder now.')
+      ImGui.TextWrapped(ctx, 'Clear it only if no other export is running. If one is, clearing could let it '
+        .. 'overwrite a figure you edited.')
+    end
+    ImGui.TextDisabled(ctx, 'Clearing removes only the lock, never your figures.')
+    ImGui.PopTextWrapPos(ctx)
+    if not lock.running and ImGui.Button(ctx, 'Clear the lock') then
+      report(export.clear_lock(r, held_lock.dir, lock.token))
+      ImGui.CloseCurrentPopup(ctx)
+    end
+    if not lock.running then ImGui.SameLine(ctx) end
+    if ImGui.Button(ctx, 'Cancel') then ImGui.CloseCurrentPopup(ctx) end
+    ImGui.EndPopup(ctx)
   end
 
   local function fmt(t) return r.format_timestr_pos(t, '', -1) end
@@ -424,6 +474,7 @@ function M.new(r, ImGui, ctx, opts)
         ImGui.TextColored(ctx, status_ok and 0x3A8F3AFF or 0xC0392BFF, status_text)
         ImGui.PopTextWrapPos(ctx)
       end
+      draw_lock_button()
       draw_folder_buttons()
       ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
         opts.status.reaper_version, opts.status.imgui_version))
@@ -431,6 +482,11 @@ function M.new(r, ImGui, ctx, opts)
     end
     return open
   end
+
+  -- For tests: show an action's result as a button would, and the lock the status line
+  -- offers to clear (nil when it offers none).
+  function ui.report(ok, msg, info) report(ok, msg, info) end
+  function ui.lock_offer() return held_lock end
 
   -- For tests: the project table the panel is currently showing.
   function ui.project() refresh(false); return project end

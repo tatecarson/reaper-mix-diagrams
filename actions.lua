@@ -294,7 +294,8 @@ end
 function M.open_report(r, proj)
   local dir, err = export.diagram_dir(r, proj)
   if not dir then return false, err end
-  local path, n = export.with_lock(r, dir, function() return write_report(r, proj, dir) end)
+  local path, n, held = export.with_lock(r, dir, function() return write_report(r, proj, dir) end)
+  if held and held.lock then return false, n, held end
   if not path then return false, 'Could not save the report: ' .. tostring(n) end
   if n == 0 then return false, 'Export a diagram first. The report shows your exported figures.' end
   export.open_path(r, path)
@@ -393,6 +394,14 @@ end
 function M.export_stereo(r, proj, opts)
   return export_per_section(r, proj, layout_stereo_time, M.STEREO_PREFIX, 'stereo location',
     'stereo location', opts or {})
+end
+
+-- Clear a Diagrams folder's export lock after the student confirmed (export.clear_lock).
+-- token: the lock_info token the confirmation showed. Not an undo step.
+function M.clear_export_lock(r, proj, token)
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then return false, err end
+  return export.clear_lock(r, dir, token)
 end
 
 -- ---------------------------------------------------------------- dynamic contour
@@ -524,9 +533,17 @@ local function run_exports(r, proj, project)
       end)
       if not ran then ok, msg, got = false, 'Something went wrong: ' .. tostring(ok), nil end
       result.ok, result.message = ok, msg
-      if not ok then failed[#failed + 1] = ('%s: %s'):format(e.name, msg) end
+      -- A held lock fails every diagram the same way: say why once.
+      local lock = not ok and got and got.lock
+      if lock and info.lock then
+        failed[#failed + 1] = ('%s: the Diagrams folder is locked.'):format(e.name)
+      elseif not ok then
+        failed[#failed + 1] = ('%s: %s'):format(e.name, msg)
+      end
+      if lock then info.lock = info.lock or lock end
       if got then
         info.dir = got.dir
+        result.lock = got.lock
         result.figures, result.missing = got.figures, got.missing
         result.where, result.unset = got.where, got.unset
         info.figures = info.figures + (got.figures or 0)
@@ -542,8 +559,9 @@ end
 
 -- Every diagram in M.EXPORTS, using the choices saved in the project. opts.dir: write the
 -- figures there instead of the Diagrams folder next to the project. Returns ok, message,
--- info = {dir, files, figures, missing, results = {{name, action, ok, message, skipped,
--- figures, missing, where, unset}}}. ok is false if any diagram failed.
+-- info = {dir, files, figures, missing, lock, results = {{name, action, ok, message, skipped,
+-- figures, missing, where, unset, lock}}}. ok is false if any diagram failed. lock (the
+-- export.lock_info of a lock another export holds) is set when that stopped a diagram.
 function M.export_all(r, proj, opts)
   local project = model.read(r, proj)
   if #project.sources == 0 and #project.sections == 0 then

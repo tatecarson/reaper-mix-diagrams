@@ -241,9 +241,12 @@ local function export_one(r, item, base)
     if not info then return fail(msg) end
     out.ok, out.figures, out.results = ok, info.figures, info.results
     out.diagrams = item.rel:sub(1, #item.rel - #item.file) .. name
+    local locked = {}
     for _, res in ipairs(info.results) do
-      if not res.ok then out.errors[#out.errors + 1] = res.name .. ': ' .. tostring(res.message) end
+      if res.lock then locked[#locked + 1] = res.name
+      elseif not res.ok then out.errors[#out.errors + 1] = res.name .. ': ' .. tostring(res.message) end
     end
+    if #locked > 0 then out.errors[#out.errors + 1] = M.lock_text(info.lock, name, locked) end
     if name ~= base then
       out.notes[#out.notes + 1] = ('"%s" holds files this export did not write (the student\'s own), so they were left alone.')
         :format(base)
@@ -259,6 +262,19 @@ local function export_one(r, item, base)
     fail(err)
   end
   return out, stop
+end
+
+-- The summary line for a Diagrams folder whose export lock stopped some figures. The batch
+-- never clears a lock: a student's REAPER may really be exporting into that folder.
+function M.lock_text(lock, folder, names)
+  local who
+  if lock.running then who = 'an export in this REAPER was running'
+  elseif lock.stale then who = 'an earlier export in this REAPER stopped and left it'
+  else who = 'another export may still be running there, or REAPER quit during an export' end
+  return ('"%s" is locked (lock made %s; %s), so these were not exported: %s. The lock was left in place. '
+    .. 'Once no export is running, open the project and click "Clear the export lock" under the status line, '
+    .. 'or delete the hidden %s in that folder, then run this again.')
+    :format(folder, lock.when or 'at an unknown time', who, table.concat(names, ', '), export.LOCK_NAME)
 end
 
 local function missing_text(res)
