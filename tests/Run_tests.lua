@@ -867,7 +867,10 @@ test('freq over time gives sources looks that do not rely on color', function()
       assert(not overlap, ('labels overlap: %s / %s'):format(a.text, b.text))
     end
   end
-  assert(has_text(doc, 'Guitar 1, Guitar 2'), 'identical guitar boxes should share one label')
+  -- In Verse 2 smaller boxes cover the guitars' box, so only the key names them there.
+  assert(not has_text(doc, 'Guitar 1, Guitar 2') and has_text(doc, 'Guitar 1') and has_text(doc, 'Guitar 2'))
+  assert(has_text(layout_freq_time.build(freq_time_project(), { whole = true }), 'Guitar 1, Guitar 2'),
+    'identical guitar boxes should share one label')
   write_svg(doc, 'freq-time-verse2.svg')
   write_file('freq-time-verse2.drawio', drawio.render(doc))
 end)
@@ -1313,13 +1316,115 @@ local function box_labels_ok(doc)
     for j = i + 1, #labels do
       local b = labels[j]
       local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
-      if a.x < b.x + wb and b.x < a.x + wa and a.y < b.y + b.size + 3 and b.y < a.y + a.size + 3 then
+      if a.x < b.x + wb and b.x < a.x + wa and a.y < b.y + b.size + 1 and b.y < a.y + a.size + 1 then
         return false, ('labels overlap: %s / %s'):format(a.text, b.text)
       end
     end
   end
   return true, #labels
 end
+
+-- Is a point inside a drawn source shape (rect or polygon)?
+local function covers_point(s, px, py)
+  if s.kind == 'rect' then return px > s.x and px < s.x + s.w and py > s.y and py < s.y + s.h end
+  local inside, pts, n = false, s.points, #s.points
+  for i = 1, n, 2 do
+    local j = i + 2 > n and 1 or i + 2
+    local xa, ya, xb, yb = pts[i], pts[i + 1], pts[j], pts[j + 1]
+    if (ya > py) ~= (yb > py) and px < xa + (py - ya) / (yb - ya) * (xb - xa) then inside = not inside end
+  end
+  return inside
+end
+
+-- No box label touches a shape drawn on top of its own box. Returns ok, message or count.
+local function labels_on_own_box(doc)
+  local drawn, count = {}, 0
+  for _, s in ipairs(doc.shapes) do if (s.id or ''):match('^source:') then drawn[#drawn + 1] = s end end
+  for _, l in ipairs(doc.shapes) do
+    if l.kind == 'text' and l.halo then
+      count = count + 1
+      local named = {}
+      for name in (l.text .. ', '):gmatch('(.-), ') do named['source:' .. name] = true end
+      local w = shapes.text_width(l.text, l.size)
+      for dx = 0, w, w / 20 do
+        for dy = 0, l.size, l.size / 10 do
+          local top
+          for _, s in ipairs(drawn) do if covers_point(s, l.x + dx, l.y + dy) then top = s end end
+          if not (top and named[top.id]) then
+            return false, ('%s: "%s" is written on %s'):format(doc.title, l.text, top and top.id or 'no box')
+          end
+        end
+      end
+    end
+  end
+  return true, count
+end
+
+local function halo_text(doc, text)
+  return find_all(doc, function(s) return s.kind == 'text' and s.halo and s.text == text end)[1]
+end
+
+test('box labels never sit on a smaller box drawn on top', function()
+  -- The case from mix-6fr.12: String Synth's name was written on Guitar 1's band.
+  local tiers = layout_stereo_time.build(stereo_project('measures'), { section = 4, panels = 'tiers' })
+  for _, name in ipairs({ 'Keys', 'Guitar 1', 'String Synth', 'Vocals, Vocals DT', 'Guitar 2', 'Hi-hat' }) do
+    assert(halo_text(tiers, name), 'no band label for ' .. name)
+  end
+  -- The Kick leaves the Snare no room for a name: the key still has it.
+  assert(not halo_text(tiers, 'Snare') and has_text(tiers, 'Snare'))
+
+  local moving = stereo_project()
+  table.insert(moving.sources, 1, { name = 'Piano', states = {
+    st(62, 80, { pan_l = 20, pan_r = 40, pan_l_end = -40, pan_r_end = -10 }), st(80, 91, { pan_l = -40, pan_r = -10 }) } })
+  local n = 0
+  local function check(layout, project, opts)
+    for _, fig in ipairs(layout.build_all(project, opts)) do
+      local ok, info = labels_on_own_box(fig.doc)
+      assert(ok, info)
+      ok, info = box_labels_ok(fig.doc)
+      assert(ok, info)
+      n = n + info
+    end
+  end
+  for _, cover in ipairs({ 'sections', 'song', 'range' }) do
+    for _, panels in ipairs({ 'single', 'tiers' }) do
+      local opts = { cover = cover, from = 2, to = 4, panels = panels }
+      check(layout_stereo_time, stereo_project(), opts)
+      check(layout_stereo_time, moving, opts)
+      check(layout_freq_time, freq_time_project(), opts)
+    end
+  end
+  assert(n > 100, 'expected many labels, got ' .. n)
+end)
+
+test('box labels look for open space and are left off when there is none', function()
+  local function entry(name, x, y, w, h, order)
+    local box = { x = x, y = y, w = w, h = h }
+    return { name = name, order = order, bands = { figure.rect_band(box) }, label_box = box }
+  end
+  local function labels(drawn)
+    local out = {}
+    for _, l in ipairs(figure.box_labels(drawn, 10)) do out[l.text] = l end
+    return out
+  end
+  -- Below a box across the top, then to the right of one filling the left side.
+  local got = labels({ entry('Big', 0, 0, 200, 60, 1), entry('Small', 0, 0, 200, 20, 2) })
+  assert(got.Small.y == 3 and got.Big.x == 5 and got.Big.y == 23)
+  got = labels({ entry('Big', 0, 0, 200, 60, 1), entry('Small', 0, 0, 80, 60, 2) })
+  assert(got.Small.x == 5 and got.Big.x == 85 and got.Big.y == 3)
+  -- Covered all over: no label. Draw order decides, so the same box underneath is fine.
+  local big, lid = entry('Big', 0, 0, 100, 40, 1), entry('Lid', 0, 2, 100, 36, 2)
+  assert(not labels({ big, lid }).Big and labels({ lid, big }).Big)
+  -- A thin band still gets its own name, centered; one thinner than the text doesn't.
+  got = labels({ entry('Thin', 0, 0, 100, 13, 1), entry('Thinner', 0, 50, 100, 9, 2) })
+  assert(got.Thin.y == 1.5 and not got.Thinner)
+  -- A slanted band only blocks where it is: the name fits in the corner above its low end.
+  local slant = { name = 'Slant', order = 2, bands = { { x0 = 0, x1 = 200, a_top = 40, a_bot = 60, z_top = 0, z_bot = 20 } } }
+  got = labels({ entry('Big', 0, 0, 200, 60, 1), slant })
+  assert(got.Big.x == 5 and got.Big.y == 3 and not got.Slant)
+  -- Boxes in the same place share one label, in folder order.
+  assert(labels({ entry('B', 0, 0, 100, 40, 2), entry('A', 0, 0, 100, 40, 1) })['A, B'])
+end)
 
 test('shared figure parts: section shading keeps song position, notes wrap, figures cover runs', function()
   local p = fire_project()
