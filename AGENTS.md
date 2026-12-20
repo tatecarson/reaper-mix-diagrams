@@ -130,4 +130,8 @@ bd prime                # Refresh Beads context
 
 REAPER's undo doesn't restore project ext state. The song title and timebase therefore live on the always-present master track as `P_EXT:mus109_setting_title` / `_timebase`, with old `MUS109_MIX` project ext state as a read fallback; setting them creates no tracks. Panel and cover options deliberately remain in project ext state and aren't undo steps, so an unlabeled option change isn't captured by a later title/timebase undo. The RDL is separate, on the contour track as `P_EXT:mus109_rdl`.
 
+## Mix Diagrams Labels
+
+On the stereo location graph every source shown gets its name on the figure where a spot can be found, not only in the key: inside its band clear of smaller bands on top, inside the slanted band of a source that moves across its whole span, or just above or below a band whose middle is covered (Kick -2..2 over Vocals -4..4) where no other source's band or label is drawn, inside the panel. A band too thin for its name or boxed in above and below is left off the figure and named in the key only. `figure.place_labels` / `box_labels` do this; only the stereo layout sets `spill` (`bounds` keeps the name inside its panel). The Space tab preview and the export share the layout, so they draw the same labels.
+
 `MUS109_Check_Setup.lua` finds Lua files by following `dofile` lines and separately checks bundled non-Lua files in `OTHER_FILES` (currently `mus109_dynamic_contour.jsfx`). Add each new bundled non-Lua file to `OTHER_FILES`.

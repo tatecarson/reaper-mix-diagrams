@@ -1331,21 +1331,29 @@ end
 
 local function look_key(s) return tostring(s.pattern) .. '/' .. tostring(s.dash and table.concat(s.dash, ' ')) end
 
--- Box labels (the haloed texts) sit inside a box and never overlap each other.
+-- Box labels (the haloed texts) sit inside a box they name, or just above or below it
+-- when the band had no room inside, and never overlap each other.
 local function box_labels_ok(doc)
   local labels = {}
   for _, s in ipairs(doc.shapes) do if s.kind == 'text' and s.halo then labels[#labels + 1] = s end end
   for i, a in ipairs(labels) do
-    local inside = false
+    local named = {}
+    for name in (a.text .. ', '):gmatch('(.-), ') do named['source:' .. name] = true end
+    local w, attached = shapes.text_width(a.text, a.size), false
     for _, s in ipairs(doc.shapes) do
-      if (s.id or ''):match('^source:') then
-        local x, y, w, h = bbox(s)
-        if a.x >= x and a.x + shapes.text_width(a.text, a.size) <= x + w and a.y >= y and a.y + a.size <= y + h then
-          inside = true
+      if named[s.id or ''] then
+        local x, y, bw, bh = bbox(s)
+        local across = a.x < x + bw and x < a.x + w
+        if a.x >= x and a.x + w <= x + bw and a.y >= y and a.y + a.size <= y + bh then
+          attached = true -- inside its own band
+        elseif across and a.y + a.size <= y and y - (a.y + a.size) <= 4 then
+          attached = true -- just above its own band
+        elseif across and a.y >= y + bh and a.y - (y + bh) <= 4 then
+          attached = true -- just below its own band
         end
       end
     end
-    if not inside then return false, 'label outside every box: ' .. a.text end
+    if not attached then return false, 'label not on or just beside its box: ' .. a.text end
     for j = i + 1, #labels do
       local b = labels[j]
       local wa, wb = shapes.text_width(a.text, a.size), shapes.text_width(b.text, b.size)
@@ -1369,7 +1377,22 @@ local function covers_point(s, px, py)
   return inside
 end
 
--- No box label touches a shape drawn on top of its own box. Returns ok, message or count.
+-- Is the whole text box of a label inside a band (a parallelogram between its top and
+-- bottom edges, a_top/z_top and a_bot/z_bot)?
+local function label_in_band(b, l)
+  local w = shapes.text_width(l.text, l.size)
+  local function edge(x, a, z) return a + (z - a) * (x - b.x0) / (b.x1 - b.x0) end
+  if l.x < b.x0 - 0.01 or l.x + w > b.x1 + 0.01 then return false end
+  for _, x in ipairs({ l.x, l.x + w }) do
+    if l.y < edge(x, b.a_top, b.z_top) - 0.01 then return false end
+    if l.y + l.size > edge(x, b.a_bot, b.z_bot) + 0.01 then return false end
+  end
+  return true
+end
+
+-- No box label touches another source's shape (one drawn on top of its own box, or any
+-- shape it doesn't name). A name set just outside its band sits on blank space, which is
+-- what it should do. Returns ok, message or count.
 local function labels_on_own_box(doc)
   local drawn, count = {}, 0
   for _, s in ipairs(doc.shapes) do if (s.id or ''):match('^source:') then drawn[#drawn + 1] = s end end
@@ -1383,8 +1406,8 @@ local function labels_on_own_box(doc)
         for dy = 0, l.size, l.size / 10 do
           local top
           for _, s in ipairs(drawn) do if covers_point(s, l.x + dx, l.y + dy) then top = s end end
-          if not (top and named[top.id]) then
-            return false, ('%s: "%s" is written on %s'):format(doc.title, l.text, top and top.id or 'no box')
+          if top and not named[top.id] then
+            return false, ('%s: "%s" is written on %s'):format(doc.title, l.text, top.id)
           end
         end
       end
@@ -1403,8 +1426,11 @@ test('box labels never sit on a smaller box drawn on top', function()
   for _, name in ipairs({ 'Keys', 'Guitar 1', 'String Synth', 'Vocals, Vocals DT', 'Guitar 2', 'Hi-hat' }) do
     assert(halo_text(tiers, name), 'no band label for ' .. name)
   end
-  -- The Kick leaves the Snare no room for a name: the key still has it.
-  assert(not halo_text(tiers, 'Snare') and has_text(tiers, 'Snare'))
+  -- Snare's band is covered by Kick, but the Drums panel has room just above it, so the
+  -- name goes there. Kick's own band is too thin to hold a name and Snare covers it on
+  -- both sides, so the key still has to name Kick.
+  assert(halo_text(tiers, 'Snare'))
+  assert(not halo_text(tiers, 'Kick') and has_text(tiers, 'Kick'))
 
   local moving = stereo_project()
   table.insert(moving.sources, 1, { name = 'Piano', states = {
@@ -1454,9 +1480,106 @@ test('box labels look for open space and are left off when there is none', funct
   -- A slanted band only blocks where it is: the name fits in the corner above its low end.
   local slant = { name = 'Slant', order = 2, bands = { { x0 = 0, x1 = 200, a_top = 40, a_bot = 60, z_top = 0, z_bot = 20 } } }
   got = labels({ entry('Big', 0, 0, 200, 60, 1), slant })
-  assert(got.Big.x == 5 and got.Big.y == 3 and not got.Slant)
+  assert(got.Big.x == 5 and got.Big.y == 3)
+  -- The slanted band gets its own name inside it, even without a still label box.
+  assert(got.Slant and label_in_band(slant.bands[1], got.Slant), 'a slanted band should hold its own name')
   -- Boxes in the same place share one label, in folder order.
   assert(labels({ entry('B', 0, 0, 100, 40, 2), entry('A', 0, 0, 100, 40, 1) })['A, B'])
+  -- A band tall enough for its name but covered across the middle (spill) is named just
+  -- above it, clear of the band on top; with no room above or below it stays unnamed.
+  local wide = { name = 'Wide', order = 1, spill = true, bands = { figure.rect_band({ x = 0, y = 100, w = 100, h = 30 }) },
+                 label_box = { x = 0, y = 100, w = 100, h = 30 } }
+  local lid = entry('Lid', 0, 107, 100, 16, 2)
+  got = labels({ wide, lid })
+  assert(got.Wide and got.Lid and got.Wide.y + got.Wide.size <= 100 and got.Lid.y >= 107)
+  local ceiling = { name = 'Ceiling', order = 0, bands = { figure.rect_band({ x = 0, y = 70, w = 100, h = 30 }) },
+                    label_box = { x = 0, y = 70, w = 100, h = 30 } }
+  local floor = { name = 'Floor', order = 0, bands = { figure.rect_band({ x = 0, y = 130, w = 100, h = 20 }) },
+                  label_box = { x = 0, y = 130, w = 100, h = 20 } }
+  assert(not labels({ wide, lid, ceiling, floor }).Wide, 'no room beside the band: key only')
+end)
+
+-- Stereo location graphs built from a few synthetic sources, for the label cases below.
+local function stereo_from(sources)
+  local list = {}
+  for _, s in ipairs(sources) do
+    local states = {}
+    for _, state in ipairs(s[2]) do
+      local values, unset = attrs.normalize(state[3] or {})
+      states[#states + 1] = { start = state[1], finish = state[2], attrs = values, unset = unset }
+    end
+    list[#list + 1] = { name = s[1], states = states }
+  end
+  return { timebase = 'time', tiers = {}, sections = { { name = 'Verse', start = 0, finish = 60 } }, sources = list }
+end
+
+-- The SVG of the figure the Space tab previews and of the one the export writes.
+local function stereo_preview_and_export(project)
+  local preview = dofile(bundle .. 'ui_preview.lua')
+  local preview_doc = preview.build(preview.FIGURES.space[2], project, { section = 1 })
+  local exported = layout_stereo_time.build_all(project, { cover = 'sections' })[1].doc
+  return svg.render(preview_doc), svg.render(exported)
+end
+
+test('stereo location names a wider band whose middle is covered by a narrower one', function()
+  -- mix-s0u: Kick (-2..2) is drawn on top of Vocals (-4..4), leaving no room inside Vocals.
+  local p = stereo_from({
+    { 'Vocals', { { 0, 60, { pan_l = -4, pan_r = 4 } } } },
+    { 'Kick', { { 0, 60, { pan_l = -2, pan_r = 2 } } } },
+  })
+  local doc = layout_stereo_time.build(p, { section = 1 })
+  assert(shapes.validate(doc))
+  local ok, info = labels_on_own_box(doc)
+  assert(ok, info)
+  ok, info = box_labels_ok(doc)
+  assert(ok, info)
+  local label = halo_text(doc, 'Vocals')
+  assert(label, 'Vocals must be named on the figure, not only in the key')
+  local vocal = find_all(doc, function(s) return s.id == 'source:Vocals' end)[1]
+  local kick = find_all(doc, function(s) return s.id == 'source:Kick' end)[1]
+  assert(vocal and kick)
+  -- The name sits just above the Vocals band, off the Kick drawn over it.
+  local text = { x = label.x, y = label.y, w = shapes.text_width(label.text, label.size), h = label.size }
+  assert(label.y + label.size <= vocal.y + 1e-6 and vocal.y - (label.y + label.size) <= 4,
+    'Vocals should be named just above its band')
+  assert(label.x >= vocal.x and label.x < vocal.x + vocal.w, 'the name should start over its own band')
+  assert(not overlaps(text, { x = kick.x, y = kick.y, w = kick.w, h = kick.h }), 'the Vocals name landed on the Kick')
+  assert(has_text(doc, 'Kick'), 'Kick stays named in the key')
+  local preview, exported = stereo_preview_and_export(p)
+  assert(preview == exported, 'the Space tab preview and the export disagree')
+  write_svg(doc, 'stereo-covered-wide.svg')
+end)
+
+test('stereo location names a band that only moves across its whole span', function()
+  -- mix-0y6: 18 L-6 R moving to 4 R-30 R has no still part to write the name in.
+  local p = stereo_from({
+    { 'Voice', { { 0, 60, { pan_l = -18, pan_r = 6, pan_l_end = 4, pan_r_end = 30 } } } },
+  })
+  -- The outline gives it no usable label box: every moment overlaps the next only in a sliver.
+  local blocks = layout_stereo_time.blocks(p.sources[1].states, 0, 60)
+  local run = layout_stereo_time.runs(blocks, function(t) return t * 10 end,
+    function(deg) return 100 + (deg + 45) * 3 end)[1]
+  local shape, label_box = layout_stereo_time.outline(run)
+  assert(shape.kind == 'polygon' and (label_box == nil or label_box.h < 11), 'the moving band has no still label box')
+  local doc = layout_stereo_time.build(p, { section = 1 })
+  assert(shapes.validate(doc))
+  local ok, info = labels_on_own_box(doc)
+  assert(ok, info)
+  ok, info = box_labels_ok(doc)
+  assert(ok, info)
+  local label = halo_text(doc, 'Voice')
+  assert(label, 'Voice must be named on the figure, not only in the key')
+  local band = find_all(doc, function(s) return s.id == 'source:Voice' end)[1]
+  assert(band and band.kind == 'polygon')
+  -- The name sits inside the slanted band itself, at each corner of the text.
+  local w = shapes.text_width(label.text, label.size)
+  for _, corner in ipairs({ { label.x, label.y }, { label.x + w, label.y },
+                            { label.x, label.y + label.size }, { label.x + w, label.y + label.size } }) do
+    assert(covers_point(band, corner[1], corner[2]), 'the Voice name should sit inside its band')
+  end
+  local preview, exported = stereo_preview_and_export(p)
+  assert(preview == exported, 'the Space tab preview and the export disagree')
+  write_svg(doc, 'stereo-moving-only.svg')
 end)
 
 test('shared figure parts: section shading keeps song position, notes wrap, figures cover runs', function()

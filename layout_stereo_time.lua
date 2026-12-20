@@ -123,7 +123,10 @@ function M.runs(blocks, x_of, y_of)
 end
 
 -- The shape for a run of bands, plus a box to write the name in (the biggest part of a
--- band that every moment of it covers; nil if none) and the shape's area.
+-- band that every moment of it covers; nil if none, as when the whole run moves) and the
+-- shape's area. figure.place_labels searches the run's bands for a spot when this box is
+-- missing or covered, and names the run just outside it when a band could hold the name
+-- but another source's band is in the way.
 function M.outline(run)
   local label_box, best = nil, 0
   for _, b in ipairs(run) do
@@ -285,7 +288,8 @@ function M.build(project, opts)
         shape.fill, shape.fill_opacity, shape.stroke, shape.stroke_width = e.fill, o.fill_opacity, e.stroke, 1.5
         shape.pattern, shape.dash, shape.id = e.pattern, e.dash, 'source:' .. e.name
         draws[#draws + 1] = { shape = shape, x = run[1].x0, w = 1, h = area,
-                              name = e.name, order = order_of[e], bands = run, label_box = label_box }
+                              name = e.name, order = order_of[e], bands = run, label_box = label_box,
+                              spill = true, bounds = { top = p.top + 1, bottom = p.bottom - 1 } }
       end
     end
   end
