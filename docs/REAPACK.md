@@ -1,6 +1,6 @@
 # ReaPack: where the contour JSFX lives
 
-A recommendation for Tate (bead mix-hy9.9, 2026-12-20). Nothing here changes code yet.
+How the tool ships through ReaPack (decision from bead mix-hy9.9; index and trial from bead mix-hy9.10, 2026-12-20).
 
 ## Recommendation
 
@@ -27,7 +27,7 @@ ReaPack installs each file of a package into the REAPER resource folder, at a pa
 
 The index name is the `name` attribute of `<index>`. Every package sits in a category, so an effect always lands at least one folder deeper than `Effects/MUS109/`. A `.jsfx` file with no `type` in a script package is just a file: it goes next to the scripts and nothing scans it. Only files with a `main` attribute are added to the Action List.
 
-These rules come from ReaPack's source (`Source::targetPath` in `src/source.cpp`, the parser in `src/index_v1.cpp`) and match a ReaPack install on Tate's Mac (`Scripts/ReaTeam Extensions/API/imgui.lua`). An install of this tool's own package has not been tried yet (see "Left to do").
+These rules come from ReaPack's source (`Source::targetPath` in `src/source.cpp`, the parser in `src/index_v1.cpp`) and match a ReaPack install on Tate's Mac (`Scripts/ReaTeam Extensions/API/imgui.lua`). An install of this tool's own package through ReaPack was tried on 2026-12-20 (see "Trial install" below).
 
 ReaPack owns the files it installs: it overwrites them on update and deletes them on uninstall. It leaves everything else in the resource folder alone, including `Effects/MUS109/`.
 
@@ -52,45 +52,53 @@ Option 2 could keep today's exact path with `file="../mus109_dynamic_contour.jsf
 - The one real advantage of option 2, the effect arriving before the panel is first opened, matters only for a project made on another computer and opened before the tool is run. The Fix track button already covers that.
 - The copy in `Effects/MUS109/` is read only by REAPER, when a project with a contour track is opened (the instructor batch export strips FX and doesn't need it), so "updated at the next panel open" is soon enough.
 
-## If option 1 is chosen
+## How the package is set up
 
-Code: nothing now. The current Lua works under ReaPack as it is, because every module loads from the script's own folder and the JSFX will be in that folder.
+`tools/make_index.sh` builds the index for this repo:
 
-When the repository is public:
+- `index.xml` at the repo root is the generated index, committed with the scripts. A test checks that it lists every root `.lua` file and the JSFX once, with the right `main` attributes and version.
+- The package is one `<reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">` in category `Mix Diagrams`, index name `MUS109`. The three entry scripts (`MUS109_Mix_Diagrams.lua`, `MUS109_Check_Setup.lua`, `MUS109_Export_All_Projects.lua`) have `<source main="main">`; every other `.lua` file and `mus109_dynamic_contour.jsfx` are plain sources with `file="..."`, no type and no main. The JSFX therefore lands next to the scripts in `Scripts/MUS109/Mix Diagrams/`.
+- By default each source URL is `https://github.com/tatecarson/reaper-mix-diagrams/raw/v<version>/<file>`: the release tag, so a release's files stay put. `tools/make_index.sh <base-url>` overrides the base, and `tools/reapack_trial.sh` passes `file://<checkout>` to install from the local checkout.
+- When releasing: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, run `tools/make_index.sh` with no arguments, commit `index.xml`, and push the tag `v<version>` before students update.
 
-1. Add a hand-written `index.xml` (or a `reapack-index` header in each entry script). One package, with the three entry scripts marked `main="main"` and everything else, including the JSFX, as plain files:
+Students follow step 4 of `docs/INSTALL.md`: **Extensions > ReaPack > Import repositories...** with `https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml`, then **Browse packages...**, filter `MUS109`, right-click **MUS 109 Mix Diagrams**, **Install**, **Apply**. Step 5 keeps the ZIP and Load ReaScript path as the fallback.
 
-   ```xml
-   <index version="1" name="MUS109">
-     <category name="Mix Diagrams">
-       <reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">
-         <version name="0.0.1" author="Tate Carson" time="...">
-           <source main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/<commit>/MUS109_Mix_Diagrams.lua</source>
-           <source main="main" file="MUS109_Check_Setup.lua">.../MUS109_Check_Setup.lua</source>
-           <source main="main" file="MUS109_Export_All_Projects.lua">.../MUS109_Export_All_Projects.lua</source>
-           <!-- one plain source per module: model.lua, contour.lua, ... (no type, no main) -->
-           <source file="mus109_dynamic_contour.jsfx">.../mus109_dynamic_contour.jsfx</source>
-         </version>
-       </reapack>
-     </category>
-   </index>
-   ```
+Code changes that came with this:
 
-   With `reapack-index` instead, the JSFX needs `@noindex` (a `.jsfx` is an effect package by extension) and the main script needs `@provides [nomain] mus109_dynamic_contour.jsfx` plus its modules.
-2. Docs: an "Install with ReaPack" path in `docs/INSTALL.md` (import the repository, install the package, no Load ReaScript step), the matching lines in `README.md`, and `PLAN.md`'s "Later: publish as a ReaPack repository".
-3. Check Setup text: its fix for missing files says "download the ZIP again". A ReaPack install needs "Extensions > ReaPack > Reinstall" instead. One wording change, done with step 2.
-
-Optional hardening, not needed for ReaPack: `install_contour_fx` reads the JSFX next to the script before it looks at `Effects/MUS109/`, so it reports "missing from the script folder" even when the effect is already installed. Checking the destination first would make a student who copies only the `.lua` files still able to open a saved project.
+- `MUS109_Check_Setup.lua`'s missing-files fix asks whether ReaPack owns the script (`ReaPack_GetOwner`). If so, it says to reinstall **MUS 109 Mix Diagrams** from **Browse packages...** and points at step 4 of `docs/INSTALL.md`; if not (a ZIP copy, an older ReaPack without that query, or an error), it keeps the "unzip the download again" fix and points at step 5.
+- `model.install_contour_fx` keeps an already-installed `Effects/MUS109/mus109_dynamic_contour.jsfx` when the script folder has no JSFX (for example a student who copied only the `.lua` files). With the JSFX next to the scripts it still updates a missing or different installed copy as before.
 
 `tools/make_release.sh` stays as it is for the ZIP.
 
-## Left to do
+## Trial install (2026-12-20)
 
-- Trial-install the package from a ReaPack index in a private REAPER (`tests/run_isolated.sh` style) before students are told to use it: confirm the scripts land together under `Scripts/MUS109/Mix Diagrams/`, the JSFX next to them, and that making a contour track still installs the effect.
+`tools/reapack_trial.sh` starts a private REAPER (`-newinst -cfgfile`, like `tests/run_isolated.sh`, but with its own empty `Scripts` and `Effects` folders and ReaPack's config and registry inside the temp resource folder), builds an index for the checkout with `tools/make_index.sh "file://$CHECKOUT"`, and runs `tools/reapack_trial.lua`. The driver adds that index as repository `MUS109` with `ReaPack_AddSetRepository('MUS109', URL, true, 1)` and calls `ReaPack_ProcessQueue(true)` so ReaPack synchronizes and installs with auto-install on.
+
+On 2026-12-20 in REAPER 7.86/macOS-arm64 with ReaPack 1.2.6, every check passed:
+
+- All 34 package files (33 Lua files and the JSFX) were installed into `Scripts/MUS109/Mix Diagrams/`, byte-identical to the checkout, with nothing else in that folder. `Effects/MUS109/` did not exist yet.
+- `ReaPack_GetOwner` reported ReaPack owns every installed file.
+- Only the three entry scripts appeared in the Action List; no module or the JSFX did.
+- `MUS109_Check_Setup.lua` run from the installed folder passed and found all 31 checked files next to the script.
+- Making a contour track copied the JSFX into `Effects/MUS109/` and the track saved `JS:MUS109/mus109_dynamic_contour.jsfx`; REAPER loaded the effect by name.
+- The panel opened from the installed folder for 20 frames.
+
+On 2026-12-21 the same trial passed over the internet: with `MIX_TRIAL_INDEX_URL` set to the PR branch's `index.xml` on `raw.githubusercontent.com`, ReaPack downloaded every file from tag `v0.0.1` on GitHub (the repository is public), and all 15 checks passed, including byte-identical files.
+
+Not exercised by the trial (they need hands):
+
+- Clicking through **Extensions > ReaPack > Import repositories...** and **Browse packages...** > right-click **Install** > **Apply** in an interactive REAPER. The trial used ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with auto-install.
+- Windows.
+
+Tag `v0.0.1` is pushed. Once `index.xml` is merged to `main`, `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
+
+## Releasing an update
+
+ReaPack offers an update only when the version changes. For each release: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, commit, run `tools/make_index.sh > index.xml`, commit, merge to `main`, then push tag `v<version>` at that commit. A fix merged without these steps never reaches ReaPack users, and an index whose tag isn't pushed fails to download.
 
 ## Sources
 
 - ReaPack user guide: https://reapack.com/user-guide (install, synchronize, uninstall "may keep" files the package created, offline use)
 - ReaPack index format: https://github.com/cfillion/reapack/wiki/Index-Format (also on Codeberg): `category`, `reapack`, `source` elements and the `file`, `type` and `main` attributes
 - reapack-index packaging: https://github.com/cfillion/reapack-index/wiki/Packaging-Documentation (package type by extension, `@noindex`, `@provides`)
-- ReaPack source, `src/source.cpp` and `src/index_v1.cpp`: where each file type is installed
+- ReaPack source, `src/source.cpp` and `src/index_v1.cpp`: where each file type is installed; `src/reapack.cpp`, `src/api_repo.cpp`, `src/import.cpp` and `src/receipt.cpp`: the ReaScript API, import dialog and Reinstall ticket

@@ -196,6 +196,73 @@ test('check setup names missing and damaged tool files', function()
   for _, name in ipairs({ 'MUS109_Mix_Diagrams.lua', 'ui.lua', 'model.lua' }) do os.remove(partial .. name) end
 end)
 
+test('check setup suggests ReaPack Reinstall when ReaPack installed the script', function()
+  local empty = check_dir .. 'missing/'
+  real.RecursiveCreateDirectory(empty, 0)
+  local report, by = run_check({ dir = empty, overrides = {
+    ReaPack_GetOwner = function(path)
+      assert(path == empty .. 'MUS109_Mix_Diagrams.lua', path)
+      return { name = 'MUS109_Mix_Diagrams.lua' }
+    end,
+    ReaPack_FreeEntry = function() end,
+  } })
+  local c = by['Mix Diagrams files']
+  assert(c.status == 'FAIL' and c.fix:find('ReaPack', 1, true) and c.fix:find('Reinstall', 1, true), c.fix)
+  assert(c.help == 'Step 4: install MUS 109 Mix Diagrams with ReaPack', c.help)
+  assert(by['Version checks'].fix:find('Reinstall', 1, true), by['Version checks'].fix)
+
+  -- Without ReaPack ownership (a zip copy, an older ReaPack, or an error querying it),
+  -- the fix is the zip instructions.
+  report, by = run_check({ dir = empty, overrides = { ReaPack_GetOwner = function() return nil end } })
+  c = by['Mix Diagrams files']
+  assert(c.fix:find('unzip', 1, true) and c.help == 'Step 5: load and run MUS 109 Mix Diagrams from the ZIP', c.fix)
+  report, by = run_check({ dir = empty, overrides = { ReaPack_GetOwner = function() error('not owned') end } })
+  assert(by['Mix Diagrams files'].help == 'Step 5: load and run MUS 109 Mix Diagrams from the ZIP')
+  report, by = run_check({ dir = empty, hide = { '^ReaPack_' } })
+  assert(by['Mix Diagrams files'].help == 'Step 5: load and run MUS 109 Mix Diagrams from the ZIP')
+end)
+
+test('index.xml lists every package file once with the right Action List entries', function()
+  local xml = assert(read_file(bundle .. 'index.xml'), 'index.xml is missing')
+  local version = assert(read_file(bundle .. 'MUS109_Mix_Diagrams.lua'):match("local VERSION = '([^']+)'"))
+  assert(xml:match('<index version="1" name="MUS109">'), 'index header')
+  assert(xml:match('<category name="Mix Diagrams">'))
+  assert(xml:match('<reapack name="MUS109_Mix_Diagrams%.lua" type="script" desc="MUS 109 Mix Diagrams">'))
+  assert(select(2, xml:gsub('<reapack ', '')) == 1, 'one package')
+  local ver, author, time = xml:match('<version name="([^"]+)" author="([^"]+)" time="([^"]+)">')
+  assert(ver == version and author == 'Tate Carson', tostring(ver) .. ' by ' .. tostring(author))
+  assert(time and #time == 20 and time:match('^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$'), tostring(time))
+
+  local want = {}
+  real.EnumerateFiles(bundle, -1)
+  local i = 0
+  while true do
+    local name = real.EnumerateFiles(bundle, i)
+    if not name then break end
+    if name:match('%.lua$') or name == 'mus109_dynamic_contour.jsfx' then want[name] = true end
+    i = i + 1
+  end
+  local mains = { ['MUS109_Mix_Diagrams.lua'] = true, ['MUS109_Check_Setup.lua'] = true,
+                  ['MUS109_Export_All_Projects.lua'] = true }
+  local seen, total, main_count = {}, 0, 0
+  local base = 'https://github.com/tatecarson/reaper-mix-diagrams/raw/v' .. version .. '/'
+  for attrs, url in xml:gmatch('<source([^>]*)>([^<]+)</source>') do
+    total = total + 1
+    local file = attrs:match('file="([^"]+)"') or 'MUS109_Mix_Diagrams.lua'
+    assert(want[file], 'index.xml lists an unexpected file: ' .. file)
+    assert(not seen[file], 'index.xml lists ' .. file .. ' twice')
+    seen[file] = true
+    assert(url == base .. file, 'wrong URL for ' .. file .. ': ' .. url)
+    assert(not attrs:find('type=', 1, true), 'source has a type: ' .. file)
+    local main = attrs:match('main="main"') ~= nil
+    assert(main == (mains[file] == true), 'main="main" only on the three entry scripts: ' .. file)
+    if main then main_count = main_count + 1 end
+  end
+  for name in pairs(want) do assert(seen[name], 'index.xml does not list ' .. name) end
+  assert(main_count == 3 and total == (function() local n = 0 for _ in pairs(want) do n = n + 1 end return n end)(),
+    ('%d files, %d entry scripts'):format(total, main_count))
+end)
+
 test('check setup reports a missing or empty contour effect', function()
   local FX = 'mus109_dynamic_contour.jsfx'
   assert(FX == dofile(bundle .. 'contour.lua').FX_FILE, 'Check Setup looks for the wrong effect file')
@@ -3304,6 +3371,42 @@ in_scratch_project('model makes the dynamic contour track and reads its points a
   assert(model.read(r, proj).rdl == 5)
   model.set_rdl(r, proj, nil)
   assert(model.get_rdl(r, proj) == nil)
+end)
+
+test('installed contour effect is kept when the script folder has no JSFX', function()
+  local dir = tmpdir .. 'fx_fallback/'
+  real.RecursiveCreateDirectory(dir, 0)
+  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua' }) do
+    put_file(dir .. name, assert(read_file(bundle .. name)))
+  end
+  local res = tmpdir .. 'fx_fallback_resource'
+  real.RecursiveCreateDirectory(res, 0)
+  local m = assert(loadfile(dir .. 'model.lua'))()
+  local r = fake({ GetResourcePath = function() return res end, GetOS = function() return real.GetOS() end })
+  local path, fxdir = m.contour_fx_path(r)
+  local jsfx = assert(read_file(bundle .. 'mus109_dynamic_contour.jsfx'))
+  -- A copy left by an earlier run would count as installed.
+  os.remove(path)
+  os.remove(dir .. 'mus109_dynamic_contour.jsfx')
+
+  -- No JSFX anywhere: say which file is missing.
+  local ok, err = m.install_contour_fx(r)
+  assert(not ok and tostring(err):find('missing from the script folder', 1, true), tostring(err))
+  -- Effect already installed, scripts copied without the JSFX: keep the installed copy.
+  real.RecursiveCreateDirectory(fxdir, 0)
+  put_file(path, jsfx)
+  assert(m.install_contour_fx(r) == true and read_file(path) == jsfx, 'installed copy kept')
+  -- An empty installed copy is not usable.
+  put_file(path, '')
+  ok, err = m.install_contour_fx(r)
+  assert(not ok and tostring(err):find('installed copy is empty', 1, true), tostring(err))
+  -- With the JSFX next to the scripts, a different installed copy is replaced.
+  put_file(dir .. 'mus109_dynamic_contour.jsfx', jsfx)
+  ok, err = m.install_contour_fx(r)
+  assert(ok and read_file(path) == jsfx, tostring(err))
+  os.remove(dir .. 'mus109_dynamic_contour.jsfx')
+  os.remove(path)
+  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua' }) do os.remove(dir .. name) end
 end)
 
 in_scratch_project('actions make the contour track, set the RDL and export the contour', function(proj)

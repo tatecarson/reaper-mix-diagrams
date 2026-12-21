@@ -78,16 +78,26 @@ These come from the Fire demo (`demo/Fire demo.rpp`). Some use a copy of it with
 
 You need REAPER 7 or newer and the free ReaImGui extension. Follow [docs/INSTALL.md](docs/INSTALL.md) for Mac and Windows.
 
+**With ReaPack (recommended):** in REAPER choose **Extensions > ReaPack > Import repositories...**, paste the address below, then install **MUS 109 Mix Diagrams** from **Extensions > ReaPack > Browse packages...**:
+
+```
+https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml
+```
+
+Then run **Script: MUS109_Mix_Diagrams.lua** from **Actions > Show action list...**. ReaPack also installs updates. Step 4 of [docs/INSTALL.md](docs/INSTALL.md#step-4-install-mus-109-mix-diagrams-with-reapack) has the full steps.
+
 ## Load the script
+
+With ReaPack, the tool is already in the action list; skip to step 4. With the ZIP or another copy, load it once first:
 
 1. In REAPER, choose **Actions > Show action list...**.
 2. Click **New action...**, then **Load ReaScript...**.
-3. Select `MUS109_Mix_Diagrams.lua`. Keep it in the same folder as the other `.lua` files.
-4. Click **Run**.
+3. Select `MUS109_Mix_Diagrams.lua`. Keep it in the same folder as the other `.lua` files and `mus109_dynamic_contour.jsfx`.
+4. Type `MUS109` in the **Filter** box, select **Script: MUS109_Mix_Diagrams.lua** and click **Run**.
 
 You only load it once. After that, type `MUS109` in the action list's **Filter** box and run it.
 
-In week 1, also load and run `MUS109_Check_Setup.lua` the same way. It checks REAPER, ReaImGui and the tool's files, and tells you how to fix anything that is wrong. See [Check your setup](docs/INSTALL.md#check-your-setup).
+In week 1, also run **Script: MUS109_Check_Setup.lua** the same way (ReaPack installs it too; a ZIP install needs it loaded from the folder). It checks REAPER, ReaImGui and the tool's files, and tells you how to fix anything that is wrong. See [Check your setup](docs/INSTALL.md#check-your-setup).
 
 ## How to use it
 
@@ -127,7 +137,7 @@ This tool makes all four of those types. [docs/WORKFLOW.md](docs/WORKFLOW.md#wha
 
 `MUS109_Export_All_Projects.lua` regenerates the diagrams for a whole folder of submitted projects. Students don't need it, and it doesn't need ReaImGui.
 
-1. Load it in REAPER the same way as the main script (**Actions > Show action list... > New action... > Load ReaScript...**). Keep it in the tool's folder with the other `.lua` files.
+1. With ReaPack it is already in the action list. With the ZIP, load it the same way as the main script (**Actions > Show action list... > New action... > Load ReaScript...**). Keep it in the tool's folder with the other `.lua` files.
 2. Unzip the submissions into one folder first. The script lists zip files in its summary but doesn't open them.
 3. Run **Script: MUS109_Export_All_Projects.lua** and choose the folder. With the JS_ReaScriptAPI extension (from ReaPack) you pick a folder directly. Without it, pick any `.rpp` in the folder. The script then asks whether to use that folder, or to go up one.
 4. Check the count in the message and click **OK**. Each project opens briefly in its own tab.
