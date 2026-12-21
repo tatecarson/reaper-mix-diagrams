@@ -6,7 +6,7 @@ You'll install three things, in this order:
 
 1. **ReaPack**, a free package manager for REAPER. You install it once by hand.
 2. **ReaImGui**, the free extension that draws the panel. ReaPack installs it for you.
-3. **MUS 109 Mix Diagrams**, the course tool, which you load into REAPER's action list.
+3. **MUS 109 Mix Diagrams**, the course tool. Step 4 adds it to REAPER's action list with ReaPack, which also installs updates; step 5 loads a ZIP by hand instead.
 
 You need **REAPER 7 or newer**. If you have an older REAPER, download the current version from [reaper.fm](https://www.reaper.fm/download.php) and install it over your existing copy first.
 
@@ -21,7 +21,7 @@ Extensions for REAPER come in one file per type of computer, and you have to dow
 | Windows, 64-bit (almost every Windows computer) | Start > Settings > System > About, **System type** says 64-bit and x64-based processor | `reaper_reapack-x64.dll` |
 | Windows on an ARM processor | **System type** says ARM-based processor | `reaper_reapack-arm64ec.dll` |
 
-The file has to match REAPER, not just your computer. These match unless you went out of your way to install a different REAPER, such as choosing "Open using Rosetta" for REAPER on an Apple silicon Mac or installing 32-bit REAPER on Windows. If you're not sure, the tool tells you: once you've loaded it (step 4), its setup message ends with a line like `Found: REAPER 7.82/macOS-arm64, ReaImGui not installed.` The part after the slash is REAPER's type:
+The file has to match REAPER, not just your computer. These match unless you went out of your way to install a different REAPER, such as choosing "Open using Rosetta" for REAPER on an Apple silicon Mac or installing 32-bit REAPER on Windows. If you're not sure, the tool tells you: once you've run it (step 4 or 5), its setup message ends with a line like `Found: REAPER 7.82/macOS-arm64, ReaImGui not installed.` The part after the slash is REAPER's type:
 
 | After the slash | REAPER type | ReaPack file |
 |---|---|---|
@@ -68,7 +68,26 @@ You only do this for ReaPack. Files that ReaPack downloads for you, including Re
 
 Quit REAPER and open it again. ReaImGui only loads when REAPER starts.
 
-## Step 4: load and run MUS 109 Mix Diagrams
+## Step 4: install MUS 109 Mix Diagrams with ReaPack
+
+This is the usual way to install the tool, and the way to get updates. ReaPack downloads its scripts into REAPER's Scripts folder and adds them to the action list for you. If you can't use ReaPack, or you unzipped the course ZIP by hand, see step 5 instead.
+
+1. In REAPER, choose **Extensions > ReaPack > Import repositories...**.
+2. Paste this address into the box and click **OK**:
+
+   ```
+   https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml
+   ```
+
+3. The **Manage repositories** list now includes **MUS109**. Click **OK** to close it.
+4. Choose **Extensions > ReaPack > Browse packages...**, type `MUS109` in the **Filter** box, right-click **MUS 109 Mix Diagrams** and choose **Install**, then click **Apply** at the bottom right. ReaPack downloads the tool and its files. Close the Browse packages window.
+5. Choose **Actions > Show action list...**, type `MUS109` in the **Filter** box, select **Script: MUS109_Mix_Diagrams.lua** and click **Run**. The panel opens. You don't need a Load ReaScript step: ReaPack added the action.
+
+**Script: MUS109_Check_Setup.lua** is in the action list too; see "Check your setup" below. When Tate announces an update, choose **Extensions > ReaPack > Synchronize packages** to install it.
+
+## Step 5: load and run MUS 109 Mix Diagrams from the ZIP
+
+Use this if you prefer the course ZIP, if ReaPack couldn't download the tool, or if you received a copy of the folder from someone.
 
 1. Unzip the MUS 109 Mix Diagrams download. You get a folder that contains `MUS109_Mix_Diagrams.lua` and several other `.lua` files.
 2. Move that whole folder somewhere it will stay. A good place is the **Scripts** folder inside REAPER's resource folder (**Options > Show REAPER resource path in explorer/finder...**, then open **Scripts**). Keep all the `.lua` files, and `mus109_dynamic_contour.jsfx`, together in one folder. The tool needs every one of them, and it looks for them next to `MUS109_Mix_Diagrams.lua`.
@@ -83,15 +102,14 @@ If you move the tool's folder later, REAPER loses track of it. Load it again fro
 
 ## Check your setup
 
-Do this in week 1, before the first diagram assignment. **MUS 109 Check Setup** is a second small script in the same folder. It doesn't need ReaImGui, so you can run it at any point, even when the panel won't open.
+Do this in week 1, before the first diagram assignment. **MUS 109 Check Setup** is a second small script that comes with the tool. It doesn't need ReaImGui, so you can run it at any point, even when the panel won't open.
 
-1. In REAPER, choose **Actions > Show action list...**, click **New action...** and choose **Load ReaScript...**.
-2. Select `MUS109_Check_Setup.lua` in the tool's folder and click **Open**.
-3. Select **Script: MUS109_Check_Setup.lua** and click **Run**.
+1. In REAPER, choose **Actions > Show action list...** and type `MUS109` in the **Filter** box.
+2. Select **Script: MUS109_Check_Setup.lua** and click **Run**. It is already in the list if you installed with ReaPack (step 4). If you installed the ZIP by hand (step 5) and it isn't listed, click **New action...** > **Load ReaScript...**, choose `MUS109_Check_Setup.lua` in the tool's folder and click **Open**.
 
 A message says **PASS** or **FAIL**. Each line that says FAIL has a **Fix** and names the part of this page with more help. Fix them, then run the check again. A line that says SKIP is checked once the problem above it is fixed.
 
-It looks at your REAPER version, ReaImGui and its `imgui.lua` helper file, the tool's own files, and whether REAPER can save files (in your project's folder, or a temporary folder if you haven't saved the project yet).
+It looks at your REAPER version, ReaImGui and its `imgui.lua` helper file, the tool's own files, and whether REAPER can save files (in your project's folder, or a temporary folder if you haven't saved the project yet). If a file is missing, the Fix tells you to reinstall the package with ReaPack when ReaPack installed the script, or to unzip the course download again when it didn't.
 
 **To ask for help**, send Tate the whole report. It's in the **ReaScript console output** window that opens with the message. Close the message, click inside that window, press **Cmd+A** then **Cmd+C** (on Windows, **Ctrl+A** then **Ctrl+C**), and paste into your email or message.
 
@@ -185,7 +203,7 @@ xattr -d com.apple.quarantine ~/Library/Application\ Support/REAPER/UserPlugins/
 
 ### 5. Start REAPER and run the tool
 
-Open REAPER and run MUS 109 Mix Diagrams (step 4 above). A manual install doesn't update itself. If the tool later asks for a newer ReaImGui, download and copy both files again, or install ReaPack so it can keep ReaImGui up to date.
+Open REAPER and run MUS 109 Mix Diagrams (step 4 or step 5 above). A manual install doesn't update itself. If the tool later asks for a newer ReaImGui, download and copy both files again, or install ReaPack so it can keep ReaImGui up to date.
 
 ## Where these steps come from
 
@@ -197,3 +215,4 @@ Checked on 2026-11-15 against:
 - The [REAPER ReaScript API](https://www.reaper.fm/sdk/reascript/reascripthelp.html), for the version strings in the "Found:" line.
 - Apple's [Safely open apps on your Mac](https://support.apple.com/en-us/102445) and [Mac computers with Apple silicon](https://support.apple.com/en-us/116943), and Microsoft's [32-bit and 64-bit Windows FAQ](https://support.microsoft.com/en-us/windows/experience/compatibility/32-bit-and-64-bit-windows-frequently-asked-questions).
 - REAPER 7.82 for macOS, for the menu names, and an existing ReaPack install of ReaImGui on a Mac, for the installed file locations.
+- 2026-12-20: ReaPack 1.2.6 on macOS and REAPER 7.86 for the ReaPack install path (step 4) and its file locations. `tools/reapack_trial.sh` trial-installed the package in a private REAPER; the Browse packages window's right-click Install and Windows were not tried by hand (see [REAPACK.md](REAPACK.md)).

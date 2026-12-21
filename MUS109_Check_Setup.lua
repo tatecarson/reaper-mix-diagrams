@@ -32,7 +32,27 @@ end
 
 local UNZIP_FIX = 'Download the MUS 109 Mix Diagrams zip again, unzip all of it, and keep every file together '
   .. 'in one folder. Then load MUS109_Check_Setup.lua from that new folder and run it.'
-local UNZIP_HELP = 'Step 4: load and run MUS 109 Mix Diagrams'
+local UNZIP_HELP = 'Step 5: load and run MUS 109 Mix Diagrams from the ZIP'
+local REAPACK_FIX = 'In REAPER choose Extensions > ReaPack > Browse packages, type MUS109 in the Filter box, '
+  .. 'right-click MUS 109 Mix Diagrams and choose Reinstall, then click Apply. '
+  .. 'Then run MUS 109 Check Setup again.'
+local REAPACK_HELP = 'Step 4: install MUS 109 Mix Diagrams with ReaPack'
+
+-- True when ReaPack installed this script: ReaPack remembers its files and can put them
+-- back, so tell the student to reinstall rather than download the zip. Older ReaPack
+-- without the query API falls back to the zip instructions.
+local function installed_by_reapack()
+  if not r.ReaPack_GetOwner then return false end
+  local ok, entry = pcall(r.ReaPack_GetOwner, dir .. MAIN)
+  if not ok or not entry then return false end
+  if r.ReaPack_FreeEntry then pcall(r.ReaPack_FreeEntry, entry) end
+  return true
+end
+
+local function install_fix()
+  if installed_by_reapack() then return REAPACK_FIX, REAPACK_HELP end
+  return UNZIP_FIX, UNZIP_HELP
+end
 
 -- The main script's files: follow every dofile starting from the entry script, so this
 -- list never falls behind the code, then look for OTHER_FILES. Returns how many files
@@ -139,7 +159,8 @@ local function check_files()
   local detail = {}
   if #missing > 0 then detail[#detail + 1] = 'missing: ' .. table.concat(missing, ', ') end
   if #damaged > 0 then detail[#detail + 1] = 'damaged: ' .. table.concat(damaged, ', ') end
-  add('FAIL', name, table.concat(detail, '; ') .. ' (looked in ' .. dir .. ')', UNZIP_FIX, UNZIP_HELP)
+  local fix, help = install_fix()
+  add('FAIL', name, table.concat(detail, '; ') .. ' (looked in ' .. dir .. ')', fix, help)
 end
 
 local function can_write(folder)
@@ -177,8 +198,9 @@ if setup then
   check_reaper()
   check_helper(check_reaimgui())
 else
+  local fix, help = install_fix()
   add('FAIL', 'Version checks', 'setup_check.lua is missing or damaged, so REAPER and ReaImGui were not checked',
-    UNZIP_FIX, UNZIP_HELP)
+    fix, help)
 end
 check_files()
 check_saving()

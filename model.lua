@@ -486,18 +486,28 @@ end
 
 -- Copy the contour JSFX that ships next to this script into REAPER's Effects folder, so
 -- a computer that never had it can load it. Writes only when the file is missing or
--- different. Returns true, or nil and an error.
+-- different. If the script folder has no JSFX but the effect is already installed (a
+-- student copied only the .lua files), keep the installed copy. Returns true, or nil
+-- and an error.
 function M.install_contour_fx(r)
   local src = io.open(here .. contour.FX_FILE, 'rb')
-  if not src then return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder' end
-  local text = src:read('a')
-  src:close()
+  local text
+  if src then
+    text = src:read('a')
+    src:close()
+  end
   local path, dir = M.contour_fx_path(r)
   local cur = io.open(path, 'rb')
   if cur then
-    local same = cur:read('a') == text
+    local have = cur:read('a')
     cur:close()
-    if same then return true end
+    if not src then
+      if have ~= '' then return true end
+      return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder and the installed copy is empty'
+    end
+    if have == text then return true end
+  elseif not src then
+    return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder'
   end
   r.RecursiveCreateDirectory(dir, 0)
   local out, err = io.open(path, 'wb')
