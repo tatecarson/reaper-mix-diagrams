@@ -4395,7 +4395,9 @@ local function close_smoke_project()
 end
 
 local hold = tonumber(os.getenv('MIX_TEST_HOLD') or '') or 0
-local total_frames = math.max(48, math.floor(hold * 30))
+-- 96: 16 frames a tab. With 8, a tab that is drawn one frame late (as in the test VM) leaves the
+-- Space tab no steady frame before its rows go, and nothing to compare.
+local total_frames = math.max(96, math.floor(hold * 30))
 local tabs_drawn = {}
 local PANEL_TABS = { 'Sections', 'Sources', 'Space', 'Frequency', 'Loudness/Each source', 'Loudness/Whole track' }
 local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
@@ -4405,8 +4407,9 @@ local smoke_lock = {}     -- {dir, offer = ui.lock_offer(), cleared}
 local removed_at         -- the frame whose start removes the rows beside the Space preview
 -- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
 -- between a wide window (preview beside the steps) and a narrow one (preview below).
+-- MIX_TEST_HEIGHT=<px> picks another height (the VM's screen is 768 px tall).
 local fixed_width = tonumber(os.getenv('MIX_TEST_WIDTH') or '') or (hold > 0 and 1200) or nil
-local smoke_size = { fixed_width or 1200, 780 }
+local smoke_size = { fixed_width or 1200, tonumber(os.getenv('MIX_TEST_HEIGHT') or '') or 780 }
 MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts = smoke_layouts, places = smoke_places, size = smoke_size,
   -- An equal share of the run on each tab, so every tab's drawing code runs.
   on_frame = function(n, ui)
@@ -4422,6 +4425,14 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
     if stay then plan[2 * #PANEL_TABS + 1] = stay end
     if plan[n] then ui.select_tab(plan[n]) end
     MIX_DIAGRAMS_SMOKE.frame = n
+    -- In the test VM, a held panel asks the host for one screenshot halfway (reaper-vm's
+    -- shots/NAME.want). No assert: an error in a deferred callback opens a blocking dialog.
+    local vm_job = os.getenv('REAPER_VM_JOB')
+    if vm_job and hold > 0 and n == total_frames // 2 then
+      real.RecursiveCreateDirectory(vm_job .. '/shots', 0)
+      local want = io.open(vm_job .. '/shots/panel.want', 'w')
+      if want then want:close() end
+    end
     -- Each tab's preview alternates between its figures; MIX_TEST_PREVIEW=2 holds the second.
     MIX_DIAGRAMS_SMOKE.preview_figure = tonumber(os.getenv('MIX_TEST_PREVIEW') or '') or (n % 2 + 1)
     -- Halfway through the Space tab, Vocals stops moving, which removes a row of controls.
