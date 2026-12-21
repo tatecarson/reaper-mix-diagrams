@@ -126,6 +126,10 @@ bd prime                # Refresh Beads context
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
 
+## REAPER Tests
+
+Use `tests/run_lufs_render.sh [OUTDIR]` for the standalone loudness experiment that writes an audio render. It defaults to the headless REAPER VM on the Samples drive.
+
 ## Mix Diagrams Storage
 
 REAPER's undo doesn't restore project ext state. The song title and timebase therefore live on the always-present master track as `P_EXT:mus109_setting_title` / `_timebase`, with old `MUS109_MIX` project ext state as a read fallback; setting them creates no tracks. Panel and cover options deliberately remain in project ext state and aren't undo steps, so an unlabeled option change isn't captured by a later title/timebase undo. The RDL is separate, on the contour track as `P_EXT:mus109_rdl`.

@@ -113,6 +113,12 @@ Caveats to carry into that work:
 
 ## How the spike was run
 
+Run `tests/run_lufs_render.sh [OUTDIR]` to reproduce the real-render branch in the headless REAPER VM on the Samples drive. The output directory contains `tmp/lufs_spike.txt` and the rendered WAV. Set `REAPER_VM_ROOT` if the VM is installed in a different folder.
+
+The shared launcher is tracked in [tools/run-reaper-vm.sh](../tools/run-reaper-vm.sh). Install it as `run-reascript.sh` in the VM root with `install -m 755 tools/run-reaper-vm.sh "$REAPER_VM_ROOT/run-reascript.sh"`. On the test Mac the root is `/Volumes/Samples/REAPER-Test-VM`. The root contains Tart at `tools/tart.app` and the `matchlab-reaper` macOS guest under `tart`. The guest needs Tart Guest Agent and REAPER installed at `/Applications/REAPER.app`. For the MatchLab chain, the guest also needs NumPy and SoundFile in `/Users/admin/.matchlab-render`.
+
+For the dry-run comparison or to debug a local render with its window visible, launch the spike manually:
+
 Use the private-instance setup of `tests/run_isolated.sh` (own `-cfgfile` resource folder, copied plugin caches, `-newinst -nosplash`), with `tests/lufs_spike.lua` in place of `tests/Run_tests.lua`:
 
 ```sh

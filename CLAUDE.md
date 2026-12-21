@@ -60,6 +60,8 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
+Use `tests/run_lufs_render.sh [OUTDIR]` for the standalone loudness experiment that writes an audio render. It defaults to the headless REAPER VM on the Samples drive.
+
 Tests run inside REAPER (there is no system Lua). On macOS this launches REAPER with a new empty project, runs `tests/Run_tests.lua`, writes `tests/results.txt`, and quits REAPER. Make sure REAPER isn't already open, and run it in the background because it takes a few seconds:
 
 ```bash
