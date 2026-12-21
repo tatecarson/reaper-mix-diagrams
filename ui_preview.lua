@@ -241,7 +241,7 @@ function M.new(r, ImGui, ctx)
       ImGui.SeparatorText(ctx, 'Preview')
       local x, y, w = draw_figure(kind, proj, project, true)
       if smoke and smoke.places and x then
-        smoke.places[#smoke.places + 1] = { kind = kind, x = x, y = y, w = w, steps_end = steps_end }
+        smoke.places[#smoke.places + 1] = { kind = kind, x = x, y = y, w = w, steps_end = steps_end, frame = smoke.frame }
       end
       ImGui.EndChild(ctx)
     end
