@@ -4181,6 +4181,7 @@ local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
 local smoke_places = {}   -- each frame's figure position in the side column, and where the steps ended
 local smoke_layouts = {}  -- 'beside' / 'below' -> true once a preview was drawn that way
 local smoke_lock = {}     -- {dir, offer = ui.lock_offer(), cleared}
+local removed_at         -- the frame whose start removes the rows beside the Space preview
 -- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
 -- between a wide window (preview beside the steps) and a narrow one (preview below).
 local fixed_width = tonumber(os.getenv('MIX_TEST_WIDTH') or '') or (hold > 0 and 1200) or nil
@@ -4199,10 +4200,12 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
     end
     if stay then plan[2 * #PANEL_TABS + 1] = stay end
     if plan[n] then ui.select_tab(plan[n]) end
+    MIX_DIAGRAMS_SMOKE.frame = n
     -- Each tab's preview alternates between its figures; MIX_TEST_PREVIEW=2 holds the second.
     MIX_DIAGRAMS_SMOKE.preview_figure = tonumber(os.getenv('MIX_TEST_PREVIEW') or '') or (n % 2 + 1)
     -- Halfway through the Space tab, Vocals stops moving, which removes a row of controls.
-    if not stay and n == math.floor(2.5 * total_frames / #PANEL_TABS) then
+    if not stay then removed_at = math.floor(2.5 * total_frames / #PANEL_TABS) end
+    if not stay and n == removed_at then
       actions.set_span_values(real, smoke_proj, { real.GetSelectedMediaItem(smoke_proj, 0) },
         { pan_l_end = false, pan_r_end = false })
     end
@@ -4256,17 +4259,33 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
   if not fixed_width then
     local both = smoke_layouts.beside and smoke_layouts.below
     result[#result + 1] = (both and 'PASS ' or 'FAIL ') .. 'panel draws previews beside and below the steps'
-    local ends, spots, seen = {}, {}, {}
+    local shown, spots, seen, first_frame = {}, {}, {}, nil
+    -- The steps child gets its scrollbar from its second frame on (ImGui sizes it from the
+    -- previous frame's content), so its first frame wraps wider and ends higher than the
+    -- steady frames beside it do. Only the steady frames show whether the rows went: every
+    -- one after Vocals stops moving must end above where the ones before it ended.
     for _, p in ipairs(smoke_places) do
       if p.kind == 'space' then
         local spot = ('%g,%g'):format(p.x, p.y)
         if not seen[spot] then seen[spot] = true; spots[#spots + 1] = spot end
-        ends[#ends + 1] = p.steps_end
+        first_frame = first_frame or p.frame
+        if p.frame ~= first_frame then shown[#shown + 1] = p end
       end
     end
-    local shrank = #ends > 1 and ends[#ends] < ends[1]
+    local low, high, before, after = math.huge, -math.huge, 0, 0
+    for _, p in ipairs(shown) do
+      if p.frame >= removed_at then after, low = after + 1, math.min(low, p.steps_end)
+      else before, high = before + 1, math.max(high, p.steps_end) end
+    end
+    local shrank = before > 0 and after > 0 and low < high
+    local traced = {}
+    for _, p in ipairs(smoke_places) do
+      if p.kind == 'space' then
+        traced[#traced + 1] = ('%d:%g'):format(p.frame, p.steps_end) .. (p.frame == first_frame and ' (first frame)' or '')
+      end
+    end
     result[#result + 1] = (shrank and #spots == 1 and 'PASS ' or 'FAIL ') .. 'preview stays put when rows beside it go away ('
-      .. table.concat(spots, ' ') .. '; steps ended at ' .. table.concat(ends, ' ') .. ')'
+      .. table.concat(spots, ' ') .. '; steps ended at ' .. table.concat(traced, ' ') .. ')'
   end
   finish()
 end }
