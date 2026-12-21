@@ -2,7 +2,8 @@
 -- (LUFS-S, 3 s windows) without an extension? This measures synthetic signals and
 -- writes a table of numbers; it builds nothing. docs/LUFS-SPIKE.md reads the results.
 --
--- It is standalone: tests/Run_tests.lua does not load it. Run it in the private REAPER
+-- It is standalone: tests/Run_tests.lua does not load it. Use tests/run_lufs_render.sh
+-- for the real-render branch in the VM. To run the dry comparisons locally, use private REAPER
 -- that tests/run_isolated.sh starts, with this file in place of tests/Run_tests.lua:
 --   MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER -cfgfile <res>/reaper.ini \
 --     -newinst -nosplash -new "$PWD/tests/lufs_spike.lua"
@@ -372,7 +373,7 @@ do
   r.UpdateArrange()
 end
 
-if os.getenv('LUFS_SPIKE_RENDER') == '1' then
+if MIX_LUFS_RENDER or os.getenv('LUFS_SPIKE_RENDER') == '1' then
   say('')
   say('B2. a real render to a file through the same valuestr path (env LUFS_SPIKE_RENDER=1; REAPER leaves its render')
   say('    window open and ignores stems-only here): 10 tracks, only step selected, take -6 dB and track -6 dB,')
@@ -425,6 +426,9 @@ if os.getenv('LUFS_SPIKE_RENDER') == '1' then
   r.SetMediaTrackInfo_Value(tr, 'D_VOL', 1)
   say('NOTE: REAPER keeps its render window open after 42230; close it to let REAPER quit.')
   out:close()
+  if MIX_LUFS_RENDER then
+    assert(io.open(tmpdir .. 'lufs-render-done', 'w')):close()
+  end
   return
 end
 
