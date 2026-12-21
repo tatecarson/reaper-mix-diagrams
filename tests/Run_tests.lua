@@ -2058,6 +2058,123 @@ test('dynamic contour figure says what is missing', function()
   assert(shapes.validate(doc) and contour_line(doc) and not has_text(doc, 'Sections'))
 end)
 
+-- ---------------------------------------------------------------- measured loudness (pure)
+
+local loudness = dofile(bundle .. 'loudness.lua')
+
+test('measured loudness turns REAPER\'s gain into LUFS, with no reading for silence', function()
+  local function near(a, b) return a and math.abs(a - b) < 1e-6 end
+  assert(near(loudness.to_lufs(-23, 10 ^ (-5 / 20)), -18) and near(loudness.to_lufs(-23, 10), -43))
+  assert(near(loudness.to_lufs(-14, 10 ^ (4 / 20)), -18), 'the target cancels out')
+  for _, gain in ipairs({ 1, 1.0, 0, -2, 0 / 0, math.huge, 'x' }) do
+    assert(loudness.to_lufs(-23, gain) == nil, tostring(gain) .. ' is no reading')
+  end
+  assert(loudness.to_lufs(-23, nil) == nil)
+  assert(near(loudness.combine({ -20, -20 }), -20 + 10 * math.log(2, 10)) and near(loudness.combine({ -18 }), -18))
+  assert(loudness.combine({}) == nil and loudness.combine({ -75 }) == nil, 'under the floor is silence')
+end)
+
+test('measured loudness places 3 s windows on the song and in the file', function()
+  local w = loudness.windows(1, 11.5)
+  assert(#w == 3 and w[1].start == 1 and w[3].finish == 10, 'full windows only')
+  assert(#loudness.windows(0, 2.9) == 0 and #loudness.windows(0, 9) == 3)
+  local item = { start = 1, finish = 11, offset = 5, rate = 1, length = 14, key = 'a' }
+  assert(loudness.source_start(item, w[1]) == 5 and loudness.source_start(item, w[2]) == 8)
+  assert(loudness.source_start(item, w[3]) == 11, 'up to the end of the file')
+  assert(not loudness.source_start({ start = 1, finish = 11, offset = 6, rate = 1, length = 14 }, w[3]), 'past the file')
+  assert(not loudness.source_start({ start = 2, finish = 11, offset = 0, rate = 1, length = 14 }, w[1]), 'a partly covered window')
+  -- At double speed a window plays 6 s of the file: the middle 3 s stand for it.
+  assert(loudness.source_start({ start = 1, finish = 11, offset = 0, rate = 2, length = 30 }, w[1]) == 1.5)
+  assert(not loudness.source_start({ start = 0, finish = 3, offset = 0, rate = 2, length = 5 }, { start = 0, finish = 3 }),
+    'a sped-up window that plays past the file has no reading')
+  -- A split item is one piece again; a moved piece or another file is not.
+  local a, b = { start = 0, finish = 4, offset = 2, rate = 1, key = 'a' }, { start = 4, finish = 9, offset = 6, rate = 1, key = 'a' }
+  local merged = loudness.merge({ b, a })
+  assert(#merged == 1 and merged[1].start == 0 and merged[1].finish == 9 and a.finish == 4, 'joined on copies')
+  merged = loudness.merge({ a, { start = 1, finish = 2, offset = 0, rate = 1, key = 'other' }, b })
+  assert(#merged == 2 and merged[1].finish == 9, 'joined across another file\'s item')
+  b.offset = 7
+  assert(#loudness.merge({ a, b }) == 2)
+  b.offset, b.key = 6, 'b'
+  assert(#loudness.merge({ a, b }) == 2)
+end)
+
+test('measured loudness steps are cut at a section\'s edges and break at gaps', function()
+  local readings = { { start = 0, finish = 3, lufs = -30 }, { start = 3, finish = 6, lufs = -20 }, { start = 9, finish = 12, lufs = -10 } }
+  local function text(t0, t1)
+    local out = {}
+    for _, line in ipairs(loudness.steps(readings, t0, t1)) do
+      local c = {}
+      for _, p in ipairs(line) do c[#c + 1] = ('%g:%g'):format(p[1], p[2]) end
+      out[#out + 1] = table.concat(c, ' ')
+    end
+    return table.concat(out, ' | ')
+  end
+  assert(text(0, 12) == '0:-30 3:-30 3:-20 6:-20 | 9:-10 12:-10', text(0, 12))
+  assert(text(1, 10) == '1:-30 3:-30 3:-20 6:-20 | 9:-10 10:-10', text(1, 10))
+  assert(text(3, 9) == '3:-20 6:-20' and text(6, 9) == '')
+  local lo, hi, step = loudness.range({ -30, -20, -10 })
+  assert(lo == -35 and hi == -5 and step == 5, lo .. ' ' .. hi)
+  lo, hi = loudness.range({ -14, -14.2 })
+  assert(hi - lo == loudness.MIN_SPAN and lo < -14.2 and hi > -14)
+  assert(select(3, loudness.range({ -65, -10 })) == 10)
+end)
+
+test('dynamic contour figure adds measured loudness without moving anything else', function()
+  local p = contour_project('time', 5)
+  local off = svg.render(layout_contour.build(p, { whole = true }))
+  p.measured = {}
+  for i = 0, 50 do -- louder through the song, with silence from 60 to 66 s
+    if i ~= 20 and i ~= 21 then
+      p.measured[#p.measured + 1] = { start = 3 * i, finish = 3 * i + 3, lufs = -28 + 0.3 * i + 2 * math.sin(i) }
+    end
+  end
+  local plain = layout_contour.build(p, { whole = true, measured = false })
+  assert(svg.render(plain) == off and not plain.no_measured, 'the figure without the overlay is unchanged')
+  local doc = layout_contour.build(p, { whole = true })
+  assert(shapes.validate(doc) and not doc.no_measured)
+  local lines = find_all(doc, function(s) return s.id == 'measured' end)
+  assert(#lines == 2, 'silence breaks the line, got ' .. #lines)
+  for _, id in ipairs({ 'contour', 'rdl', 'rdl_label' }) do
+    local a = find_all(plain, function(s) return s.id == id end)[1]
+    local b = find_all(doc, function(s) return s.id == id end)[1]
+    for k, v in pairs(a) do
+      if type(v) ~= 'table' then assert(b[k] == v, id .. ' moved') end
+    end
+    if a.points then assert(table.concat(a.points, ' ') == table.concat(b.points, ' '), id .. ' moved') end
+  end
+  local order = {}
+  for i, s in ipairs(doc.shapes) do if s.id then order[s.id] = i end end
+  assert(order.measured < order.rdl and order.measured < order.contour, 'drawn under the contour and RDL')
+  local rdl = find_all(doc, function(s) return s.id == 'rdl' end)[1]
+  assert(lines[1].dash[1] ~= rdl.dash[1] and lines[1].stroke ~= contour_line(doc).stroke, 'its own line style')
+  assert(has_text(doc, 'LUFS') and has_text(doc, 'Key') and has_text(doc, 'RDL'))
+  for _, s in ipairs(doc.shapes) do
+    if s.kind == 'text' and (s.anchor or 'start') == 'start' then
+      assert(s.x + shapes.text_width(s.text, s.size, s.weight) <= doc.width, s.text .. ' runs off the figure')
+    end
+  end
+  write_svg(doc, 'dynamic-contour-measured.svg')
+  write_file('dynamic-contour-measured.drawio', drawio.render(doc))
+
+  -- One section: only its windows, cut at its edges, on the whole song's LUFS axis.
+  local verse = layout_contour.build(p, { section = 2 }) -- 20 to 62 s
+  local part = find_all(verse, function(s) return s.id == 'measured' end)
+  local line = contour_line(verse).points
+  assert(#part == 1 and math.abs(part[1].points[1] - line[1]) < 0.01, 'starts at the section\'s start')
+  assert(part[1].points[#part[1].points - 1] < line[#line - 1], 'stops where the silence starts')
+  assert(#find_all(verse, function(s) return s.kind == 'text' and s.text:match('^%-%d+$') end)
+    == #find_all(doc, function(s) return s.kind == 'text' and s.text:match('^%-%d+$') end), 'the same axis')
+
+  -- Nothing measured, in the song or in this section: the figure says so.
+  p.measured = { { start = 0, finish = 3, lufs = -20 } }
+  verse = layout_contour.build(p, { section = 2 })
+  assert(shapes.validate(verse) and verse.no_measured and contour_line(verse) and not has_text(verse, 'LUFS'))
+  assert(svg.render(verse):find('No measured loudness here', 1, true))
+  p.measured = {}
+  assert(layout_contour.build(p, { whole = true }).no_measured)
+end)
+
 -- ---------------------------------------------------------------- loudness balance (pure)
 
 local layout_loudness = dofile(bundle .. 'layout_loudness_balance.lua')
@@ -3376,7 +3493,7 @@ end)
 test('installed contour effect is kept when the script folder has no JSFX', function()
   local dir = tmpdir .. 'fx_fallback/'
   real.RecursiveCreateDirectory(dir, 0)
-  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua' }) do
+  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua', 'loudness.lua' }) do
     put_file(dir .. name, assert(read_file(bundle .. name)))
   end
   local res = tmpdir .. 'fx_fallback_resource'
@@ -3406,7 +3523,7 @@ test('installed contour effect is kept when the script folder has no JSFX', func
   assert(ok and read_file(path) == jsfx, tostring(err))
   os.remove(dir .. 'mus109_dynamic_contour.jsfx')
   os.remove(path)
-  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua' }) do os.remove(dir .. name) end
+  for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua', 'loudness.lua' }) do os.remove(dir .. name) end
 end)
 
 in_scratch_project('actions make the contour track, set the RDL and export the contour', function(proj)
@@ -3462,13 +3579,117 @@ in_scratch_project('actions make the contour track, set the RDL and export the c
   assert(ok and msg:find("The RDL isn't set yet", 1, true), msg)
 end)
 
--- ---------------------------------------------------------------- instructor batch export
-
 local function write_bytes(path, text)
   local f = assert(io.open(path, 'wb'))
   f:write(text)
   f:close()
 end
+
+-- A 48 kHz stereo 16-bit WAV of a 1 kHz sine; level(second) gives each second's dBFS, or
+-- nil for silence.
+local function write_tone(path, seconds, level)
+  local parts = {}
+  for sec = 0, seconds - 1 do
+    local db = level(sec)
+    if db then
+      local cycle = {}
+      for i = 0, 47 do
+        local v = math.floor(10 ^ (db / 20) * 32767 * math.sin(2 * math.pi * i / 48) + 0.5)
+        cycle[#cycle + 1] = string.pack('<i2i2', v, v)
+      end
+      parts[#parts + 1] = table.concat(cycle):rep(1000)
+    else
+      parts[#parts + 1] = ('\0'):rep(48000 * 4)
+    end
+  end
+  local data = table.concat(parts)
+  local f = assert(io.open(path, 'wb'))
+  f:write('RIFF', string.pack('<I4', 36 + #data), 'WAVEfmt ', string.pack('<I4I2I2I4I4I2I2', 16, 1, 2, 48000, 192000, 4, 16),
+    'data', string.pack('<I4', #data), data)
+  f:close()
+end
+
+in_scratch_project('measured loudness reads the song outside ANALYSIS, and its preview matches its export', function(proj)
+  local r = real
+  local wav = ('%stone-%d.wav'):format(tmpdir, os.time())
+  -- -20 dBFS to 9 s, silence to 18 s, -10 dBFS to 30 s. A 0 dBFS stereo sine is 0 LUFS.
+  write_tone(wav, 30, function(s) if s < 9 then return -20 elseif s >= 18 then return -10 end end)
+  local function put(tr, at)
+    local item = r.AddMediaItemToTrack(tr)
+    local take = r.AddTakeToMediaItem(item)
+    r.SetMediaItemTake_Source(take, r.PCM_Source_CreateFromFile(wav))
+    r.SetMediaItemInfo_Value(item, 'D_POSITION', at)
+    r.SetMediaItemInfo_Value(item, 'D_LENGTH', 30)
+    return item
+  end
+  r.InsertTrackAtIndex(0, true)
+  local song = r.GetTrack(proj, 0)
+  local item = put(song, 0)
+  put(model.add_source(r, proj, 'Vocals'), 0) -- audio on a source is not the song
+  assert(actions.create_contour(r, proj))
+  local env = r.GetFXEnvelope(model.contour_track(r, proj), model.contour_fx(r, model.contour_track(r, proj)), 0, false)
+  add_points(env, { { 10, 3 }, { 25, 8 } })
+  for i, s in ipairs({ 'Intro', 'Break', 'Verse' }) do model.add_section(r, proj, s, ({ 0, 10, 17 })[i], ({ 10, 17, 30 })[i]) end
+
+  -- Off unless chosen, and choosing it is not an undo step.
+  assert(model.read(r, proj).measured == nil)
+  local dir = tmpdir .. 'measured-' .. os.time()
+  local sep = export.sep(r)
+  local ok, msg = actions.export_all(r, proj, { dir = dir })
+  assert(ok, msg)
+  local plain = file_text(dir .. sep .. 'Dynamic contour - whole song.svg')
+  assert(plain and not plain:find('LUFS', 1, true))
+  local undo = r.Undo_CanUndo2(proj)
+  model.set_setting(r, proj, 'contour_measured', 'on')
+  assert(r.Undo_CanUndo2(proj) == undo)
+
+  local function readings()
+    local out = {}
+    for _, m in ipairs(model.read(r, proj).measured) do out[#out + 1] = ('%g:%.1f'):format(m.start, m.lufs) end
+    return table.concat(out, ' ')
+  end
+  local want = '0:-20.0 3:-20.0 6:-20.0 18:-10.0 21:-10.0 24:-10.0 27:-10.0'
+  assert(readings() == want, readings())
+  r.SplitMediaItem(item, 4)
+  assert(readings() == want, 'splitting the song changed its readings: ' .. readings())
+  r.InsertTrackAtIndex(1, true)
+  put(r.GetTrack(proj, 1), 0)
+  r.SetMediaTrackInfo_Value(r.GetTrack(proj, 1), 'B_MUTE', 1)
+  assert(readings() == want, 'a muted track was measured: ' .. readings())
+
+  -- The same doc in the preview, its own export and Export all, for each Covers choice.
+  local preview = dofile(bundle .. 'ui_preview.lua')
+  local fig = preview.FIGURES.contour[1]
+  local project = model.read(r, proj)
+  for _, c in ipairs({ { 'song', 1, 'Dynamic contour - whole song' }, { 'sections', 1, 'Dynamic contour 01 Intro' },
+                       { 'sections', 2, 'Dynamic contour 02 Break' }, { 'sections', 3, 'Dynamic contour 03 Verse' } }) do
+    model.set_setting(r, proj, 'contour_cover', c[1])
+    local doc = preview.build(fig, project, (preview.figure_opts(fig, project, c[2], { cover = c[1] })))
+    assert((doc.no_measured or false) == (c[3]:find('Break') ~= nil), c[3])
+    assert(actions.export_all(r, proj, { dir = dir }))
+    local saved, message, info = actions.export_contour(r, proj, { cover = c[1] })
+    assert(saved, message)
+    assert((message:find('1 of the 3 figures have no audio', 1, true) ~= nil) == (c[1] == 'sections'), message)
+    for _, format in ipairs(export.FORMATS) do
+      local name = c[3] .. '.' .. format.ext
+      local expected = export.sign(name, format.render(doc))
+      assert(file_text(dir .. sep .. name) == expected, name .. ' in Export all differs from the preview')
+      assert(file_text(info.dir .. sep .. name) == expected, name .. ' differs from the preview')
+    end
+  end
+  -- The instructor's batch has no audio to read, so it leaves the overlay out.
+  model.set_setting(r, proj, 'contour_cover', 'song')
+  assert(actions.export_all(r, proj, { dir = dir, measured = false }))
+  assert(file_text(dir .. sep .. 'Dynamic contour - whole song.svg') == plain)
+
+  -- No audio at all still exports, and says so.
+  r.SetMediaTrackInfo_Value(song, 'B_MUTE', 1)
+  local saved, message, info = actions.export_contour(r, proj, { cover = 'song' })
+  assert(saved and info.figures == 1 and message:find('no audio to measure', 1, true), message)
+  assert(#model.read_measured(fake({}, { '^CalculateNormalization$' }), proj) == 0, 'a REAPER without the function')
+end)
+
+-- ---------------------------------------------------------------- instructor batch export
 
 local function open_tabs()
   local n = 0

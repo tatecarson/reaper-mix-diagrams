@@ -13,9 +13,13 @@
 --   Dynamic contour = the "Dynamic level" envelope of mus109_dynamic_contour.jsfx on a
 --               DYNAMIC CONTOUR track (role 'contour', outside ANALYSIS), which also
 --               holds the reference dynamic level (RDL) in P_EXT:mus109_rdl. See contour.lua.
+--   Measured loudness = LUFS-S of the song's audio in 3 s windows, read with REAPER's
+--               CalculateNormalization when the 'contour_measured' option is on. See
+--               loudness.lua.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local attrs = dofile(here .. 'attrs.lua')
 local contour = dofile(here .. 'contour.lua')
+local loudness = dofile(here .. 'loudness.lua')
 
 local M = {}
 M.ROOT_NAME = 'ANALYSIS'
@@ -626,10 +630,94 @@ function M.set_rdl(r, proj, level)
   set_str(r, tr, RDL, v and ('%.10g'):format(v) or '')
 end
 
+-- ---------------------------------------------------------------- measured loudness
+
+-- Whether the dynamic contour figure shows the measured-loudness overlay. A figure option
+-- in project ext state, like the panel and cover choices: not an undo step.
+function M.measured_on(r, proj)
+  return M.get_setting(r, proj, 'contour_measured', 'off') == 'on'
+end
+
+-- Readings already asked of REAPER: '<file>|<length>|<source start>' -> LUFS, or false for
+-- no reading. The panel re-reads the project on every change, so only new windows are
+-- measured.
+local measured_cache = {}
+
+-- LUFS-S of the 3 s of source media starting at t0, or nil for no reading.
+local function measure(r, m, t0)
+  local key = m.key and ('%s|%.4f|%.4f'):format(m.key, m.length, t0)
+  if key and measured_cache[key] ~= nil then return measured_cache[key] or nil end
+  local ok, gain = pcall(r.CalculateNormalization, m.source, loudness.MODE, loudness.TARGET, t0, t0 + loudness.WINDOW)
+  local v = ok and loudness.to_lufs(loudness.TARGET, gain) or nil
+  if key then measured_cache[key] = v or false end
+  return v
+end
+
+local function is_muted(r, tr)
+  while tr do
+    if r.GetMediaTrackInfo_Value(tr, 'B_MUTE') ~= 0 then return true end
+    tr = r.GetParentTrack(tr)
+  end
+  return false
+end
+
+-- The song's short-term loudness in 3 s windows (loudness.lua), {start, finish, lufs} in
+-- time order, for the dynamic contour's overlay. It measures the audio on every unmuted
+-- track outside ANALYSIS, which is where students keep the song (docs/WORKFLOW.md); spans
+-- inside ANALYSIS are only marks. The windows run from the first audio item to the last.
+-- Several tracks (stems) are measured apart and added as powers. Source media only: take
+-- volume and fades, track faders and FX are ignored.
+function M.read_measured(r, proj)
+  local out = {}
+  if type(r.CalculateNormalization) ~= 'function' then return out end
+  local analysis = {}
+  local root_idx = M.root_index(r, proj)
+  if root_idx then
+    analysis[root_idx] = true
+    for _, k in ipairs(M.descendants(r, proj, root_idx)) do analysis[k.index] = true end
+  end
+  local media, t0, t1 = {}, nil, nil
+  for i = 0, r.CountTracks(proj) - 1 do
+    local tr = r.GetTrack(proj, i)
+    if not analysis[i] and get_str(r, tr, ROLE) ~= 'contour' and not is_muted(r, tr) then
+      local on_track = {}
+      for j = 0, r.CountTrackMediaItems(tr) - 1 do
+        local item = r.GetTrackMediaItem(tr, j)
+        local take = r.GetActiveTake(item)
+        local source = take and not r.TakeIsMIDI(take) and r.GetMediaItemTake_Source(take)
+        local length = source and r.GetMediaSourceLength(source) or 0
+        if length > 0 and r.GetMediaItemInfo_Value(item, 'B_MUTE') == 0 then
+          local file = r.GetMediaSourceFileName(source)
+          local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
+          local m = { start = start, finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH'),
+            offset = r.GetMediaItemTakeInfo_Value(take, 'D_STARTOFFS'), rate = r.GetMediaItemTakeInfo_Value(take, 'D_PLAYRATE'),
+            length = length, source = source, key = file ~= '' and file or nil }
+          on_track[#on_track + 1] = m
+          t0, t1 = math.min(t0 or m.start, m.start), math.max(t1 or m.finish, m.finish)
+        end
+      end
+      for _, m in ipairs(loudness.merge(on_track)) do media[#media + 1] = m end
+    end
+  end
+  if not t0 then return out end
+  for _, w in ipairs(loudness.windows(t0, t1)) do
+    local readings = {}
+    for _, m in ipairs(media) do
+      local from = loudness.source_start(m, w)
+      if from then readings[#readings + 1] = measure(r, m, from) end
+    end
+    local lufs = loudness.combine(readings)
+    if lufs then out[#out + 1] = { start = w.start, finish = w.finish, lufs = lufs } end
+  end
+  return out
+end
+
 -- ---------------------------------------------------------------- whole project
 
--- Plain tables for layouts: {title, sections, sources, tiers, timebase, contour, rdl}.
--- contour: from M.read_contour (nil without a DYNAMIC CONTOUR track); rdl: M.get_rdl.
+-- Plain tables for layouts: {title, sections, sources, tiers, timebase, contour, rdl,
+-- measured}. contour: from M.read_contour (nil without a DYNAMIC CONTOUR track); rdl:
+-- M.get_rdl; measured: M.read_measured's LUFS-S readings, only while the overlay's option
+-- is on (nil otherwise; see M.measured_on).
 -- Each section: {name, start, finish, color, number, start_measure, end_measure,
 --   barlines = {{measure, time}, ...}} (barlines inside the section, in order).
 -- Each source: {guid, name, color, tier, index, track, states}.
@@ -642,6 +730,7 @@ function M.read(r, proj)
     contour = M.read_contour(r, proj),
     rdl = M.get_rdl(r, proj),
   }
+  if M.measured_on(r, proj) then project.measured = M.read_measured(r, proj) end
   local root_idx = M.root_index(r, proj)
   if not root_idx then return project end
   local folder_names = {}

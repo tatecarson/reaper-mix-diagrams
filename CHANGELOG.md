@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.0.1 (not released yet)
+## 0.0.2 (2026-12-21)
+
+- Dynamic contour: **Show measured loudness (LUFS)** adds a dotted line of the audio file's short-term loudness (LUFS-S, one reading every 3 seconds) with its own scale, to compare with what you drew. Off by default.
+
+## 0.0.1 (2026-12-21)
 
 The first version of MUS 109 Mix Diagrams.
 

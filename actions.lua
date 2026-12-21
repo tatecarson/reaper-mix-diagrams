@@ -340,6 +340,8 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
     return false, 'Every source is left out of this figure. Choose some under Export.'
   end
   local figures = layout.build_all(project, layout_opts)
+  local unmeasured = 0 -- figures whose measured-loudness overlay has nothing to show
+  for _, fig in ipairs(figures) do if fig.doc.no_measured then unmeasured = unmeasured + 1 end end
   -- A one-per-section export replaces the earlier numbered figures, so renamed or deleted
   -- sections leave none behind, even when no sections are left. Whole-song and
   -- chosen-sections figures (the ones with a label) are named for what they cover and only
@@ -366,7 +368,8 @@ local function export_per_section(r, proj, layout, prefix, what, unset, layout_o
       msg = msg .. (' No %s set yet for: '):format(unset) .. table.concat(parts, '; ') .. '.'
     end
     msg = with_report(r, proj, dir, msg)
-    return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = #figures, missing = missing, where = where, unset = unset }
+    return true, with_kept(msg, kept), { dir = dir, files = files, kept = kept, figures = #figures, missing = missing, where = where, unset = unset,
+      unmeasured = unmeasured }
   end)
 end
 
@@ -431,7 +434,8 @@ end
 M.CONTOUR_PREFIX = 'Dynamic contour'
 
 -- The dynamic contour. opts.cover / from / to as for export_frequency_time; the panel
--- passes 'song' by default.
+-- passes 'song' by default. The measured-loudness overlay follows the project's saved
+-- choice (model.measured_on); opts.measured = false leaves it out.
 function M.export_contour(r, proj, opts)
   local c = model.read_contour(r, proj)
   if not c then return false, 'Create the dynamic contour track first (step 1).' end
@@ -441,6 +445,10 @@ function M.export_contour(r, proj, opts)
   local ok, msg, info = export_per_section(r, proj, layout_contour, M.CONTOUR_PREFIX, 'dynamic contour', '',
     opts or { cover = 'song' })
   if ok and not model.get_rdl(r, proj) then msg = msg .. ' The RDL isn\'t set yet, so the figures leave it out.' end
+  if ok and info.unmeasured > 0 then
+    msg = msg .. (info.unmeasured == info.figures and ' There was no audio to measure, so the figures show no measured loudness.'
+      or (' %d of the %d figures have no audio to measure.'):format(info.unmeasured, info.figures))
+  end
   return ok, msg, info
 end
 
@@ -515,7 +523,8 @@ M.EXPORTS = {
     options = function(r, proj, project) return over_time_options(r, proj, project, 'contour', 'song') end },
 }
 
-local function run_exports(r, proj, project)
+-- measured: false leaves the measured-loudness overlay out of the dynamic contour.
+local function run_exports(r, proj, project, measured)
   local info = { files = {}, figures = 0, missing = {}, results = {} }
   local failed, seen = {}, {}
   for _, e in ipairs(M.EXPORTS) do
@@ -529,7 +538,9 @@ local function run_exports(r, proj, project)
     else
       -- One diagram failing must not stop the others.
       local ran, ok, msg, got = pcall(function()
-        return M[e.action](r, proj, e.options and e.options(r, proj, project) or nil)
+        local opts = e.options and e.options(r, proj, project) or nil
+        if e.action == 'export_contour' then opts.measured = measured end
+        return M[e.action](r, proj, opts)
       end)
       if not ran then ok, msg, got = false, 'Something went wrong: ' .. tostring(ok), nil end
       result.ok, result.message = ok, msg
@@ -558,7 +569,8 @@ local function run_exports(r, proj, project)
 end
 
 -- Every diagram in M.EXPORTS, using the choices saved in the project. opts.dir: write the
--- figures there instead of the Diagrams folder next to the project. Returns ok, message,
+-- figures there instead of the Diagrams folder next to the project. opts.measured = false:
+-- leave out the measured-loudness overlay. Returns ok, message,
 -- info = {dir, files, figures, missing, lock, results = {{name, action, ok, message, skipped,
 -- figures, missing, where, unset, lock}}}. ok is false if any diagram failed. lock (the
 -- export.lock_info of a lock another export holds) is set when that stopped a diagram.
@@ -574,7 +586,7 @@ function M.export_all(r, proj, opts)
     export.out_dir = outer
     return false, err
   end
-  local ran, info, failed = pcall(run_exports, r, proj, project)
+  local ran, info, failed = pcall(run_exports, r, proj, project, opts and opts.measured)
   export.out_dir = outer
   if not ran then return false, 'Something went wrong: ' .. tostring(info) end
   local msg = ('Saved %d figure%s to %s.'):format(info.figures, info.figures == 1 and '' or 's',

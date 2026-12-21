@@ -2,7 +2,7 @@
 
 MUS 109 Mix Diagrams is a REAPER script for MUS 109 (Musicianship II). You listen to a finished recording and mark what you hear: the sections of the song, the sound sources, and where each source sits. The tool turns your notes into diagrams you can put in your paper.
 
-The tool records what *you* hear. It does not read the pan, EQ or level settings in REAPER, and it does not analyze the audio for you.
+The tool records what *you* hear. It does not read the pan, EQ or level settings in REAPER, and it does not analyze the audio for you. The one exception is optional: the dynamic contour can show the measured loudness next to the line you drew.
 
 Your notes are saved inside your REAPER project file (`.rpp`). That is the same file you submit with the final paper.
 
