@@ -24,7 +24,7 @@ The first version of MUS 109 Mix Diagrams.
 - Holistic environment sound stage, one figure per section.
 - Stereo location graph over time.
 - Loudness balance graph: each source's dynamic level, pp to ff, over time.
-- Dynamic contour: how loud the whole track feels, drawn as a REAPER envelope, with the reference dynamic level (RDL).
+- Dynamic contour: how loud the whole track feels, drawn as a REAPER envelope, with the reference dynamic level (RDL). It can also show the measured short-term loudness (LUFS-S) of the audio file, to compare with what you drew.
 - Sources are told apart by fill pattern and outline style as well as color, in the frequency over time and stereo location figures, and by line style and labels on the lines in the loudness balance graph.
 - Each source keeps the same pattern and outline, or line style, in every figure.
 - Tier panels, source selection, and time or measure labels.

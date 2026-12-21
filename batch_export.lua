@@ -237,8 +237,17 @@ local function export_one(r, item, base)
   local done, err, stop = with_project_copy(r, stripped, item.file, function(proj)
     out.notes = analysis_notes(model.read(named, proj))
     local dir, name = M.output_dir(r, item.folder, base)
-    local ok, msg, info = actions.export_all(named, proj, { dir = dir })
+    -- The copy has no audio (M.strip), so there is nothing to measure.
+    local ok, msg, info = actions.export_all(named, proj, { dir = dir, measured = false })
     if not info then return fail(msg) end
+    local drew_contour = false
+    for _, res in ipairs(info.results) do
+      if res.action == 'export_contour' and res.ok and not res.skipped then drew_contour = true end
+    end
+    if drew_contour and model.measured_on(named, proj) then
+      out.notes[#out.notes + 1] = 'The student turned on measured loudness (LUFS). This export opens projects without their '
+        .. 'audio, so its dynamic contour leaves that line out.'
+    end
     out.ok, out.figures, out.results = ok, info.figures, info.results
     out.diagrams = item.rel:sub(1, #item.rel - #item.file) .. name
     local locked = {}

@@ -10,12 +10,20 @@
 -- What a figure covers (one section, a run, or the whole song) works as in the stereo
 -- location graph (timeline.span). Pure: takes the table from model.read and returns a
 -- shapes.lua doc. doc.no_rdl is true when the RDL isn't set.
+--
+-- With project.measured (model.read's LUFS-S readings, there only while the project's
+-- overlay option is on; see loudness.lua) the figure also shows the measured short-term loudness: a dotted gray step line, one
+-- step per 3 s window, under the contour and the RDL so they stay readable, read off a
+-- LUFS axis on the right and named in a key under the section bar. opts.measured =
+-- false leaves the overlay out. doc.no_measured is true when the overlay is on but this
+-- figure has no reading to show, which a note under it says.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local shapes = dofile(here .. 'shapes.lua')
 local palette = dofile(here .. 'palette.lua')
 local timeline = dofile(here .. 'timeline.lua')
 local figure = dofile(here .. 'figure.lua')
 local contour = dofile(here .. 'contour.lua')
+local loudness = dofile(here .. 'loudness.lua')
 local axis = dofile(here .. 'dynamic_axis.lua')
 
 local M = {}
@@ -30,6 +38,8 @@ M.DEFAULTS = {
 }
 
 M.RDL_SIZE = 11
+M.MEASURED_DASH = { 2, 3 } -- dots, so it never reads as the RDL's dashes
+M.MEASURED_NOTE = 'No measured loudness here: REAPER found no audio to measure on a track outside the ANALYSIS folder.'
 
 M.span = timeline.span
 
@@ -74,9 +84,14 @@ function M.build(project, opts)
   end
   if not t0 then return figure.message_doc(title, 'Add sections to show when the contour happens.') end
 
+  -- The measured-loudness overlay's step lines inside this figure.
+  local measured = o.measured ~= false and project.measured or nil
+  local lines = measured and loudness.steps(measured, t0, t1) or {}
+  local shown = #lines > 0
+
   local x0 = o.margin + gutter()
   local plot_w = math.max(o.min_plot_w, o.width - o.margin - x0)
-  local width = math.ceil(x0 + plot_w + o.margin)
+  local width = math.ceil(x0 + plot_w + o.margin + (shown and axis.LUFS_GUTTER or 0))
   local x_of = timeline.scale(t0, t1, x0, x0 + plot_w)
   local top = project.title and 64 or 52
   local bottom = top + o.plot_h
@@ -90,6 +105,22 @@ function M.build(project, opts)
   end
 
   axis.draw(add, x0, plot_w, top, bottom)
+
+  -- Measured LUFS-S: one axis for the whole song (from every reading, not only those in
+  -- this figure), so a section's figure and the whole song's can be read against each
+  -- other. The dotted steps go under the RDL and the contour.
+  if shown then
+    local values = {}
+    for _, r in ipairs(measured) do values[#values + 1] = r.lufs end
+    local lo, hi, step = loudness.range(values)
+    local y_lufs = axis.draw_lufs(add, x0 + plot_w, top, bottom, lo, hi, step)
+    for _, line in ipairs(lines) do
+      local pts = {}
+      for _, corner in ipairs(line) do pts[#pts + 1] = x_of(corner[1]); pts[#pts + 1] = y_lufs(corner[2]) end
+      add({ kind = 'polyline', points = pts, stroke = palette.MUTED, stroke_width = 1.5, dash = M.MEASURED_DASH,
+            id = 'measured' })
+    end
+  end
 
   -- The RDL: dashed across the plot, under the contour so the contour stays readable
   -- where they meet.
@@ -156,8 +187,22 @@ function M.build(project, opts)
           anchor = 'end', baseline = 'middle' })
   end
 
+  -- What each line is, once there is more than the contour and the RDL to tell apart.
+  if shown then
+    local entries = { { name = 'Contour you drew: how loud the track feels', line = o.line_width, stroke = palette.INK } }
+    if rdl then entries[#entries + 1] = { name = 'RDL', line = 1.5, dash = { 6, 4 }, stroke = palette.INK } end
+    entries[#entries + 1] = { name = 'Measured: LUFS-S of the audio file in 3 s windows (right axis), '
+      .. 'before volume, fades and FX', line = 1.5, dash = M.MEASURED_DASH, stroke = palette.MUTED }
+    below = figure.key(add, entries, x0, below + 6)
+  elseif measured then
+    for _, line in ipairs(figure.wrap(M.MEASURED_NOTE, plot_w, 11)) do
+      add({ kind = 'text', x = x0, y = below, text = line, size = 11, italic = true, color = palette.MUTED })
+      below = below + 15
+    end
+  end
+
   return { width = width, height = math.ceil(below + o.margin), title = title, background = '#ffffff',
-           missing = {}, no_rdl = rdl == nil, shapes = out }
+           missing = {}, no_rdl = rdl == nil, no_measured = measured ~= nil and not shown, shapes = out }
 end
 
 -- Figures to export. opts.cover: 'song' (the usual one), 'sections' (one figure each) or

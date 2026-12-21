@@ -1,6 +1,6 @@
 # Spike: measured short-term LUFS without an extension
 
-Findings for Tate (bead `mix-hy9.3`, 2026-12-20) from `tests/lufs_spike.lua` run in a private REAPER 7.86/macOS-arm64 instance. Nothing here changes the tool yet.
+Findings for Tate (bead `mix-hy9.3`, 2026-12-20) from `tests/lufs_spike.lua` run in a private REAPER 7.86/macOS-arm64 instance. The overlay it proposes was built in `mix-hy9.12`: see `loudness.lua` and `model.read_measured`.
 
 ## Recommendation
 
@@ -127,6 +127,5 @@ It writes `tests/tmp/lufs_spike.txt` (git-ignored) and progress to `/tmp/lufs_pr
 
 ## Left to do
 
-- Implement the overlay under `mix-hy9.12` (helper, drawing, option, preview/export parity).
 - Check `CalculateNormalization` returns the same reading on Windows.
 - Re-run this spike if a later REAPER changes the return for silence or the short-range behaviour.

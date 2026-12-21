@@ -49,4 +49,21 @@ function M.draw(add, x, w, top, bottom)
   end
 end
 
+M.LUFS_GUTTER = 46 -- px right of the plot for a LUFS axis's labels
+
+-- A LUFS axis on the right of a plot, for the dynamic contour's measured-loudness overlay
+-- (loudness.lua): a muted line at x (the plot's right edge) from top to bottom, a tick and
+-- a label every `step` LU from lo to hi, and 'LUFS' above it. Returns the y mapper.
+function M.draw_lufs(add, x, top, bottom, lo, hi, step)
+  local function y_of(v) return bottom - (math.max(lo, math.min(hi, v)) - lo) / (hi - lo) * (bottom - top) end
+  add({ kind = 'line', x1 = x, y1 = top, x2 = x, y2 = bottom, stroke = palette.MUTED })
+  for v = lo, hi + 1e-6, step do
+    add({ kind = 'line', x1 = x, y1 = y_of(v), x2 = x + 5, y2 = y_of(v), stroke = palette.MUTED })
+    add({ kind = 'text', x = x + 8, y = y_of(v), text = ('%d'):format(math.floor(v + 0.5)), size = 10,
+          color = palette.MUTED, baseline = 'middle' })
+  end
+  add({ kind = 'text', x = x + 8, y = top - 5, text = 'LUFS', size = 11, weight = 'bold', baseline = 'bottom' })
+  return y_of
+end
+
 return M

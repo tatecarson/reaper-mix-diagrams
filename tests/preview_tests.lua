@@ -260,6 +260,8 @@ return function(test, bundle, fixtures)
       p.contour.points[i] = { time = pt[1], value = pt[2], shape = 0, tension = 0 }
     end
     p.rdl = 5
+    p.measured = {}
+    for i = 0, 40 do p.measured[#p.measured + 1] = { start = 3 * i, finish = 3 * i + 3, lufs = -30 + i / 4 } end
     for i, sec in ipairs(p.sections) do sec.number = i * 3 end -- region numbers, not positions
     return p
   end

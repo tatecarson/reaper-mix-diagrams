@@ -202,6 +202,10 @@ This figure is one line for how loud the whole track feels, not each source. On 
 3. Choose the **RDL** (reference dynamic level), the track's home level. **Clear** puts it back to **Not set**.
 4. Click the export button. This row also starts on **Whole song**.
 
+To compare what you heard with a measurement, tick **Show measured loudness (LUFS)** in step 4. Draw your contour by ear first. The figure then adds a dotted gray line of short-term loudness (LUFS-S), one reading for every 3 seconds, with its own scale on the right. The two scales are different, so compare the shapes: where each line rises, falls or stays level. A gap in the dotted line means silence, or less than 3 seconds of audio.
+
+REAPER measures the audio files on the tracks outside your ANALYSIS folder and skips muted tracks. It reads the file itself, so clip volume, fades, track faders and effects don't change the line. If there is nothing to measure, the figure says so.
+
 If you open this project on another computer, open the MUS 109 Mix Diagrams panel there once first. That installs the small effect the lane needs.
 
 ![Loudness tab, Whole track, with the four steps and the preview](images/panel-contour.png)

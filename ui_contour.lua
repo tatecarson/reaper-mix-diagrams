@@ -206,6 +206,15 @@ function M.new(r, ImGui, ctx, env)
     ImGui.Text(ctx, 'Dynamic contour')
     ImGui.TextDisabled(ctx, 'How loud the whole track feels over time, with the RDL as a dashed line.')
     local cover, from_i, to_i = h.cover_option(project, 'contour', 'song')
+    local changed, on = ImGui.Checkbox(ctx, 'Show measured loudness (LUFS)##contour_measured', model.measured_on(r, proj))
+    ImGui.SetItemTooltip(ctx, 'Adds a dotted line of the loudness REAPER measures in your audio file, every 3 seconds, to '
+      .. 'compare with what you drew. Draw your contour by ear first. It reads the file itself, so volume, fades and FX '
+      .. 'don\'t change it.')
+    if changed then
+      model.set_setting(r, proj, 'contour_measured', on and 'on' or 'off')
+      -- Reporting re-reads the project, which is when the audio gets measured.
+      env.report(true, on and 'The dynamic contour shows measured loudness.' or 'The dynamic contour leaves out measured loudness.')
+    end
     ImGui.TableNextColumn(ctx)
     ImGui.BeginDisabled(ctx, not (c and #c.points > 0))
     env.export_row(h.cover_button(project, cover) .. '##contour', cover == 'sections'
