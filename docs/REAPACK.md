@@ -61,7 +61,7 @@ Option 2 could keep today's exact path with `file="../mus109_dynamic_contour.jsf
 - By default each source URL is `https://github.com/tatecarson/reaper-mix-diagrams/raw/v<version>/<file>`: the release tag, so a release's files stay put. `tools/make_index.sh <base-url>` overrides the base, and `tools/reapack_trial.sh` passes `file://<checkout>` to install from the local checkout.
 - When releasing: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, run `tools/make_index.sh` with no arguments, commit `index.xml`, and push the tag `v<version>` before students update.
 
-Students follow step 4 of `docs/INSTALL.md`: **Extensions > ReaPack > Import repositories...** with `https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml`, then **Browse packages...**, filter `MUS109`, right-click **MUS 109 Mix Diagrams**, **Install**, **Apply**. Step 5 keeps the ZIP and Load ReaScript path as the fallback.
+Students follow step 4 of `docs/INSTALL.md`: **Extensions > ReaPack > Import repositories...** with `https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml`, then **Browse packages...**, filter `MUS109`, right-click **MUS 109 Mix Diagrams**, **Install v<version>**, **Apply**. Step 5 keeps the ZIP and Load ReaScript path as the fallback.
 
 Code changes that came with this:
 
@@ -85,10 +85,13 @@ On 2026-12-20 in REAPER 7.86/macOS-arm64 with ReaPack 1.2.6, every check passed:
 
 On 2026-12-21 the same trial passed over the internet: with `MIX_TRIAL_INDEX_URL` set to the PR branch's `index.xml` on `raw.githubusercontent.com`, ReaPack downloaded every file from tag `v0.0.1` on GitHub (the repository is public), and all 15 checks passed, including byte-identical files.
 
-Not exercised by the trial (they need hands):
+The trial itself uses ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with auto-install, not ReaPack's windows. On 2026-12-21 step 4 was clicked through by hand on macOS, in a private REAPER 7.86 with ReaPack 1.2.6 and the published `main` index:
 
-- Clicking through **Extensions > ReaPack > Import repositories...** and **Browse packages...** > right-click **Install** > **Apply** in an interactive REAPER. The trial used ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with auto-install.
-- Windows.
+- **Import repositories...** shows "Type or paste one or more repository index URLs (one per line):". After **OK**, it and the **Manage repositories** window behind it closed with no message; reopening **Manage repositories...** listed **MUS109** with the index URL.
+- **Browse packages...** listed **MUS 109 Mix Diagrams** (category Mix Diagrams, version 0.0.1, author Tate Carson); filter `MUS109` left that one row. The right-click menu item reads **Install v0.0.1**. **Apply** showed a **Transaction report**: "All done!", Installed (1), Errors (0). All 34 files landed in `Scripts/MUS109/Mix Diagrams/`.
+- The action list, filtered on `MUS109`, showed the three entry scripts and no modules. **Script: MUS109_Mix_Diagrams.lua** opened the panel (v0.0.1, ReaImGui 0.10.0.2) and copied the JSFX to `Effects/MUS109/`.
+
+Not yet tried by hand: Check Setup's Reinstall hint in a ReaPack install, **Synchronize packages**, and Windows.
 
 Tag `v0.0.1` is pushed. Once `index.xml` is merged to `main`, `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
 

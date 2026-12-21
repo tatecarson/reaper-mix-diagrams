@@ -79,8 +79,8 @@ This is the usual way to install the tool, and the way to get updates. ReaPack d
    https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml
    ```
 
-3. The **Manage repositories** list now includes **MUS109**. Click **OK** to close it.
-4. Choose **Extensions > ReaPack > Browse packages...**, type `MUS109` in the **Filter** box, right-click **MUS 109 Mix Diagrams** and choose **Install**, then click **Apply** at the bottom right. ReaPack downloads the tool and its files. Close the Browse packages window.
+3. The window closes without a message. To check that it worked, choose **Extensions > ReaPack > Manage repositories...**: the list includes **MUS109**. Click **OK** to close it.
+4. Choose **Extensions > ReaPack > Browse packages...**, type `MUS109` in the **Filter** box, right-click **MUS 109 Mix Diagrams** and choose **Install** followed by a version number (for example, Install v0.0.1), then click **Apply** at the bottom right. ReaPack downloads the tool and its files and shows a **Transaction report** that starts "All done!". Click **OK**, then close the Browse packages window.
 5. Choose **Actions > Show action list...**, type `MUS109` in the **Filter** box, select **Script: MUS109_Mix_Diagrams.lua** and click **Run**. The panel opens. You don't need a Load ReaScript step: ReaPack added the action.
 
 **Script: MUS109_Check_Setup.lua** is in the action list too; see "Check your setup" below. When Tate announces an update, choose **Extensions > ReaPack > Synchronize packages** to install it.
@@ -215,4 +215,4 @@ Checked on 2026-11-15 against:
 - The [REAPER ReaScript API](https://www.reaper.fm/sdk/reascript/reascripthelp.html), for the version strings in the "Found:" line.
 - Apple's [Safely open apps on your Mac](https://support.apple.com/en-us/102445) and [Mac computers with Apple silicon](https://support.apple.com/en-us/116943), and Microsoft's [32-bit and 64-bit Windows FAQ](https://support.microsoft.com/en-us/windows/experience/compatibility/32-bit-and-64-bit-windows-frequently-asked-questions).
 - REAPER 7.82 for macOS, for the menu names, and an existing ReaPack install of ReaImGui on a Mac, for the installed file locations.
-- 2026-12-20: ReaPack 1.2.6 on macOS and REAPER 7.86 for the ReaPack install path (step 4) and its file locations. `tools/reapack_trial.sh` trial-installed the package in a private REAPER; it also installed over the internet from GitHub on 2026-12-21. The Browse packages window's right-click Install and Windows were not tried by hand (see [REAPACK.md](REAPACK.md)).
+- 2026-12-20: ReaPack 1.2.6 on macOS and REAPER 7.86 for the ReaPack install path (step 4) and its file locations. `tools/reapack_trial.sh` trial-installed the package in a private REAPER; it also installed over the internet from GitHub on 2026-12-21. On 2026-12-21 step 4 was also clicked through by hand on macOS in a private REAPER: Import repositories, Browse packages > right-click Install v0.0.1 > Apply, and running the panel from the action list. Windows was not tried (see [REAPACK.md](REAPACK.md)).
