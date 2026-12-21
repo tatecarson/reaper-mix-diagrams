@@ -3,7 +3,7 @@
 <index version="1" name="MUS109">
   <category name="Mix Diagrams">
     <reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">
-      <version name="0.0.1" author="Tate Carson" time="2026-12-20T15:37:21Z">
+      <version name="0.0.1" author="Tate Carson" time="2026-12-21T02:52:33Z">
         <source main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.1/MUS109_Mix_Diagrams.lua</source>
         <source file="MUS109_Check_Setup.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.1/MUS109_Check_Setup.lua</source>
         <source file="MUS109_Export_All_Projects.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.1/MUS109_Export_All_Projects.lua</source>

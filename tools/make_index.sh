@@ -20,7 +20,8 @@ cd "$(dirname "$0")/.."
 version=$(sed -n "s/^local VERSION = '\(.*\)'.*/\1/p" MUS109_Mix_Diagrams.lua)
 [ -n "$version" ] || { echo "No VERSION found in MUS109_Mix_Diagrams.lua" >&2; exit 1; }
 base="${1:-https://github.com/tatecarson/reaper-mix-diagrams/raw/v$version}"
-time=$(git log -1 --format=%cd --date=format:%Y-%m-%dT%H:%M:%SZ -- '*.lua' '*.jsfx')
+# The last commit that changed a package file, in UTC. Top-level files only (tests don't ship).
+time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ -- ':(glob)*.lua' ':(glob)*.jsfx')
 
 # The scripts that go into the Action List. The package is named after the first.
 main="MUS109_Mix_Diagrams.lua MUS109_Check_Setup.lua MUS109_Export_All_Projects.lua"

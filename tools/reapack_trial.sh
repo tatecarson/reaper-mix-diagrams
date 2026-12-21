@@ -22,6 +22,10 @@
 # What it doesn't: the Browse packages window (right-click > Install > Apply), which
 # needs hands, and downloading over the internet.
 #
+# MIX_TRIAL_INDEX_URL=<url> installs from that index instead (for example the published
+# https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml), which
+# also exercises the downloads over the internet. The installed files are still compared
+# with the checkout, so check out the commit the index's tag points at.
 # MIX_TRIAL_KEEP=1 keeps the private folder and prints its path.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -51,10 +55,15 @@ fi
 # which stops scripts until someone clicks OK. Say "configured, no repositories".
 printf '[general]\nversion=4\n' > "$RES/reapack.ini"
 
-# The index, with every file downloaded from this checkout.
-"$HERE/make_index.sh" "file://$CHECKOUT" > "$RES/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
+# The index, with every file downloaded from this checkout, unless MIX_TRIAL_INDEX_URL names one.
+if [ -n "${MIX_TRIAL_INDEX_URL:-}" ]; then
+  URL="$MIX_TRIAL_INDEX_URL"
+else
+  "$HERE/make_index.sh" "file://$CHECKOUT" > "$RES/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
+  URL="file://$RES/index.xml"
+fi
 
-MIX_TRIAL_RES="$RES" MIX_TRIAL_URL="file://$RES/index.xml" MIX_TRIAL_OUT="$OUT" MIX_TRIAL_REPO="$CHECKOUT" \
+MIX_TRIAL_RES="$RES" MIX_TRIAL_URL="$URL" MIX_TRIAL_OUT="$OUT" MIX_TRIAL_REPO="$CHECKOUT" \
 MIX_TEST_QUIT=1 /Applications/REAPER.app/Contents/MacOS/REAPER \
   -cfgfile "$RES/reaper.ini" -newinst -nosplash -new "$HERE/reapack_trial.lua" >/dev/null 2>&1 &
 PID=$!

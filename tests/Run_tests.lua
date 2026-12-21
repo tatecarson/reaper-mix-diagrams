@@ -3385,6 +3385,9 @@ test('installed contour effect is kept when the script folder has no JSFX', func
   local r = fake({ GetResourcePath = function() return res end, GetOS = function() return real.GetOS() end })
   local path, fxdir = m.contour_fx_path(r)
   local jsfx = assert(read_file(bundle .. 'mus109_dynamic_contour.jsfx'))
+  -- A copy left by an earlier run would count as installed.
+  os.remove(path)
+  os.remove(dir .. 'mus109_dynamic_contour.jsfx')
 
   -- No JSFX anywhere: say which file is missing.
   local ok, err = m.install_contour_fx(r)
@@ -3402,6 +3405,7 @@ test('installed contour effect is kept when the script folder has no JSFX', func
   ok, err = m.install_contour_fx(r)
   assert(ok and read_file(path) == jsfx, tostring(err))
   os.remove(dir .. 'mus109_dynamic_contour.jsfx')
+  os.remove(path)
   for _, name in ipairs({ 'model.lua', 'attrs.lua', 'contour.lua' }) do os.remove(dir .. name) end
 end)
 
