@@ -93,11 +93,11 @@ The trial itself uses ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with 
 
 Not yet tried by hand: Check Setup's Reinstall hint in a ReaPack install, **Synchronize packages**, and Windows.
 
-Tag `v0.0.1` is pushed. Once `index.xml` is merged to `main`, `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
+Tags `v0.0.1` and `v0.0.2` are pushed. `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
 
 ## Releasing an update
 
-ReaPack offers an update only when the version changes. For each release: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, commit, run `tools/make_index.sh > index.xml`, commit, merge to `main`, then push tag `v<version>` at that commit. A fix merged without these steps never reaches ReaPack users, and an index whose tag isn't pushed fails to download.
+ReaPack offers an update only when the version changes. For each release: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, commit, run `tools/make_index.sh > index.xml`, commit, merge to `main`, then push tag `v<version>` at that commit. Push the tag before the merge when a release adds a file: `main`'s index is live at once, and a tag without the file breaks every new install. Never add a file to the index under a version that is already tagged. A fix merged without these steps never reaches ReaPack users, and an index whose tag isn't pushed fails to download.
 
 ## Sources
 

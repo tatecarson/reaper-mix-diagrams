@@ -1,8 +1,8 @@
--- MUS 109 Mix Diagrams 0.0.1. Load this file through Actions > New action > Load ReaScript.
+-- MUS 109 Mix Diagrams 0.0.2. Load this file through Actions > New action > Load ReaScript.
 -- Requires REAPER 7 and the ReaImGui extension (installed through ReaPack).
 local r = reaper
 local TITLE = 'MUS 109 Mix Diagrams'
-local VERSION = '0.0.1'
+local VERSION = '0.0.2'
 local dir = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local setup = dofile(dir .. 'setup_check.lua')
 -- Tests set MIX_DIAGRAMS_SMOKE = {frames = n, done = function(report) end} to run n frames and stop.

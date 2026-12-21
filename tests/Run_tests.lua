@@ -2085,10 +2085,14 @@ test('measured loudness places 3 s windows on the song and in the file', functio
   assert(not loudness.source_start({ start = 2, finish = 11, offset = 0, rate = 1, length = 14 }, w[1]), 'a partly covered window')
   -- At double speed a window plays 6 s of the file: the middle 3 s stand for it.
   assert(loudness.source_start({ start = 1, finish = 11, offset = 0, rate = 2, length = 30 }, w[1]) == 1.5)
+  assert(not loudness.source_start({ start = 0, finish = 3, offset = 0, rate = 2, length = 5 }, { start = 0, finish = 3 }),
+    'a sped-up window that plays past the file has no reading')
   -- A split item is one piece again; a moved piece or another file is not.
   local a, b = { start = 0, finish = 4, offset = 2, rate = 1, key = 'a' }, { start = 4, finish = 9, offset = 6, rate = 1, key = 'a' }
   local merged = loudness.merge({ b, a })
   assert(#merged == 1 and merged[1].start == 0 and merged[1].finish == 9 and a.finish == 4, 'joined on copies')
+  merged = loudness.merge({ a, { start = 1, finish = 2, offset = 0, rate = 1, key = 'other' }, b })
+  assert(#merged == 2 and merged[1].finish == 9, 'joined across another file\'s item')
   b.offset = 7
   assert(#loudness.merge({ a, b }) == 2)
   b.offset, b.key = 6, 'b'

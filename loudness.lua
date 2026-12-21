@@ -48,10 +48,14 @@ function M.merge(items)
   table.sort(sorted, function(a, b) return a.start < b.start end)
   local function anchor(m) return m.offset - m.start * m.rate end -- source time at project time 0
   for _, m in ipairs(sorted) do
-    local last = out[#out]
-    if last and m.key and m.key == last.key and m.rate == last.rate and m.start <= last.finish + 1e-4
-      and math.abs(anchor(m) - anchor(last)) < 1e-3 then
-      last.finish = math.max(last.finish, m.finish)
+    -- Look through every piece so far: another file's item can start between two of them.
+    local piece
+    for _, p in ipairs(out) do
+      if m.key and m.key == p.key and m.rate == p.rate and m.start <= p.finish + 1e-4
+        and math.abs(anchor(m) - anchor(p)) < 1e-3 then piece = p end
+    end
+    if piece then
+      piece.finish = math.max(piece.finish, m.finish)
     else
       local copy = {}
       for k, v in pairs(m) do copy[k] = v end
@@ -68,7 +72,9 @@ end
 function M.source_start(m, w)
   local eps = 1e-6
   if m.start > w.start + eps or m.finish < w.finish - eps then return nil end
-  local middle = m.offset + ((w.start + w.finish) / 2 - m.start) * m.rate
+  local first, last = m.offset + (w.start - m.start) * m.rate, m.offset + (w.finish - m.start) * m.rate
+  if first < -eps or last > m.length + eps then return nil end
+  local middle = (first + last) / 2
   local from = middle - M.WINDOW / 2
   if from < -eps or from + M.WINDOW > m.length + eps then return nil end
   return math.max(0, from)
