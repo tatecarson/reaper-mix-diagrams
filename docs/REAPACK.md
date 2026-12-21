@@ -83,13 +83,18 @@ On 2026-12-20 in REAPER 7.86/macOS-arm64 with ReaPack 1.2.6, every check passed:
 - Making a contour track copied the JSFX into `Effects/MUS109/` and the track saved `JS:MUS109/mus109_dynamic_contour.jsfx`; REAPER loaded the effect by name.
 - The panel opened from the installed folder for 20 frames.
 
-Not exercised by the trial (they need hands or the public internet):
+On 2026-12-21 the same trial passed over the internet: with `MIX_TRIAL_INDEX_URL` set to the PR branch's `index.xml` on `raw.githubusercontent.com`, ReaPack downloaded every file from tag `v0.0.1` on GitHub (the repository is public), and all 15 checks passed, including byte-identical files.
+
+Not exercised by the trial (they need hands):
 
 - Clicking through **Extensions > ReaPack > Import repositories...** and **Browse packages...** > right-click **Install** > **Apply** in an interactive REAPER. The trial used ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with auto-install.
-- Downloading `index.xml` and the files over the internet from `raw.githubusercontent.com` / GitHub after the repository is made public and the `v0.0.1` tag is pushed.
 - Windows.
 
-Before students are told to use step 4, make the repository public, merge `index.xml`, push tag `v0.0.1` at the release commit, and run the GUI import/install once (and on Windows if possible).
+Tag `v0.0.1` is pushed. Once `index.xml` is merged to `main`, `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
+
+## Releasing an update
+
+ReaPack offers an update only when the version changes. For each release: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, commit, run `tools/make_index.sh > index.xml`, commit, merge to `main`, then push tag `v<version>` at that commit. A fix merged without these steps never reaches ReaPack users, and an index whose tag isn't pushed fails to download.
 
 ## Sources
 
