@@ -154,3 +154,7 @@ What it does:
 ## For developers
 
 See [PLAN.md](PLAN.md) and [CLAUDE.md](CLAUDE.md). Tests run inside REAPER. `tools/make_release.sh` builds the release ZIP into `dist/`.
+
+## License
+
+This project's own code and documentation are under the [MIT License](LICENSE). The license does not cover third-party material, such as ReaImGui (LGPL-3.0), Moylan's figures or the songs analyzed.

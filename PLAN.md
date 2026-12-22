@@ -16,6 +16,8 @@ A REAPER script for MUS 109 (Musicianship II). Students annotate a finished ster
   - Windows needs its own test pass before release (paths, export folder, HiDPI).
   - ReaPack published: `index.xml` and ReaPack install steps are in place (docs/INSTALL.md step 4, docs/REAPACK.md), trial-installed in a private REAPER. Remaining: make the repo public, push tag `v0.0.1`, and try the Browse packages window by hand. The contour JSFX ships inside the script's package as a plain file; see [docs/REAPACK.md](docs/REAPACK.md).
   - Custom canvases (stereo arc, frequency axis, diagram preview) use the ImGui draw list and `InvisibleButton` for drag handling.
+- **Distance scale** (Tate, 2026-12-22): keep the 5-row scale (1 near to 5 far), not free vertical placement.
+- **License** (Tate, 2026-12-22): MIT, see [LICENSE](LICENSE).
 
 ## Course references
 
@@ -76,7 +78,3 @@ Layouts emit a neutral shape list (rect, line, text, polygon). Each output forma
 - **P2, before the week 8 space lectures:** holistic environment, stereo location graph, HTML/PNG report.
 - **P3, by week 12 (loudness):** dynamic contour, RDL, optional measured short-term LUFS overlay.
 - **P4:** instructor regeneration mode.
-
-## Open questions
-
-- Default distance scale: 5 rows, or free vertical placement as in the Waxahatchee drawing.
