@@ -8,7 +8,8 @@
 -- batch at a dialog. The copy is opened as a project template, so the tab is untitled,
 -- nothing is ever saved, and it stays out of REAPER's Recent projects (which holds 50; a
 -- class would push out the instructor's own). The figures go next to the original file,
--- and the copy is deleted.
+-- and the copy is deleted. The dynamic contour is the one diagram stored in an effect: its
+-- points are read from the text of the student's file, so its effect needn't be installed.
 local here = debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 local model = dofile(here .. 'model.lua')
 local export = dofile(here .. 'export.lua')
@@ -89,23 +90,33 @@ function M.find_projects(r, root)
 end
 
 -- The project file text without the chunks in STRIP. Also returns whether every chunk
--- closes, which a truncated file fails.
+-- closes, which a truncated file fails, and the FX chains taken off the tracks: chains[n] is
+-- the text of track n's (1 = the first track), nil if it has none.
 function M.strip(text)
   local out, depth, skip_from = {}, 0, nil
-  for line in text:gmatch('[^\n]*\n?') do
+  local chains, tracks, chain_at = {}, 0, nil
+  for at, line, after in text:gmatch('()([^\n]*\n?)()') do
     local body = line:match('^%s*(.-)%s*$')
     local opens = body:sub(1, 1) == '<'
     if opens then
       depth = depth + 1
-      if not skip_from and STRIP[body:match('^<([%w_]+)') or ''] then skip_from = depth end
+      local kind = body:match('^<([%w_]+)') or ''
+      if not skip_from and STRIP[kind] then
+        skip_from = depth
+        if kind == 'FXCHAIN' and depth == 3 then chain_at = at end -- project > track > chain
+      end
+      if not skip_from and kind == 'TRACK' and depth == 2 then tracks = tracks + 1 end
     end
     if not skip_from then out[#out + 1] = line end
     if body == '>' then
-      if skip_from == depth then skip_from = nil end
+      if skip_from == depth then
+        if chain_at then chains[tracks], chain_at = text:sub(chain_at, after - 1), nil end
+        skip_from = nil
+      end
       depth = depth - 1
     end
   end
-  return table.concat(out), depth == 0
+  return table.concat(out), depth == 0, chains
 end
 
 local function read_file(path)
@@ -229,11 +240,18 @@ local function export_one(r, item, base)
   local text, rerr = read_file(item.path)
   if not text then return fail('could not read the file: ' .. tostring(rerr)) end
   if not text:gsub('^\239\187\191', ''):match('^%s*<REAPER_PROJECT') then return fail('this is not a REAPER project file') end
-  local stripped, whole = M.strip(text)
+  local stripped, whole, chains = M.strip(text)
   if not whole then return fail('the project file is damaged or incomplete') end
 
   -- An untitled project has no name; the diagrams' title falls back to the file's.
-  local named = setmetatable({ GetProjectName = function() return item.file end }, { __index = r })
+  -- model.read_contour finds no effect on the copy's contour track, so it looks for the
+  -- drawn points in the track's chunk: give it the FX chain the student's file has there.
+  local named = setmetatable({
+    GetProjectName = function() return item.file end,
+    GetTrackStateChunk = function(tr)
+      return true, chains[math.floor(r.GetMediaTrackInfo_Value(tr, 'IP_TRACKNUMBER'))] or ''
+    end,
+  }, { __index = r })
   local done, err, stop = with_project_copy(r, stripped, item.file, function(proj)
     out.notes = analysis_notes(model.read(named, proj))
     local dir, name = M.output_dir(r, item.folder, base)

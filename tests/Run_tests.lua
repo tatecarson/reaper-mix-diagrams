@@ -3681,6 +3681,24 @@ in_scratch_project('measured loudness reads the song outside ANALYSIS, and its p
   model.set_setting(r, proj, 'contour_cover', 'song')
   assert(actions.export_all(r, proj, { dir = dir, measured = false }))
   assert(file_text(dir .. sep .. 'Dynamic contour - whole song.svg') == plain)
+  -- The same through the batch itself, which also tells the grader about it. The copy keeps
+  -- the project's file name, because the figure's title falls back to it.
+  local batch = dofile(bundle .. 'batch_export.lua')
+  local root = tmpdir .. 'measured-batch-' .. os.time()
+  r.RecursiveCreateDirectory(root, 0)
+  r.Main_SaveProjectEx(proj, root .. sep .. r.GetProjectName(proj, ''), 0)
+  local function batch_notes()
+    local report = batch.run(r, root)
+    assert(#report.projects == 1 and report.projects[1].ok, batch.report_text(report))
+    assert(file_text(root .. sep .. 'Diagrams' .. sep .. 'Dynamic contour - whole song.svg') == plain,
+      'the batch\'s contour differs from the project\'s own without the overlay')
+    return file_text(report.summary)
+  end
+  assert(batch_notes():find('Note: The student turned on measured loudness (LUFS)', 1, true))
+  model.set_setting(r, proj, 'contour_measured', 'off')
+  r.Main_SaveProjectEx(proj, root .. sep .. r.GetProjectName(proj, ''), 0)
+  assert(not batch_notes():find('measured loudness', 1, true), 'a note about an overlay that is off')
+  model.set_setting(r, proj, 'contour_measured', 'on')
 
   -- No audio at all still exports, and says so.
   r.SetMediaTrackInfo_Value(song, 'B_MUTE', 1)
@@ -4122,9 +4140,10 @@ test('batch export strips audio and FX from the copy it opens', function()
     '      <VST "VST: x" x.dll', '        AAAA', '      >', '    >', '    <ITEM', '      POSITION 0',
     '      <SOURCE SECTION', '        <SOURCE WAVE', '          FILE "song.wav"', '        >', '      >',
     '      <EXT', '        mus109_pan_l -5', '      >', '    >', '  >', '>', '' }, '\r\n')
-  local out, whole = batch.strip(rpp)
+  local out, whole, chains = batch.strip(rpp)
   assert(whole and not out:find('SOURCE') and not out:find('FXCHAIN') and not out:find('VST') and not out:find('song.wav'), out)
   assert(out:find('mus109_pan_l -5\r\n', 1, true) and out:find('NAME Mix', 1, true) and out:find('<ITEM', 1, true), out)
+  assert(#chains == 1 and chains[1]:match('^%s*<FXCHAIN\r\n.*AAAA.*>\r\n$') and not chains[1]:find('ITEM', 1, true), 'the FX chain taken out')
   local _, opens = out:gsub('\n%s*<', '')
   local _, closes = out:gsub('\n%s*>\r', '')
   assert(closes == opens + 1, 'chunks left unbalanced')
@@ -4294,6 +4313,69 @@ test('batch export regenerates every submission without touching the students\' 
   assert(marked == 2, 'the copies were not marked as changed: ' .. marked)
   assert(not report.stopped and report.projects[1].ok and report.projects[2].ok, report.stopped)
   assert(open_tabs() == tabs and real.EnumProjects(-1) == current, 'tabs not restored after changed copies')
+end)
+
+-- The batch takes every effect out of the copy it opens, the contour's too, and reads the
+-- drawn points from the student's file.
+test('batch export draws the dynamic contour, with or without its effect installed', function()
+  local sep = export.sep(real)
+  local root = tmpdir .. 'batch-contour-' .. os.time()
+  local proj, before = open_scratch('contour-student')
+  local _, path = real.EnumProjects(-1)
+  local ok, err = pcall(function()
+    model.add_source(real, proj, 'Vocals')
+    model.add_section(real, proj, 'Intro', 0, 20)
+    model.add_section(real, proj, 'Verse', 20, 40)
+    assert(actions.create_contour(real, proj))
+    local tr = model.contour_track(real, proj)
+    local env = real.GetFXEnvelope(tr, model.contour_fx(real, tr), 0, false)
+    add_points(env, { { 7.123456, 3.3 }, { 15, 8, contour.SHAPE.square }, { 25, 5, contour.SHAPE.bezier }, { 38, 10 } })
+    assert(actions.set_rdl(real, proj, 5))
+    -- A second copy of the effect on the track isn't the contour.
+    local extra = real.TrackFX_AddByName(tr, contour.FX_NAME, false, -1)
+    add_points(real.GetFXEnvelope(tr, extra, 0, true), { { 30, 1 } })
+    model.set_setting(real, proj, 'title', 'Fire')
+    local done, msg = actions.export_all(real, proj, { dir = root .. sep .. 'reference' })
+    assert(done, msg)
+  end)
+  local close_err = close_scratch(proj, before)
+  assert(ok, err)
+  assert(not close_err, close_err)
+  local rpp = file_text(path)
+  local want = file_text(root .. sep .. 'reference' .. sep .. 'Dynamic contour - whole song.svg')
+  assert(want, 'no reference figure')
+
+  local students = {
+    Ana = rpp,
+    -- This computer has no effect by that name, so opening it would stop at a dialog.
+    Ben = (rpp:gsub('MUS109/mus109_dynamic_contour', 'MUS109/not-installed/mus109_dynamic_contour')),
+    Cy = (rpp:gsub('\r?\n', '\r\n')),
+  }
+  assert(students.Ben ~= rpp, 'the effect\'s path was not found in the project')
+  for name, text in pairs(students) do
+    real.RecursiveCreateDirectory(root .. sep .. 'class' .. sep .. name, 0)
+    write_bytes(root .. sep .. 'class' .. sep .. name .. sep .. 'Fire.rpp', text)
+  end
+  local opened = 0
+  local report = batch.run(fake({ Main_openProject = function(name)
+    local text = file_text((name:gsub('^noprompt:template:', ''))) or ''
+    if text:find('<TRACK', 1, true) then
+      opened = opened + 1
+      for _, chunk in ipairs({ '<FXCHAIN', '<JS', '<VST', '<SOURCE' }) do
+        assert(not text:find(chunk, 1, true), 'the copy REAPER opens still has ' .. chunk)
+      end
+    end
+    real.Main_openProject(name)
+  end }), root .. sep .. 'class')
+  local summary = file_text(report.summary) or ''
+  assert(opened == 3 and #report.projects == 3 and not report.stopped, summary)
+  for name, text in pairs(students) do
+    local folder = root .. sep .. 'class' .. sep .. name .. sep
+    assert(file_text(folder .. 'Diagrams' .. sep .. 'Dynamic contour - whole song.svg') == want,
+      name .. ': the contour is missing or differs from the project\'s own export\n' .. summary)
+    assert(file_text(folder .. 'Fire.rpp') == text, name .. '\'s project was changed')
+  end
+  assert(select(2, summary:gsub('Dynamic contour: 1\n', '')) == 3, summary)
 end)
 
 test('batch export reports a locked Diagrams folder once and leaves the lock', function()
