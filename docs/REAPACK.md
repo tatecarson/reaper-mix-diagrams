@@ -72,7 +72,7 @@ Code changes that came with this:
 
 ## Trial install (2026-12-20)
 
-`tools/reapack_trial.sh` starts a private REAPER (`-newinst -cfgfile`, like `tests/run_isolated.sh`, but with its own empty `Scripts` and `Effects` folders and ReaPack's config and registry inside the temp resource folder), builds an index for the checkout with `tools/make_index.sh "file://$CHECKOUT"`, and runs `tools/reapack_trial.lua`. The driver adds that index as repository `MUS109` with `ReaPack_AddSetRepository('MUS109', URL, true, 1)` and calls `ReaPack_ProcessQueue(true)` so ReaPack synchronizes and installs with auto-install on.
+(Since 2026-12-21 the trial runs in the headless test VM on the Samples drive; the 2026-12-20 results below are from a private REAPER on the Mac, and all 15 checks also pass in the VM, from the checkout and from the published index.) `tools/reapack_trial.sh` starts a REAPER of its own (`-newinst -cfgfile`, with its own empty `Scripts` and `Effects` folders and ReaPack's config and registry inside the temp resource folder), builds an index for the checkout with `tools/make_index.sh "file://$CHECKOUT"`, and runs `tools/reapack_trial.lua`. The driver adds that index as repository `MUS109` with `ReaPack_AddSetRepository('MUS109', URL, true, 1)` and calls `ReaPack_ProcessQueue(true)` so ReaPack synchronizes and installs with auto-install on.
 
 On 2026-12-20 in REAPER 7.86/macOS-arm64 with ReaPack 1.2.6, every check passed:
 

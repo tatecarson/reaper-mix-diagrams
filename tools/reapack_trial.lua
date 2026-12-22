@@ -1,5 +1,5 @@
 -- MUS 109 Mix Diagrams: ReaPack trial install. Started only by tools/reapack_trial.sh,
--- in a private REAPER instance whose resource folder is a temp folder. It adds this
+-- in the test VM's REAPER, whose resource folder is a temp folder. It adds this
 -- checkout as a ReaPack repository through ReaPack's ReaScript API, lets ReaPack install
 -- the package, then checks what students depend on:
 --   1. every file of the package lands together in Scripts/MUS109/Mix Diagrams/, byte for
@@ -10,7 +10,7 @@
 --   5. making a contour track installs the effect into Effects/MUS109/ under the name
 --      saved projects use (JS:MUS109/mus109_dynamic_contour.jsfx);
 --   6. the panel opens from the installed folder.
--- It writes PASS/FAIL/INFO lines to MIX_TRIAL_OUT and quits REAPER. Nothing here may
+-- It writes PASS/FAIL/INFO lines to MIX_TRIAL_OUT, then MIX_TRIAL_DONE if set, and quits REAPER. Nothing here may
 -- raise inside a deferred callback (REAPER would show a blocking error dialog), so every
 -- step runs under pcall and a failure ends the trial.
 --
@@ -87,6 +87,8 @@ end
 
 local function finish()
   flush()
+  local done = os.getenv('MIX_TRIAL_DONE') and io.open(os.getenv('MIX_TRIAL_DONE'), 'w')
+  if done then done:close() end
   local i, dirty = 0, false
   while r.EnumProjects(i) do
     if r.IsProjectDirty(r.EnumProjects(i)) ~= 0 then dirty = true end
