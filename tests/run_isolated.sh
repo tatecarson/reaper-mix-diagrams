@@ -97,24 +97,32 @@ MIX_TEST_QUIT=1 "$VM" run "$JOB" checkout/tests/Run_tests.lua checkout/tests/res
 status=$?
 echo "The VM run took $(( $(date +%s) - started )) s." >&2
 
+# The job folder has the only copy until everything is back in the checkout.
+bring_back() {
+  "$@" && return
+  echo "Could not copy the results into $CHECKOUT. They are in the job folder: $JOB"
+  exit 1
+}
 if [ -d "$JOB/checkout/tests/tmp" ]; then
-  mkdir -p "$CHECKOUT/tests/tmp"
-  rsync -a "$JOB/checkout/tests/tmp/" "$CHECKOUT/tests/tmp/"
+  bring_back mkdir -p "$CHECKOUT/tests/tmp"
+  bring_back rsync -a "$JOB/checkout/tests/tmp/" "$CHECKOUT/tests/tmp/"
 fi
 if [ -f "$JOB/shots/panel.png" ]; then
-  mkdir -p "$CHECKOUT/tests/tmp"
-  cp -f "$JOB/shots/panel.png" "$CHECKOUT/tests/tmp/vm-screenshot.png"
+  bring_back mkdir -p "$CHECKOUT/tests/tmp"
+  bring_back cp -f "$JOB/shots/panel.png" "$CHECKOUT/tests/tmp/vm-screenshot.png"
   echo "Screenshot of the guest screen: $CHECKOUT/tests/tmp/vm-screenshot.png" >&2
 fi
 if [ -f "$JOB/checkout/tests/results.txt" ]; then
-  cp -f "$JOB/checkout/tests/results.txt" "$CHECKOUT/tests/results.txt"
+  bring_back cp -f "$JOB/checkout/tests/results.txt" "$CHECKOUT/tests/results.txt"
   cat "$CHECKOUT/tests/results.txt"
-  [ "${MIX_VM_KEEP:-0}" = 1 ] && echo "Job folder kept: $JOB" >&2 || rm -rf "$JOB"
-  exit 0
 fi
-if [ "$status" -eq 0 ]; then
+if [ "$status" -ne 0 ]; then
+  echo "The VM run failed or timed out (exit $status), so any results are incomplete. Logs are in the job folder: $JOB"
+  exit 1
+fi
+if [ ! -f "$JOB/checkout/tests/results.txt" ]; then
   echo "NO RESULTS: the VM run ended without writing tests/results.txt. Job folder: $JOB"
-else
-  echo "NO RESULTS: the VM run failed or timed out (exit $status). Logs are in the job folder: $JOB"
+  exit 1
 fi
-exit 1
+if [ "${MIX_VM_KEEP:-0}" = 1 ]; then echo "Job folder kept: $JOB" >&2; else rm -rf "$JOB"; fi
+exit 0

@@ -29,11 +29,11 @@ local function join(...)
 end
 local INSTALLED = join(RES, 'Scripts', 'MUS109', 'Mix Diagrams') .. sep
 local lines, failures = {}, 0
-local function flush()
+local function flush() -- true when all of it was written
   local f = io.open(OUT, 'w')
-  if not f then return end
-  f:write(table.concat(lines, '\n'), '\n')
-  f:close()
+  if not f then return false end
+  local wrote = f:write(table.concat(lines, '\n'), '\n')
+  return f:close() and wrote ~= nil
 end
 -- Written as it happens, so a REAPER that stalls or is killed still leaves a record.
 local function say(s) lines[#lines + 1] = s flush() end
@@ -86,8 +86,8 @@ local function open_scratch()
 end
 
 local function finish()
-  flush()
-  local done = os.getenv('MIX_TRIAL_DONE') and io.open(os.getenv('MIX_TRIAL_DONE'), 'w')
+  -- No marker after a failed write: the runner then reports a failed run, not a cut-off pass.
+  local done = flush() and os.getenv('MIX_TRIAL_DONE') and io.open(os.getenv('MIX_TRIAL_DONE'), 'w')
   if done then done:close() end
   local i, dirty = 0, false
   while r.EnumProjects(i) do

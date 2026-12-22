@@ -30,6 +30,11 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 CHECKOUT="${1:-$HERE/..}"
 CHECKOUT="$(cd "$CHECKOUT" && pwd -P)"
 SRC="$HOME/Library/Application Support/REAPER"
+# The index lists the files of the checkout it is in, so it comes from the one on trial.
+if [ -z "${MIX_TRIAL_INDEX_URL:-}" ] && [ ! -x "$CHECKOUT/tools/make_index.sh" ]; then
+  echo "$CHECKOUT has no tools/make_index.sh, so its index can't be built. Nothing ran." >&2
+  exit 1
+fi
 
 # A ReaPack with no configuration shows its "Manage repositories" window on first run,
 # which stops scripts until someone clicks OK. Say "configured, no repositories".
@@ -72,7 +77,7 @@ run_on_host() {
   if [ -n "${MIX_TRIAL_INDEX_URL:-}" ]; then
     URL="$MIX_TRIAL_INDEX_URL"
   else
-    "$HERE/make_index.sh" "file://$CHECKOUT" > "$RES/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
+    "$CHECKOUT/tools/make_index.sh" "file://$CHECKOUT" > "$RES/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
     URL="file://$RES/index.xml"
   fi
 
@@ -117,7 +122,7 @@ if [ -n "${MIX_TRIAL_INDEX_URL:-}" ]; then
 else
   # %20: the guest's folder has spaces, and these are URLs.
   base='file:///Volumes/My%20Shared%20Files/job'
-  "$HERE/make_index.sh" "$base/checkout" > "$JOB/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
+  "$CHECKOUT/tools/make_index.sh" "$base/checkout" > "$JOB/index.xml" || { echo "Could not build index.xml" >&2; exit 1; }
   URL="$base/index.xml"
   internet=
 fi
