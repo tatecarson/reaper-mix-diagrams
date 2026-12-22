@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the student download, dist/MUS109-Mix-Diagrams-<version>.zip, from the last
 # commit. It packs the script's .lua files, the dynamic contour's JSFX, the README,
-# CHANGELOG, guides and demo project. Tests, tools and beads files are left out. ReaImGui (and its imgui.lua shim)
+# LICENSE, CHANGELOG, guides and demo project. Tests, tools and beads files are left out. ReaImGui (and its imgui.lua shim)
 # is not bundled: docs/INSTALL.md installs it with ReaPack or tells where to get it.
 set -eu
 
@@ -18,7 +18,7 @@ mkdir -p dist
 zip="dist/MUS109-Mix-Diagrams-$version.zip"
 rm -f "$zip"
 git archive --format=zip --prefix="MUS109 Mix Diagrams/" -o "$zip" HEAD -- \
-  ':(glob)*.lua' ':(glob)*.jsfx' README.md CHANGELOG.md docs 'demo/Fire demo.rpp'
+  ':(glob)*.lua' ':(glob)*.jsfx' README.md LICENSE CHANGELOG.md docs 'demo/Fire demo.rpp'
 
 echo "Built $zip"
 unzip -l "$zip"
