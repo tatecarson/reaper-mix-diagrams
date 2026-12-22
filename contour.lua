@@ -45,12 +45,13 @@ end
 -- Envelope points of our JSFX's Dynamic level envelope, read from a track state chunk:
 -- {{time, value, shape, tension}, ...} in time order. For when REAPER can't load the
 -- JSFX (opened on a computer that doesn't have it), so the API can't reach the envelope;
--- REAPER still keeps it in the chunk. Returns nil when the chunk has no such FX.
+-- REAPER still keeps it in the chunk. The batch export reads a student's file this way too.
+-- Only the first such FX counts, as in model.contour_fx. Returns nil when there is none.
 function M.parse_chunk(chunk)
   local found, ours, env, points = false, false, false, {}
   for line in (chunk or ''):gmatch('[^\r\n]+') do
     if line:match('^%s*<JS') then
-      ours = M.is_our_fx(line)
+      ours = not found and M.is_our_fx(line)
       found = found or ours
     elseif line:match('^%s*BYPASS') or line:match('^%s*<VST') or line:match('^%s*<AU') or line:match('^%s*<CLAP') then
       ours = false -- the next FX in the chain starts

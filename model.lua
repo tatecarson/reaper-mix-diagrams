@@ -593,7 +593,8 @@ end
 
 -- The contour as drawn: {track, points = {{time, value, shape, tension}}, fx} or nil
 -- when there is no DYNAMIC CONTOUR track. fx: 'ok', 'offline' (REAPER couldn't load the
--- JSFX; points come from the saved chunk) or 'none' (the effect was removed).
+-- JSFX, or the batch export took it out; points come from the saved chunk) or 'none' (the
+-- effect was removed).
 function M.read_contour(r, proj)
   local tr = M.contour_track(r, proj)
   if not tr then return nil end
