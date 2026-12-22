@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.3 (2026-12-22)
+
+- Dynamic contour: **Show measured loudness (LUFS)** measures again when you replace the audio file with a new mix of the same name. Before, the dotted line could keep showing the old mix's loudness. With the panel open, the line updates a few seconds after the new file is saved.
+- For instructors: `MUS109_Export_All_Projects.lua` now exports the dynamic contours students drew. Before, it skipped every one. The contour's effect doesn't need to be installed on the instructor's computer.
+- The tool now has an MIT license.
+
 ## 0.0.2 (2026-12-21)
 
 - Dynamic contour: **Show measured loudness (LUFS)** adds a dotted line of the audio file's short-term loudness (LUFS-S, one reading every 3 seconds) with its own scale, to compare with what you drew. Off by default.

@@ -80,7 +80,7 @@ This is the usual way to install the tool, and the way to get updates. ReaPack d
    ```
 
 3. The window closes without a message. To check that it worked, choose **Extensions > ReaPack > Manage repositories...**: the list includes **MUS109**. Click **OK** to close it.
-4. Choose **Extensions > ReaPack > Browse packages...**, type `MUS109` in the **Filter** box, right-click **MUS 109 Mix Diagrams** and choose **Install** followed by a version number (for example, Install v0.0.2), then click **Apply** at the bottom right. ReaPack downloads the tool and its files and shows a **Transaction report** that starts "All done!". Click **OK**, then close the Browse packages window.
+4. Choose **Extensions > ReaPack > Browse packages...**, type `MUS109` in the **Filter** box, right-click **MUS 109 Mix Diagrams** and choose **Install** followed by a version number (for example, Install v0.0.3), then click **Apply** at the bottom right. ReaPack downloads the tool and its files and shows a **Transaction report** that starts "All done!". Click **OK**, then close the Browse packages window.
 5. Choose **Actions > Show action list...**, type `MUS109` in the **Filter** box, select **Script: MUS109_Mix_Diagrams.lua** and click **Run**. The panel opens. You don't need a Load ReaScript step: ReaPack added the action.
 
 **Script: MUS109_Check_Setup.lua** is in the action list too; see "Check your setup" below. When Tate announces an update, choose **Extensions > ReaPack > Synchronize packages** to install it.
