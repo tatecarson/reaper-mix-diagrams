@@ -3707,6 +3707,77 @@ in_scratch_project('measured loudness reads the song outside ANALYSIS, and its p
   assert(#model.read_measured(fake({}, { '^CalculateNormalization$' }), proj) == 0, 'a REAPER without the function')
 end)
 
+in_scratch_project('measured loudness reads a song replaced in place, and retries a failed call', function(proj)
+  local r = real
+  local wav = ('%sreplaced-%d.wav'):format(tmpdir, os.time())
+  local function level(db) return function() return db end end
+  -- The two ways a file gets replaced: written over, or a new file renamed onto it.
+  local function write_over(db) write_tone(wav, 12, level(db)) end
+  local function rename_over(db)
+    write_tone(wav .. '.new', 12, level(db))
+    assert(os.rename(wav .. '.new', wav))
+  end
+  write_over(-20)
+  r.InsertTrackAtIndex(0, true)
+  local item = r.AddMediaItemToTrack(r.GetTrack(proj, 0))
+  r.SetMediaItemTake_Source(r.AddTakeToMediaItem(item), r.PCM_Source_CreateFromFile(wav))
+  r.SetMediaItemInfo_Value(item, 'D_LENGTH', 12)
+  model.set_setting(r, proj, 'contour_measured', 'on')
+
+  local calls, fail = 0, nil
+  local counting = fake({ CalculateNormalization = function(...)
+    calls = calls + 1
+    if fail then return fail() end
+    return real.CalculateNormalization(...)
+  end })
+  local function text(project)
+    local out = {}
+    for _, m in ipairs(project.measured) do out[#out + 1] = ('%g:%.0f'):format(m.start, m.lufs) end
+    return table.concat(out, ' ')
+  end
+  local function readings() return text(model.read(counting, proj)) end
+  local function all(db) return ('0:%d 3:%d 6:%d 9:%d'):format(db, db, db, db) end
+
+  assert(readings() == all(-20) and calls == 4, readings() .. ' after ' .. calls .. ' calls')
+  assert(readings() == all(-20) and calls == 4, 'an unchanged file was measured again')
+  rename_over(-10)
+  assert(readings() == all(-10) and calls == 8, 'renamed over: ' .. readings())
+  write_over(-14)
+  assert(readings() == all(-14) and calls == 12, 'written over: ' .. readings())
+
+  -- A call that fails is asked again; an error and a gain that means nothing both count.
+  for i, broken in ipairs({ function() error('boom') end, function() return 0 end }) do
+    rename_over(-20 - i)
+    fail = broken
+    assert(readings() == '', readings())
+    fail = nil
+    assert(readings() == all(-20 - i), 'a failed call stuck as no reading: ' .. readings())
+  end
+
+  -- Offline media (REAPER can do this when it isn't the front app) still reads its file.
+  r.Main_OnCommand(40100, 0)
+  assert(readings() == all(-22), 'offline: ' .. readings())
+  rename_over(-12)
+  assert(readings() == all(-12), 'replaced while offline: ' .. readings())
+  r.Main_OnCommand(40101, 0)
+
+  -- The panel notices by itself: replacing a file changes nothing in the project.
+  local now = 100
+  local panel = dofile(bundle .. 'ui.lua').new(fake({ time_precise = function() return now end }), {}, nil, {})
+  local function later() now = now + 3 return panel.project() end
+  local shown = panel.project()
+  assert(text(shown) == all(-12), text(shown))
+  assert(later() == shown and later() == shown, 'the panel re-read an unchanged file')
+  local count = r.GetProjectStateChangeCount(proj)
+  rename_over(-6)
+  assert(panel.project() == shown, 'looked again before its time')
+  assert(later() == shown, 'read a file before it had stopped changing')
+  local fresh = later()
+  assert(r.GetProjectStateChangeCount(proj) == count, 'the project changed by itself')
+  assert(text(fresh) == all(-6), 'the panel still shows ' .. text(fresh))
+  assert(later() == fresh, 'the panel re-read it twice')
+end)
+
 -- ---------------------------------------------------------------- instructor batch export
 
 local function open_tabs()

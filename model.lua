@@ -639,19 +639,59 @@ function M.measured_on(r, proj)
   return M.get_setting(r, proj, 'contour_measured', 'off') == 'on'
 end
 
--- Readings already asked of REAPER: '<file>|<length>|<source start>' -> LUFS, or false for
--- no reading. The panel re-reads the project on every change, so only new windows are
--- measured.
+-- What REAPER has measured in each file: path -> {print, length, readings = {[source
+-- start] = LUFS, or false for silence}}. The panel re-reads the project on every change, so
+-- only new windows are measured. A new print drops the file's readings.
 local measured_cache = {}
 
--- LUFS-S of the 3 s of source media starting at t0, or nil for no reading.
-local function measure(r, m, t0)
-  local key = m.key and ('%s|%.4f|%.4f'):format(m.key, m.length, t0)
-  if key and measured_cache[key] ~= nil then return measured_cache[key] or nil end
-  local ok, gain = pcall(r.CalculateNormalization, m.source, loudness.MODE, loudness.TARGET, t0, t0 + loudness.WINDOW)
-  local v = ok and loudness.to_lufs(loudness.TARGET, gain) or nil
-  if key then measured_cache[key] = v or false end
-  return v
+local PIECES, PIECE = 512, 256
+
+-- A fingerprint of a file's contents: its size and PIECES pieces spread evenly through it
+-- (a small file whole). Lua can't read a modification time without an extension, and a new
+-- mix with the same name and length has the same size. false when the file can't be read.
+function M.file_print(path)
+  local f = io.open(path, 'rb')
+  if not f then return false end
+  local size = f:seek('end')
+  if not size then f:close() return false end
+  local parts = { tostring(size) }
+  if size <= PIECES * PIECE then
+    f:seek('set', 0)
+    parts[2] = f:read('a')
+  else
+    for i = 0, PIECES - 1 do
+      f:seek('set', i * (size - PIECE) // (PIECES - 1))
+      parts[#parts + 1] = f:read(PIECE)
+    end
+  end
+  f:close()
+  return table.concat(parts)
+end
+
+-- The cache entry for the file at path as it is now, and its print. A file that can't be
+-- read keeps what was measured in it. The length is the file's own: the take's source still
+-- has the old one after a replacement, and 0 while REAPER has the media offline.
+local function measured_file(r, path)
+  local fp = M.file_print(path)
+  local entry = measured_cache[path]
+  if not entry or (fp and fp ~= entry.print) then
+    entry = { print = fp, readings = {} }
+    measured_cache[path] = entry
+    local source = fp and r.PCM_Source_CreateFromFile(path)
+    if source then
+      entry.length = r.GetMediaSourceLength(source)
+      r.PCM_Source_Destroy(source)
+    end
+  end
+  return entry, fp
+end
+
+-- LUFS-S of the 3 s of source starting at t0, or nil for no reading. The second value is
+-- false when the call failed, which says nothing about the audio.
+local function measure(r, source, t0)
+  local ok, gain = pcall(r.CalculateNormalization, source, loudness.MODE, loudness.TARGET, t0, t0 + loudness.WINDOW)
+  if not (ok and type(gain) == 'number' and gain > 0 and gain < math.huge) then return nil, false end
+  return loudness.to_lufs(loudness.TARGET, gain), true
 end
 
 local function is_muted(r, tr)
@@ -667,10 +707,11 @@ end
 -- track outside ANALYSIS, which is where students keep the song (docs/WORKFLOW.md); spans
 -- inside ANALYSIS are only marks. The windows run from the first audio item to the last.
 -- Several tracks (stems) are measured apart and added as powers. Source media only: take
--- volume and fades, track faders and FX are ignored.
+-- volume and fades, track faders and FX are ignored. Also returns {path = file_print} for
+-- the files it read, for M.measured_changed.
 function M.read_measured(r, proj)
-  local out = {}
-  if type(r.CalculateNormalization) ~= 'function' then return out end
+  local out, prints, files = {}, {}, {}
+  if type(r.CalculateNormalization) ~= 'function' then return out, prints end
   local analysis = {}
   local root_idx = M.root_index(r, proj)
   if root_idx then
@@ -686,31 +727,74 @@ function M.read_measured(r, proj)
         local item = r.GetTrackMediaItem(tr, j)
         local take = r.GetActiveTake(item)
         local source = take and not r.TakeIsMIDI(take) and r.GetMediaItemTake_Source(take)
-        local length = source and r.GetMediaSourceLength(source) or 0
-        if length > 0 and r.GetMediaItemInfo_Value(item, 'B_MUTE') == 0 then
-          local file = r.GetMediaSourceFileName(source)
-          local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
-          local m = { start = start, finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH'),
-            offset = r.GetMediaItemTakeInfo_Value(take, 'D_STARTOFFS'), rate = r.GetMediaItemTakeInfo_Value(take, 'D_PLAYRATE'),
-            length = length, source = source, key = file ~= '' and file or nil }
-          on_track[#on_track + 1] = m
-          t0, t1 = math.min(t0 or m.start, m.start), math.max(t1 or m.finish, m.finish)
+        if source and r.GetMediaItemInfo_Value(item, 'B_MUTE') == 0 then
+          local path = r.GetMediaSourceFileName(source)
+          local length = r.GetMediaSourceLength(source)
+          if path ~= '' then
+            if not files[path] then
+              local entry, fp = measured_file(r, path)
+              files[path], prints[path] = { entry = entry, print = fp }, fp
+            end
+            local own = files[path].entry.length
+            if own and own > 0 then length = own end
+          end
+          if length > 0 then
+            local start = r.GetMediaItemInfo_Value(item, 'D_POSITION')
+            local m = { start = start, finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH'),
+              offset = r.GetMediaItemTakeInfo_Value(take, 'D_STARTOFFS'), rate = r.GetMediaItemTakeInfo_Value(take, 'D_PLAYRATE'),
+              length = length, source = source, key = path ~= '' and path or nil }
+            on_track[#on_track + 1] = m
+            t0, t1 = math.min(t0 or m.start, m.start), math.max(t1 or m.finish, m.finish)
+          end
         end
       end
       for _, m in ipairs(loudness.merge(on_track)) do media[#media + 1] = m end
     end
   end
-  if not t0 then return out end
+  if not t0 then return out, prints end
+
+  -- After a file is replaced, a source REAPER already has open can go on reading the old
+  -- audio, so new windows are asked of a source opened now.
+  local function reading(m, from)
+    local file = m.key and files[m.key]
+    if not file then return (measure(r, m.source, from)) end
+    local at = ('%.4f'):format(from)
+    local v = file.entry.readings[at]
+    if v ~= nil then return v or nil end
+    if file.source == nil then file.source = r.PCM_Source_CreateFromFile(m.key) or false end
+    local ran
+    v, ran = measure(r, file.source or m.source, from)
+    if ran and file.print then file.entry.readings[at] = v or false end
+    return v
+  end
+
   for _, w in ipairs(loudness.windows(t0, t1)) do
     local readings = {}
     for _, m in ipairs(media) do
       local from = loudness.source_start(m, w)
-      if from then readings[#readings + 1] = measure(r, m, from) end
+      if from then readings[#readings + 1] = reading(m, from) end
     end
     local lufs = loudness.combine(readings)
     if lufs then out[#out + 1] = { start = w.start, finish = w.finish, lufs = lufs } end
   end
-  return out
+  for _, file in pairs(files) do
+    if file.source then r.PCM_Source_Destroy(file.source) end
+  end
+  return out, prints
+end
+
+-- True when a file behind project.measured differs from what was read and has stopped
+-- changing: this call and the one before saw the same new contents. Replacing a file
+-- changes nothing in the project, so the panel asks now and then. seen: a table the caller
+-- keeps between calls.
+function M.measured_changed(project, seen)
+  local changed = false
+  for path, read in pairs(project.measured_files or {}) do
+    local now = M.file_print(path)
+    if now and now ~= read and now == seen[path] then changed = true end
+    seen[path] = now
+  end
+  return changed
 end
 
 -- ---------------------------------------------------------------- whole project
@@ -718,7 +802,7 @@ end
 -- Plain tables for layouts: {title, sections, sources, tiers, timebase, contour, rdl,
 -- measured}. contour: from M.read_contour (nil without a DYNAMIC CONTOUR track); rdl:
 -- M.get_rdl; measured: M.read_measured's LUFS-S readings, only while the overlay's option
--- is on (nil otherwise; see M.measured_on).
+-- is on (nil otherwise; see M.measured_on), with measured_files beside them.
 -- Each section: {name, start, finish, color, number, start_measure, end_measure,
 --   barlines = {{measure, time}, ...}} (barlines inside the section, in order).
 -- Each source: {guid, name, color, tier, index, track, states}.
@@ -731,7 +815,7 @@ function M.read(r, proj)
     contour = M.read_contour(r, proj),
     rdl = M.get_rdl(r, proj),
   }
-  if M.measured_on(r, proj) then project.measured = M.read_measured(r, proj) end
+  if M.measured_on(r, proj) then project.measured, project.measured_files = M.read_measured(r, proj) end
   local root_idx = M.root_index(r, proj)
   if not root_idx then return project end
   local folder_names = {}

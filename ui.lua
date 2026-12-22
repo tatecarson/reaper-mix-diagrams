@@ -11,6 +11,8 @@ local export = dofile(here .. 'export.lua')
 
 local M = {}
 
+local FILE_CHECK = 2 -- seconds between looks for a replaced audio file
+
 local QUICK_SECTIONS = { 'Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Solo', 'Outro' }
 local NUMBERED = { Verse = true, Chorus = true, ['Pre-Chorus'] = true }
 
@@ -29,10 +31,22 @@ function M.new(r, ImGui, ctx, opts)
   local confirm_remove
   local held_lock
 
+  local checked_at, seen_prints = nil, {}
+
+  -- The measured loudness comes from files that can be replaced without the project
+  -- changing, so look at them now and then while the overlay is on.
+  local function files_replaced()
+    if not (project and project.measured_files) then return false end
+    local now = r.time_precise()
+    if checked_at and now - checked_at < FILE_CHECK then return false end
+    checked_at = now
+    return model.measured_changed(project, seen_prints)
+  end
+
   local function refresh(force)
     local current = r.EnumProjects(-1)
     local count = r.GetProjectStateChangeCount(current)
-    if force or current ~= proj or count ~= seen_count then
+    if force or current ~= proj or count ~= seen_count or files_replaced() then
       if current ~= proj then name_edits, color_edits, section_edits, section_colors, title_edit = {}, {}, {}, {}, nil end
       proj, seen_count = current, count
       project = model.read(r, proj)
