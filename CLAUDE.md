@@ -102,17 +102,12 @@ Run the Mac suite for ordinary code changes. The suite also runs in a Windows 11
 - for a Windows problem a student reports, or when Tate asks.
 
 ```bash
-W=/Volumes/Samples/REAPER-Test-VM/windows; OUT=$(mktemp -d)
-"$W/../reaper-vm" status                                        # must say free: win-vm start doesn't wait its turn
-nohup "$W/win-vm" start >"$OUT/vm.log" 2>&1 &
-until "$W/win-vm" ssh hostname; do sleep 3; done; sleep 10      # about 40 s; the desktop logs in by itself
-"$W/run-mix-tests.sh" "$PWD" "$OUT"                             # about 2 min; prints the PASS/FAIL counts
-"$W/win-vm" stop                                                # always: it blocks the Mac VM while it runs
+tests/run_windows.sh "$PWD" [OUTDIR]   # about 4 min; prints the PASS/FAIL counts and the FAIL lines
 ```
 
-Results and `tests/tmp` land in `$OUT/checkout/tests/`, and the checkout is only read. `$OUT/end.png` is the screen at the end: look there first if it times out. `SHOTS=1` takes a screenshot every few seconds, and `MIX_TEST_*` settings are passed on (the screen is 800 x 600). `run-script.sh` there runs any other ReaScript and brings its files back, such as an audio render.
+It waits its turn like the Mac VM, starts Windows from a clean copy and shuts it down afterward. It exits 0 only when every test passed. The checkout is only read: `results.txt` and `tests/tmp` land in `OUTDIR/checkout/tests/` (a temporary folder it names, unless given). If it gives no results, look at `OUTDIR/end.png`, the screen at the end. `SHOTS=1` takes a screenshot every few seconds, and `MIX_TEST_*` settings are passed on (the screen is 800 x 600).
 
-It is Windows 11 ARM under QEMU, running x64 REAPER and x64 ReaImGui, the files students install. It doesn't show how a real PC's graphics or display scaling behave. `windows/clean/` is the untouched install: to reset, copy its contents over `windows/vm/` while the VM is off.
+The VM comes from `reaper-vm`: see Windows in its README for running another ReaScript there (an audio render, for example), clicking around in it, and reinstalling it. It is Windows 11 ARM running x64 REAPER and x64 ReaImGui, the files students install. It doesn't show how a real PC's graphics or display scaling behave.
 
 When writing tests, build paths with `sep`. On Windows `os.rename` never replaces an existing file, and a media file REAPER has open can't be written, renamed or removed until its media is offline.
 
