@@ -130,6 +130,8 @@ bd prime                # Refresh Beads context
 
 Every test that uses REAPER runs in a headless macOS VM on the Samples drive, so nothing opens on Tate's Mac: `tests/run_isolated.sh "$PWD"` (the full suite), `tools/reapack_trial.sh` (the ReaPack install) and `tests/run_lufs_render.sh [OUTDIR]` (the standalone loudness render). They share the VM with other projects through `/Volumes/Samples/REAPER-Test-VM/reaper-vm` (README.md beside it) and wait their turn. If the drive isn't connected they exit 1. Don't run REAPER on the Mac instead (`MIX_TEST_HOST=1`) unless Tate asks. `MIX_TEST_HOLD=<seconds>` brings back a screenshot of the panel, `tests/tmp/vm-screenshot.png`; CLAUDE.md, Build & Test, has the other options.
 
+The suite also runs in a Windows 11 VM on that drive, but never automatically. Run it only before a release to students, after a change to files, folders, paths, exporting, the export lock or installing, for a reported Windows problem, or when Tate asks. The commands are in CLAUDE.md, Build & Test, Windows.
+
 ## Mix Diagrams Storage
 
 REAPER's undo doesn't restore project ext state. The song title and timebase therefore live on the always-present master track as `P_EXT:mus109_setting_title` / `_timebase`, with old `MUS109_MIX` project ext state as a read fallback; setting them creates no tracks. Panel and cover options deliberately remain in project ext state and aren't undo steps, so an unlabeled option change isn't captured by a later title/timebase undo. The RDL is separate, on the contour track as `P_EXT:mus109_rdl`.

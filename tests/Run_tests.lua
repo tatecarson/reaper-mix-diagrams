@@ -3711,13 +3711,29 @@ in_scratch_project('measured loudness reads a song replaced in place, and retrie
   local r = real
   local wav = ('%sreplaced-%d.wav'):format(tmpdir, os.time())
   local function level(db) return function() return db end end
+  -- Windows won't let anyone replace a file REAPER has open, so there it can only happen
+  -- while the media is offline. Its os.rename also never replaces a file.
+  local windows, offline = r.GetOS():match('^Win') ~= nil, false
+  local function set_offline(on)
+    r.Main_OnCommand(on and 40100 or 40101, 0)
+    offline = on
+  end
+  local function replace(fn)
+    local held = windows and not offline
+    if held then set_offline(true) end
+    fn()
+    if held then set_offline(false) end
+  end
   -- The two ways a file gets replaced: written over, or a new file renamed onto it.
-  local function write_over(db) write_tone(wav, 12, level(db)) end
+  local function write_over(db) replace(function() write_tone(wav, 12, level(db)) end) end
   local function rename_over(db)
     write_tone(wav .. '.new', 12, level(db))
-    assert(os.rename(wav .. '.new', wav))
+    replace(function()
+      if windows then assert(os.remove(wav)) end
+      assert(os.rename(wav .. '.new', wav))
+    end)
   end
-  write_over(-20)
+  write_tone(wav, 12, level(-20))
   r.InsertTrackAtIndex(0, true)
   local item = r.AddMediaItemToTrack(r.GetTrack(proj, 0))
   r.SetMediaItemTake_Source(r.AddTakeToMediaItem(item), r.PCM_Source_CreateFromFile(wav))
@@ -3755,13 +3771,14 @@ in_scratch_project('measured loudness reads a song replaced in place, and retrie
   end
 
   -- Offline media (REAPER can do this when it isn't the front app) still reads its file.
-  r.Main_OnCommand(40100, 0)
+  set_offline(true)
   assert(readings() == all(-22), 'offline: ' .. readings())
   rename_over(-12)
   assert(readings() == all(-12), 'replaced while offline: ' .. readings())
-  r.Main_OnCommand(40101, 0)
+  if not windows then set_offline(false) end
 
-  -- The panel notices by itself: replacing a file changes nothing in the project.
+  -- The panel notices by itself: replacing a file changes nothing in the project. (On
+  -- Windows the media stays offline, since going offline and back could count as a change.)
   local now = 100
   local panel = dofile(bundle .. 'ui.lua').new(fake({ time_precise = function() return now end }), {}, nil, {})
   local function later() now = now + 3 return panel.project() end
@@ -4349,7 +4366,7 @@ test('batch export regenerates every submission without touching the students\' 
   assert(not file_text(at('Eve/Diagrams/' .. batch.MARKER)))
   for _, want in ipairs({ '6 projects found: 4 exported, 2 with errors', 'Figures written: 9', 'Dynamic contour: skipped, no dynamic contour track',
       'no frequency range for Pad (Verse)', 'Sources with no spans marked: Unused.', 'left alone',
-      'this is not a REAPER project file', 'Nothing to export', 'Frank.zip', 'Alice/Backups', 'Fire-bak.rpp' }) do
+      'this is not a REAPER project file', 'Nothing to export', 'Frank.zip', 'Alice' .. sep .. 'Backups', 'Fire-bak.rpp' }) do
     assert(summary:find(want, 1, true), 'summary lacks ' .. want .. '\n' .. summary)
   end
   assert(said[#said]:find('Exported 4 of 6 projects (36 figures)', 1, true), said[#said])

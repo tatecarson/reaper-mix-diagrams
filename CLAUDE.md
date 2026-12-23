@@ -93,6 +93,29 @@ done
 
 `SRC` is `~/Library/Application Support/REAPER`, and `RES` is the temp resource folder. With the caches copied, REAPER finds no new plugins and starts without scanning. A launch that ran a script and quit took about 5 seconds (2026-12-18). Copy the files rather than symlink them, so the private instance can't rewrite the user's caches. Also copy `ReaImGui/` rather than symlink it, because it holds ImGui window and docking state.
 
+### Windows
+
+Run the Mac suite for ordinary code changes. The suite also runs in a Windows 11 VM, but never automatically: run it only
+
+- before a version is released to students,
+- after a change to files, folders, paths, exporting, the export lock or installing, where Windows behaves differently,
+- for a Windows problem a student reports, or when Tate asks.
+
+```bash
+W=/Volumes/Samples/REAPER-Test-VM/windows; OUT=$(mktemp -d)
+"$W/../reaper-vm" status                                        # must say free: win-vm start doesn't wait its turn
+nohup "$W/win-vm" start >"$OUT/vm.log" 2>&1 &
+until "$W/win-vm" ssh hostname; do sleep 3; done; sleep 10      # about 40 s; the desktop logs in by itself
+"$W/run-mix-tests.sh" "$PWD" "$OUT"                             # about 2 min; prints the PASS/FAIL counts
+"$W/win-vm" stop                                                # always: it blocks the Mac VM while it runs
+```
+
+Results and `tests/tmp` land in `$OUT/checkout/tests/`, and the checkout is only read. `$OUT/end.png` is the screen at the end: look there first if it times out. `SHOTS=1` takes a screenshot every few seconds, and `MIX_TEST_*` settings are passed on (the screen is 800 x 600). `run-script.sh` there runs any other ReaScript and brings its files back, such as an audio render.
+
+It is Windows 11 ARM under QEMU, running x64 REAPER and x64 ReaImGui, the files students install. It doesn't show how a real PC's graphics or display scaling behave. `windows/clean/` is the untouched install: to reset, copy its contents over `windows/vm/` while the VM is off.
+
+When writing tests, build paths with `sep`. On Windows `os.rename` never replaces an existing file, and a media file REAPER has open can't be written, renamed or removed until its media is offline.
+
 ## Architecture Overview
 
 See PLAN.md. `MUS109_Mix_Diagrams.lua` is the entry action. It runs `setup_check.lua` (pure, takes the `reaper` table, checks REAPER 7+ and ReaImGui 0.10+), then loads ReaImGui with the pinned 0.10 API (`require 'imgui' '0.10'`). Modules load from the script's own folder with `dofile`. Tests fake missing or old installs by wrapping the real `reaper` table, and set the `MIX_DIAGRAMS_SMOKE` global to run the window for N frames and report back.
