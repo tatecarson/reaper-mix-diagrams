@@ -294,6 +294,24 @@ return function(test, bundle, fixtures)
     end
   end)
 
+  test('contour export thumbnail slides between levels, like the figure', function()
+    local fake, calls = recorder()
+    fake.GetCursorScreenPos = function() return 0, 0 end
+    local ui_contour = dofile(bundle .. 'ui_contour.lua')
+    ui_contour.new(reaper, fake, 'ctx', {}).thumbnail(64, 48)
+    local x, y, sloped, level = nil, nil, 0, 0
+    for _, c in ipairs(calls) do
+      local a = c.args
+      if c.name == 'DrawList_AddLine' and a[7] == 1.5 then -- the contour; guides are thinner
+        assert(not x or (near(a[2], x) and near(a[3], y)), 'one unbroken line')
+        assert(not near(a[2], a[4]), 'no upright stair risers')
+        if near(a[3], a[5]) then level = level + 1 else sloped = sloped + 1 end
+        x, y = a[4], a[5]
+      end
+    end
+    assert(sloped >= 2 and level >= 1, ('%d sloped, %d level segments'):format(sloped, level))
+  end)
+
   -- -------------------------------------------------------------- ui_preview (drawn)
 
   -- Runs the real preview against a stand-in ImGui and a stand-in project whose settings
