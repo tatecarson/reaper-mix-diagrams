@@ -90,7 +90,8 @@ function M.new(r, ImGui, ctx, env)
     end
   end
 
-  -- Its row's thumbnail: a white page with a stepped line and the dashed RDL.
+  -- Its row's thumbnail: a white page with a line sliding between levels and the
+  -- dashed RDL.
   local function thumbnail(w, h)
     local x, y = ImGui.GetCursorScreenPos(ctx)
     ImGui.InvisibleButton(ctx, '##thumb_contour', w, h)
@@ -107,14 +108,14 @@ function M.new(r, ImGui, ctx, env)
       dx = dx + 5
     end
     local ink = geom.rgba(palette.INK, 1)
-    local steps = { { 0, 0.85 }, { 0.12, 0.70 }, { 0.30, 0.50 }, { 0.55, 0.35 }, { 0.72, 0.15 }, { 0.88, 0.45 }, { 1, 0.55 } }
-    for i = 1, #steps - 1 do
-      local ax, ay = px0 + steps[i][1] * (px1 - px0), py0 + steps[i][2] * (py1 - py0)
-      local bx, by = px0 + steps[i + 1][1] * (px1 - px0), py0 + steps[i + 1][2] * (py1 - py0)
-      ImGui.DrawList_AddLine(dl, ax, ay, bx, ay, ink, 1.5)
-      ImGui.DrawList_AddLine(dl, bx, ay, bx, by, ink, 1.5)
+    local points = { { 0, 0.85 }, { 0.15, 0.85 }, { 0.30, 0.50 }, { 0.50, 0.50 }, { 0.70, 0.15 }, { 0.82, 0.15 }, { 1, 0.55 } }
+    for i = 1, #points - 1 do
+      local ax, ay = px0 + points[i][1] * (px1 - px0), py0 + points[i][2] * (py1 - py0)
+      local bx, by = px0 + points[i + 1][1] * (px1 - px0), py0 + points[i + 1][2] * (py1 - py0)
+      ImGui.DrawList_AddLine(dl, ax, ay, bx, by, ink, 1.5)
     end
   end
+  ui.thumbnail = thumbnail -- for tests
 
   local function step_track(c)
     ImGui.SeparatorText(ctx, '1. Make the contour track')
