@@ -20,3 +20,8 @@ dist/
 
 # Written by every test run (tests/Run_tests.lua)
 tests/results.txt
+
+# Text copies of the beads issue database, rewritten on every change. The issues
+# themselves sync with `bd dolt push`.
+.beads/issues.jsonl
+.beads/interactions.jsonl
