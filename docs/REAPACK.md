@@ -59,7 +59,7 @@ Option 2 could keep today's exact path with `file="../mus109_dynamic_contour.jsf
 - `index.xml` at the repo root is the generated index, committed with the scripts. A test checks that it lists every root `.lua` file and the JSFX once, with the right `main` attributes and version.
 - The package is one `<reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">` in category `Mix Diagrams`, index name `MUS109`. The three entry scripts (`MUS109_Mix_Diagrams.lua`, `MUS109_Check_Setup.lua`, `MUS109_Export_All_Projects.lua`) have `<source main="main">`; every other `.lua` file and `mus109_dynamic_contour.jsfx` are plain sources with `file="..."`, no type and no main. The JSFX therefore lands next to the scripts in `Scripts/MUS109/Mix Diagrams/`.
 - By default each source URL is `https://github.com/tatecarson/reaper-mix-diagrams/raw/v<version>/<file>`: the release tag, so a release's files stay put. `tools/make_index.sh <base-url>` overrides the base, and `tools/reapack_trial.sh` passes `file://<checkout>` to install from the local checkout.
-- When releasing: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, run `tools/make_index.sh` with no arguments, commit `index.xml`, and push the tag `v<version>` before students update.
+- To release a new version, follow "Releasing an update" below.
 
 Students follow step 4 of `docs/INSTALL.md`: **Extensions > ReaPack > Import repositories...** with `https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml`, then **Browse packages...**, filter `MUS109`, right-click **MUS 109 Mix Diagrams**, **Install v<version>**, **Apply**. Step 5 keeps the ZIP and Load ReaScript path as the fallback.
 
@@ -97,7 +97,26 @@ Tags `v0.0.1`, `v0.0.2` and `v0.0.3` are pushed. `MIX_TRIAL_INDEX_URL=https://ra
 
 ## Releasing an update
 
-ReaPack offers an update only when the version changes. For each release: bump `VERSION` in `MUS109_Mix_Diagrams.lua`, commit, run `tools/make_index.sh > index.xml`, commit, merge to `main`, then push tag `v<version>` at that commit. Push the tag before the merge when a release adds a file: `main`'s index is live at once, and a tag without the file breaks every new install. Never add a file to the index under a version that is already tagged. A fix merged without these steps never reaches ReaPack users, and an index whose tag isn't pushed fails to download.
+ReaPack offers an update only when the version changes. `main`'s `index.xml` is live at once and downloads every file from tag `v<version>`, so **always push the tag before merging**. Merged without its tag, a release breaks installs and updates until the tag is pushed. For each release, on a release branch:
+
+1. Bump `VERSION` in `MUS109_Mix_Diagrams.lua` and in `MUS109_Check_Setup.lua`. Add a `CHANGELOG.md` entry, and update the example version in `docs/INSTALL.md`.
+2. Commit.
+3. Run `tools/make_index.sh > index.xml`.
+4. Commit.
+5. Run the tests: `tests/run_isolated.sh "$PWD"` and `tools/reapack_trial.sh "$PWD"`, and `tests/run_windows.sh "$PWD"` before a release to students.
+6. Tag that commit `v<version>` and push the tag.
+7. Check that every URL in the index downloads the file in the checkout. This prints nothing when they all do:
+
+   ```sh
+   grep -o 'https://[^<]*/raw/v[^<]*' index.xml | while read -r url; do
+     curl -fsSL "$url" | cmp -s - "${url##*/}" || echo "BAD $url"
+   done
+   ```
+
+8. Merge to `main`. This publishes the update.
+9. Check the published index: `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh`.
+
+Once the tag is pushed, don't change a packaged file (`*.lua`, `*.jsfx`) on the release branch: the tag wouldn't include the change, so it needs a new version. Never add a file to the index under a version that is already tagged. A fix merged without these steps never reaches ReaPack users.
 
 ## Sources
 

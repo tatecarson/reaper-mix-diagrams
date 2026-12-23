@@ -9,10 +9,12 @@
 # its own files. tools/reapack_trial.sh passes a file:// URL to install from a
 # local checkout instead.
 #
-# When releasing: bump VERSION in MUS109_Mix_Diagrams.lua, commit, run this script
-# without arguments, commit index.xml, then push the tag v<version> before students
-# update. A test checks that index.xml lists every script file, so rerun it after
-# adding or renaming one.
+# When releasing: bump VERSION in MUS109_Mix_Diagrams.lua and MUS109_Check_Setup.lua,
+# commit, run `tools/make_index.sh > index.xml`, commit, run the tests, push the tag
+# v<version>, check that the index URLs download, then merge. Always push the tag
+# before merging: main's index is live at once. The full steps are in "Releasing an
+# update" in docs/REAPACK.md. A test checks that index.xml lists every script file,
+# so rerun this script after adding or renaming one.
 set -eu
 
 cd "$(dirname "$0")/.."
