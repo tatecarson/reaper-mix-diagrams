@@ -19,7 +19,7 @@ Extensions for REAPER come in one file per type of computer, and you have to dow
 | Mac with Apple silicon (M1, M2, and later) | Apple menu > About This Mac lists **Chip** | `reaper_reapack-arm64.dylib` |
 | Mac with an Intel processor | Apple menu > About This Mac lists **Processor** | `reaper_reapack-x86_64.dylib` |
 | Windows, 64-bit (almost every Windows computer) | Start > Settings > System > About, **System type** says 64-bit and x64-based processor | `reaper_reapack-x64.dll` |
-| Windows on an ARM processor | **System type** says ARM-based processor | `reaper_reapack-arm64ec.dll` |
+| Windows on an ARM processor (some newer laptops, such as those with a Snapdragon chip) | **System type** says ARM-based processor | Depends on which REAPER you installed. The name under its desktop icon tells you: `reaper_reapack-x64.dll` for **REAPER (x64)**, `reaper_reapack-arm64ec.dll` for **REAPER (arm64)**. Both work with the tool. |
 
 The file has to match REAPER, not just your computer. These match unless you went out of your way to install a different REAPER, such as choosing "Open using Rosetta" for REAPER on an Apple silicon Mac or installing 32-bit REAPER on Windows. If you're not sure, the tool tells you: once you've run it (step 4 or 5), its setup message ends with a line like `Found: REAPER 7.82/macOS-arm64, ReaImGui not installed.` The part after the slash is REAPER's type:
 
@@ -28,6 +28,7 @@ The file has to match REAPER, not just your computer. These match unless you wen
 | `macOS-arm64` | Mac, Apple silicon | `reaper_reapack-arm64.dylib` |
 | `OSX64` | Mac, Intel (or Rosetta) | `reaper_reapack-x86_64.dylib` |
 | `x64` | Windows 64-bit | `reaper_reapack-x64.dll` |
+| `win11-arm64ec-beta` | Windows, ARM | `reaper_reapack-arm64ec.dll` |
 | nothing after the number | Windows 32-bit | `reaper_reapack-x86.dll` |
 
 ## Step 1: install ReaPack
@@ -146,6 +147,7 @@ Your REAPER is older than version 7. Download the current version from [reaper.f
 
 - **Extensions > ReaPack is missing after you installed ReaPack.** Check that the file is directly inside **UserPlugins**, has its original name, and matches your REAPER (see the tables at the top). A browser sometimes adds a number when you download a file twice, such as `reaper_reapack-x64 (1).dll`; rename it back. ReaPack's guide also notes that if you've customized REAPER's menus, the ReaPack submenu may be missing. Its commands are still in the action list (type `ReaPack` in the Filter box).
 - **The tool's panel doesn't open and nothing happens.** Open the action list and check that **Script: MUS109_Mix_Diagrams.lua** is still listed. If it isn't, or if REAPER shows an error that it can't find a file, load the script again from where its folder is now.
+- **REAPER won't open on a Windows ARM laptop, and an error says VCRUNTIME140.dll was not found.** The ARM version of REAPER needs a free Microsoft component that some computers don't have yet. Download and run [Microsoft's Visual C++ Redistributable for ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe), then open REAPER again. Or install the regular Windows 64-bit (x64) REAPER instead, which also runs on these laptops, and use `reaper_reapack-x64.dll`.
 
 ## Manual install: copying ReaImGui yourself
 
@@ -160,7 +162,7 @@ Download them from the [ReaImGui releases page](https://codeberg.org/cfillion/re
 | Mac, Apple silicon (`macOS-arm64`) | `reaper_imgui-arm64.dylib` |
 | Mac, Intel or Rosetta (`OSX64`) | `reaper_imgui-x86_64.dylib` |
 | Windows 64-bit (`x64`) | `reaper_imgui-x64.dll` |
-| Windows on an ARM processor | `reaper_imgui-x64.dll` (ReaImGui has no ARM build for Windows, and ReaPack installs the x64 file there too) |
+| Windows, ARM (`win11-arm64ec-beta`) | `reaper_imgui-x64.dll` (ReaImGui has no ARM build for Windows, and ReaPack installs the x64 file there too) |
 
 `imgui.lua` isn't listed with the release downloads. Get it from the ReaImGui source for the same version, for example [shims/imgui.lua for v0.10.0.5](https://codeberg.org/cfillion/reaimgui/raw/v0.10.0.5/shims/imgui.lua). In your browser, use File > Save Page As (or right-click the link and choose to save it) and save it as `imgui.lua`.
 
