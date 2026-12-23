@@ -130,7 +130,7 @@ bd prime                # Refresh Beads context
 
 Every test that uses REAPER runs in a headless macOS VM on the Samples drive, so nothing opens on Tate's Mac: `tests/run_isolated.sh "$PWD"` (the full suite), `tools/reapack_trial.sh` (the ReaPack install) and `tests/run_lufs_render.sh [OUTDIR]` (the standalone loudness render). They share the VM with other projects through `/Volumes/Samples/REAPER-Test-VM/reaper-vm` (README.md beside it) and wait their turn. If the drive isn't connected they exit 1. Don't run REAPER on the Mac instead (`MIX_TEST_HOST=1`) unless Tate asks. `MIX_TEST_HOLD=<seconds>` brings back a screenshot of the panel, `tests/tmp/vm-screenshot.png`; CLAUDE.md, Build & Test, has the other options.
 
-The suite also runs in a Windows 11 VM on that drive, but never automatically. Run it only before a release to students, after a change to files, folders, paths, exporting, the export lock or installing, for a reported Windows problem, or when Tate asks. The commands are in CLAUDE.md, Build & Test, Windows.
+The suite also runs in a Windows 11 VM on that drive (`tests/run_windows.sh "$PWD"`), but never automatically. Run it only before a release to students, after a change to files, folders, paths, exporting, the export lock or installing, for a reported Windows problem, or when Tate asks. Details are in CLAUDE.md, Build & Test, Windows.
 
 ## Mix Diagrams Storage
 
