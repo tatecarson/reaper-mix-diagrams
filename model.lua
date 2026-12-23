@@ -668,6 +668,14 @@ function M.file_print(path)
   return table.concat(parts)
 end
 
+-- On macOS, opening the exact path again can return the new audio with the
+-- old length while the take is online. A separate spelling avoids REAPER's
+-- shared metadata. Keep the real path for fingerprints and cache keys.
+local function fresh_source(r, path)
+  if path:sub(1, 1) == '/' then path = path:gsub('/([^/]+)$', '/./%1') end
+  return r.PCM_Source_CreateFromFile(path)
+end
+
 -- The cache entry for the file at path as it is now, and its print. A file that can't be
 -- read keeps what was measured in it. The length is the file's own: the take's source still
 -- has the old one after a replacement, and 0 while REAPER has the media offline.
@@ -677,7 +685,7 @@ local function measured_file(r, path)
   if not entry or (fp and fp ~= entry.print) then
     entry = { print = fp, readings = {} }
     measured_cache[path] = entry
-    local source = fp and r.PCM_Source_CreateFromFile(path)
+    local source = fp and fresh_source(r, path)
     if source then
       entry.length = r.GetMediaSourceLength(source)
       r.PCM_Source_Destroy(source)
@@ -700,6 +708,39 @@ local function is_muted(r, tr)
     tr = r.GetParentTrack(tr)
   end
   return false
+end
+
+-- A reversed section can span exactly the old file. GetSectionInfo then looks
+-- identical to Toggle take reverse, but only the latter follows a new file end.
+-- Check the active take's mode only when the file length has changed.
+local function whole_reverse(r, item, take)
+  local ok, chunk = r.GetItemStateChunk(item, '', false)
+  if not ok then return false end
+  -- The first take has no TAKE line. Subsequent takes start with TAKE or TAKE SEL.
+  local at = 1
+  for i = 1, r.GetMediaItemTakeInfo_Value(take, 'IP_TAKENUMBER') do
+    at = chunk:find('\nTAKE%s', at + 1)
+    if not at then return false end
+  end
+  local header = chunk:match('<SOURCE SECTION%s+([^<]+)', at)
+  return header and header:match('MODE 3%s')
+end
+
+-- SECTION sources report the WAV's path too. We reopen that file without the
+-- section, so put the take's offset, direction and limits in file time first.
+local function map_section(r, m, item, take)
+  local section, start, length, reverse = r.PCM_Source_GetSectionInfo(m.source)
+  if not section then return end
+  -- The old length can persist after a rename. Offline, a whole reversal reports zero.
+  if reverse and start == 0 and length ~= m.length and (length == 0 or whole_reverse(r, item, take)) then
+    length = m.length
+  end
+  m.low, m.high = math.max(0, start), math.min(m.length, start + length)
+  if reverse then
+    m.offset, m.rate = start + length - m.offset, -m.rate
+  else
+    m.offset = start + m.offset
+  end
 end
 
 -- The song's short-term loudness in 3 s windows (loudness.lua), {start, finish, lufs} in
@@ -743,6 +784,7 @@ function M.read_measured(r, proj)
             local m = { start = start, finish = start + r.GetMediaItemInfo_Value(item, 'D_LENGTH'),
               offset = r.GetMediaItemTakeInfo_Value(take, 'D_STARTOFFS'), rate = r.GetMediaItemTakeInfo_Value(take, 'D_PLAYRATE'),
               length = length, source = source, key = path ~= '' and path or nil }
+            if m.key then map_section(r, m, item, take) end
             on_track[#on_track + 1] = m
             t0, t1 = math.min(t0 or m.start, m.start), math.max(t1 or m.finish, m.finish)
           end
@@ -761,7 +803,9 @@ function M.read_measured(r, proj)
     local at = ('%.4f'):format(from)
     local v = file.entry.readings[at]
     if v ~= nil then return v or nil end
-    if file.source == nil then file.source = r.PCM_Source_CreateFromFile(m.key) or false end
+    if file.source == nil then file.source = fresh_source(r, m.key) or false end
+    -- A section take cannot accept a window in file time.
+    if not file.source and m.low then return nil end
     local ran
     v, ran = measure(r, file.source or m.source, from)
     if ran and file.print then file.entry.readings[at] = v or false end

@@ -51,7 +51,8 @@ function M.merge(items)
     -- Look through every piece so far: another file's item can start between two of them.
     local piece
     for _, p in ipairs(out) do
-      if m.key and m.key == p.key and m.rate == p.rate and m.start <= p.finish + 1e-4
+      if m.key and m.key == p.key and m.rate == p.rate and m.low == p.low and m.high == p.high
+        and m.start <= p.finish + 1e-4
         and math.abs(anchor(m) - anchor(p)) < 1e-3 then piece = p end
     end
     if piece then
@@ -73,11 +74,13 @@ function M.source_start(m, w)
   local eps = 1e-6
   if m.start > w.start + eps or m.finish < w.finish - eps then return nil end
   local first, last = m.offset + (w.start - m.start) * m.rate, m.offset + (w.finish - m.start) * m.rate
-  if first < -eps or last > m.length + eps then return nil end
+  if m.rate < 0 then first, last = last, first end
+  local low, high = m.low or 0, m.high or m.length -- section limits in the file
+  if first < low - eps or last > high + eps then return nil end
   local middle = (first + last) / 2
   local from = middle - M.WINDOW / 2
-  if from < -eps or from + M.WINDOW > m.length + eps then return nil end
-  return math.max(0, from)
+  if from < low - eps or from + M.WINDOW > high + eps then return nil end
+  return math.max(low, from)
 end
 
 -- Several tracks heard together: their powers add, as for signals that aren't locked

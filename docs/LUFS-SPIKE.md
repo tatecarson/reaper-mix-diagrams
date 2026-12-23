@@ -108,8 +108,18 @@ Caveats to carry into that work:
 - Gain `1.0` is indistinguishable from a real −23.00 LUFS reading in REAPER's return; no reading is the safe interpretation (it also covers silence).
 - Short trailing windows read up to ~0.2 dB low; full 3 s windows are exact.
 - Action numbers 42439/42437/42468 come from `kbd_enumerateActions`; look them up or note they may differ by build.
-- Windows was not checked here: this spike ran on REAPER 7.86/macOS-arm64. CalculateNormalization is a documented ReaScript API, but confirm one value on Windows before relying on it.
+- The original spike ran on macOS. The follow-up below also checked Windows.
 - `tests/tmp/lufs_spike.txt` is a generated, git-ignored report; the spike is standalone and `tests/Run_tests.lua` does not load it.
+
+## File replacement and reversed takes (mix-hy9.15)
+
+In REAPER 7.86 on Windows 11 and macOS, a stereo 1 kHz sine stepping from −30 to −12 dBFS in 6 dB steps every 3 s gave −29.99, −23.99, −17.99 and −11.99 LUFS on both systems.
+
+Windows allowed reading the open WAV for a fingerprint. Overwriting, renaming and removing it all failed while the media was online. With the media offline, replacing the WAV with a mix 5 dB louder raised all four overlay readings by 5 LU even before the media came back online.
+
+macOS allowed renaming a new WAV over the open file. Reopening the original path gave the new audio but still reported 12 s after replacements of 6 s and 9 s. Opening the same file as `folder/./song.wav` returned 6 s and 9 s respectively. The overlay uses that spelling for measurements and keeps the original path for file checks.
+
+On both systems, `GetMediaSourceFileName` returned the underlying WAV path for a section, a reversed section and **Toggle take reverse**. Opening that path gives the full file in forward order. The overlay uses `PCM_Source_GetSectionInfo` to map each window back to file time, so all three share the file's cache and replacement watcher. For example, the reversed 3–9 s section reads 6–9 s first and 3–6 s second. A fixed section keeps its bounds when the file changes length. A whole-file reversal starts at the new end.
 
 ## How the spike was run
 
