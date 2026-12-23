@@ -1,4 +1,4 @@
--- MUS 109 Check Setup 0.0.2. Load this file through Actions > New action > Load ReaScript.
+-- MUS 109 Check Setup 0.0.3. Load this file through Actions > New action > Load ReaScript.
 -- Students run it in week 1: it reports whether this computer is ready for MUS 109 Mix
 -- Diagrams and how to fix what isn't. It doesn't use ReaImGui, because a missing ReaImGui
 -- is one of the things it looks for. It loads only setup_check.lua, and reports that file
@@ -9,7 +9,7 @@
 local opts = MIX_CHECK_SETUP or {}
 local r = opts.reaper or reaper
 local TITLE = 'MUS 109 Check Setup'
-local VERSION = '0.0.2'
+local VERSION = '0.0.3'
 local MAIN = 'MUS109_Mix_Diagrams.lua'
 -- Bundled files that no dofile line names: the effect behind the dynamic contour track.
 local OTHER_FILES = { 'mus109_dynamic_contour.jsfx' }
