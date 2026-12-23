@@ -112,7 +112,7 @@ A message says **PASS** or **FAIL**. Each line that says FAIL has a **Fix** and 
 
 It looks at your REAPER version, ReaImGui and its `imgui.lua` helper file, the tool's own files, and whether REAPER can save files (in your project's folder, or a temporary folder if you haven't saved the project yet). If a file is missing, the Fix tells you to reinstall the package with ReaPack when ReaPack installed the script, or to unzip the course download again when it didn't.
 
-**To ask for help**, send Tate the whole report. It's in the **ReaScript console output** window that opens with the message. Close the message, click inside that window, press **Cmd+A** then **Cmd+C** (on Windows, **Ctrl+A** then **Ctrl+C**), and paste into your email or message.
+**To ask for help**, send Tate the whole report. It's in the **ReaScript console output** window that opens with the message. Close the message. On a Mac, click inside that window and press **Cmd+A** then **Cmd+C**. On Windows, **right-click** inside that window, choose **Select All**, then press **Ctrl+C** (Ctrl+A doesn't work there). Paste into your email or message.
 
 ## If you see a setup message
 

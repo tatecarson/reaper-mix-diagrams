@@ -163,7 +163,7 @@ test('check setup reports old installs, each on its own line', function()
   assert(report.failures == 2, report.text)
   assert(by['REAPER version'].status == 'FAIL' and by['REAPER version'].fix:find('reaper.fm'))
   assert(by.ReaImGui.status == 'FAIL' and by.ReaImGui.detail:find('0.9.3.3', 1, true))
-  assert(report.text:find('Computer: Windows', 1, true) and report.box:find('Ctrl+A', 1, true))
+  assert(report.text:find('Computer: Windows', 1, true) and report.box:find('choose Select All, then press Ctrl+C', 1, true))
 end)
 
 test('check setup catches a missing or broken imgui.lua', function()

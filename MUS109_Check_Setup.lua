@@ -237,10 +237,12 @@ local text = table.concat({
   '===== end of report =====',
 }, '\n')
 
-local copy_keys = windows and 'Ctrl+A, then Ctrl+C' or 'Cmd+A, then Cmd+C'
+-- On Windows REAPER keeps Ctrl+A from the console (tried in 7.86), so select from its menu.
+local copy_keys = windows and 'right-click inside that window, choose Select All, then press Ctrl+C'
+  or 'click inside that window, press Cmd+A, then Cmd+C'
 local box = result .. '\n\n' .. lines_for(checks)
-  .. '\n\nNeed help? Send Tate the report in the "ReaScript console output" window: click inside that '
-  .. 'window, press ' .. copy_keys .. ', and paste it into your message.'
+  .. '\n\nNeed help? Send Tate the report in the "ReaScript console output" window: '
+  .. copy_keys .. ', and paste it into your message.'
 
 if r.ClearConsole then r.ClearConsole() end
 r.ShowConsoleMsg(text .. '\n')
