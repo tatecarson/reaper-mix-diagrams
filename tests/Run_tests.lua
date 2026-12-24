@@ -4466,21 +4466,38 @@ test('batch export regenerates every submission without touching the students\' 
     return report
   end
 
-  -- Without a folder chooser: pick a project, go up a folder, accept, then cancel.
-  local asked, answers = {}, { 7, 6, 2 }
+  -- Without a folder chooser: pick a project, go up a folder, accept, then cancel. Each
+  -- chooser is announced first, because macOS shows no title on it.
+  local asked, answers = {}, { 1, 7, 6, 2 }
   local report = run_script(fake({
-    GetUserFileNameForRead = function() return true, at('Alice/Fire.rpp') end,
+    GetUserFileNameForRead = function()
+      asked[#asked + 1] = 'file chooser'
+      return true, at('Alice/Fire.rpp')
+    end,
     MB = function(text) asked[#asked + 1] = text; return table.remove(answers, 1) end,
   }, { '^JS_Dialog' }))
-  assert(report == nil and #asked == 3, 'cancel should export nothing')
-  assert(asked[2]:find(root, 1, true) and not asked[2]:find(sep .. 'Alice', 1, true), asked[2])
-  assert(asked[3]:find('Found 6 projects', 1, true), asked[3])
+  assert(report == nil and #asked == 5, 'cancel should export nothing')
+  assert(asked[1]:find('pick any REAPER project (.rpp)', 1, true) and asked[2] == 'file chooser', asked[1])
+  assert(asked[4]:find(root, 1, true) and not asked[4]:find(sep .. 'Alice', 1, true), asked[4])
+  assert(asked[5]:find('Found 6 projects', 1, true), asked[5])
   assert(not file_text(at(batch.SUMMARY_NAME)))
+
+  -- With the folder chooser, and cancelling the message before it.
+  asked = {}
+  report = run_script(fake({
+    JS_Dialog_BrowseForFolder = function() asked[#asked + 1] = 'folder chooser'; return 1, root end,
+    MB = function(text) asked[#asked + 1] = text; return 2 end,
+  }))
+  assert(report == nil and #asked == 1, 'cancelling the message should open no chooser')
+  assert(asked[1]:find('choose the folder', 1, true), asked[1])
 
   local tabs, current = open_tabs(), real.EnumProjects(-1)
   local said = {}
   local chooser = fake({
-    JS_Dialog_BrowseForFolder = function() return 1, root end,
+    JS_Dialog_BrowseForFolder = function()
+      assert(said[#said] and said[#said]:find('choose the folder', 1, true), 'the chooser opened unannounced')
+      return 1, root
+    end,
     MB = function(text) said[#said + 1] = text; return 1 end,
   })
   report = run_script(chooser)

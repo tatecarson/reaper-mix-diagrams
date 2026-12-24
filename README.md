@@ -139,8 +139,8 @@ This tool makes all four of those types. [docs/WORKFLOW.md](docs/WORKFLOW.md#wha
 
 1. With ReaPack it is already in the action list. With the ZIP, load it the same way as the main script (**Actions > Show action list... > New action... > Load ReaScript...**). Keep it in the tool's folder with the other `.lua` files.
 2. Unzip the submissions into one folder first. The script lists zip, rar and 7z files in its summary but doesn't open them.
-3. Run **Script: MUS109_Export_All_Projects.lua** and choose the folder. With the JS_ReaScriptAPI extension (from ReaPack) you pick a folder directly. Without it, pick any `.rpp` in the folder. The script then asks whether to use that folder, or to go up one.
-4. Check the count in the message and click **OK**. Each project opens briefly in its own tab. On a Mac the folder window has no title, so click the folder of submissions and then **Open**.
+3. Run **Script: MUS109_Export_All_Projects.lua**. A message says what to pick; click **OK** and choose it. With the JS_ReaScriptAPI extension (from ReaPack) you pick the folder directly. Without it, pick any `.rpp` in the folder. The script then asks whether to use that folder, or to go up one.
+4. Check the count in the next message and click **OK**. Each project opens briefly in its own tab.
 
 What it does:
 
