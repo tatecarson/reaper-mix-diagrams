@@ -54,12 +54,14 @@ local function list(r, dir)
   return files, dirs
 end
 
--- Every student project under root. Returns {projects, backups, zips}: projects as
--- {path, rel, folder, file}, the others as relative paths that were left alone.
+-- Every student project under root. Returns {projects, backups, zips, deep, empty}:
+-- projects as {path, rel, folder, file}, the others as relative paths. backups and zips
+-- (.rar and .7z too) were left alone, deep folders are below MAX_DEPTH and weren't
+-- searched, and empty are folders directly under root with no project anywhere in them.
 function M.find_projects(r, root)
   root = trim_sep(root)
   local sep = export.sep(r)
-  local found = { projects = {}, backups = {}, zips = {} }
+  local found = { projects = {}, backups = {}, zips = {}, deep = {}, empty = {} }
   local function walk(dir, rel, depth)
     local files, dirs = list(r, dir)
     for _, name in ipairs(files) do
@@ -70,18 +72,27 @@ function M.find_projects(r, root)
           found.backups[#found.backups + 1] = rel .. name
         elseif lower:match('%.rpp$') then
           found.projects[#found.projects + 1] = { path = dir .. sep .. name, rel = rel .. name, folder = dir, file = name }
-        elseif lower:match('%.zip$') then
+        elseif lower:match('%.zip$') or lower:match('%.rar$') or lower:match('%.7z$') then
           found.zips[#found.zips + 1] = rel .. name
         end
       end
     end
-    if depth >= M.MAX_DEPTH then return end
     for _, name in ipairs(dirs) do
       local lower = name:lower()
       if SKIP_FOLDERS[lower] or lower:match('%-bak$') then
         if lower ~= '__macosx' then found.backups[#found.backups + 1] = rel .. name .. sep end
       elseif name:sub(1, 1) ~= '.' then
-        walk(dir .. sep .. name, rel .. name .. sep, depth + 1)
+        if depth >= M.MAX_DEPTH then
+          found.deep[#found.deep + 1] = rel .. name .. sep
+        else
+          local projects, deep = #found.projects, #found.deep
+          walk(dir .. sep .. name, rel .. name .. sep, depth + 1)
+          -- A student's folder with nothing to export would otherwise go unmentioned.
+          if depth == 0 and #found.projects == projects and #found.deep == deep
+             and not name:match('^' .. export.FOLDER) then
+            found.empty[#found.empty + 1] = name .. sep
+          end
+        end
       end
     end
   end
@@ -217,6 +228,30 @@ local function with_project_copy(r, text, file, fn)
   return result, err
 end
 
+-- The Diagrams folder each project in found starts from, by project path. A folder with
+-- one project gets "Diagrams"; several get one each, named for the file. Long names are
+-- cut short, so two can come out the same: the later ones are numbered.
+local function folder_names(projects)
+  local in_folder, taken, names = {}, {}, {}
+  for _, item in ipairs(projects) do in_folder[item.folder] = (in_folder[item.folder] or 0) + 1 end
+  for _, item in ipairs(projects) do
+    local base = export.FOLDER
+    if in_folder[item.folder] > 1 then
+      base = base .. ' - ' .. export.safe_name((item.file:gsub('%.[Rr][Pp][Pp]$', '')))
+      local name, n = base, 1
+      -- Case-insensitive, like the file systems of macOS and Windows.
+      while taken[item.folder .. '\0' .. name:lower()] do
+        n = n + 1
+        name = ('%s (%d)'):format(base, n)
+      end
+      base = name
+      taken[item.folder .. '\0' .. base:lower()] = true
+    end
+    names[item.path] = base
+  end
+  return names
+end
+
 -- What a grader should know about the analysis that no single figure says.
 local function analysis_notes(project)
   local notes = {}
@@ -228,7 +263,23 @@ local function analysis_notes(project)
     for _, s in ipairs(project.sources) do if #s.states == 0 then silent[#silent + 1] = s.name end end
     if #silent > 0 then notes[#notes + 1] = 'Sources with no spans marked: ' .. table.concat(silent, ', ') .. '.' end
   end
+  local contour = project.contour
+  if contour and #contour.points == 1 then
+    notes[#notes + 1] = 'The dynamic contour has only its starting point, so it is a flat line that may never have been drawn.'
+  elseif contour and #contour.points > 1 and not project.rdl then
+    notes[#notes + 1] = 'The RDL (reference dynamic level) is not set, so the dynamic contour leaves it out.'
+  end
   return notes
+end
+
+-- The paths of the projects open in REAPER with changes that haven't been saved.
+local function unsaved_paths(r)
+  local paths = {}
+  for i = 0, math.huge do
+    local proj, path = r.EnumProjects(i)
+    if not proj then return paths end
+    if path and path ~= '' and r.IsProjectDirty(proj) ~= 0 then paths[path] = true end
+  end
 end
 
 -- One project: returns {rel, ok, figures, diagrams, results, notes, errors}, and whether
@@ -336,16 +387,16 @@ function M.report_text(report)
     for _, note in ipairs(p.notes) do add('  Note: %s', note) end
     for _, e in ipairs(p.errors) do add('  ERROR: %s', e) end
   end
-  if #report.zips > 0 then
+  local function section(heading, names)
+    if #names == 0 then return end
     add('')
-    add('Zip files were not opened. Unzip them and run the export again:')
-    for _, name in ipairs(report.zips) do add('  %s', name) end
+    add(heading)
+    for _, name in ipairs(names) do add('  %s', name) end
   end
-  if #report.backups > 0 then
-    add('')
-    add('Backups skipped:')
-    for _, name in ipairs(report.backups) do add('  %s', name) end
-  end
+  section('Folders with no REAPER project in them:', report.empty)
+  section('Folders too deeply nested to search. Move their projects higher and run the export again:', report.deep)
+  section('Zip, rar and 7z files were not opened. Unzip them and run the export again:', report.zips)
+  section('Backups skipped:', report.backups)
   return table.concat(lines, '\n') .. '\n'
 end
 
@@ -356,24 +407,25 @@ function M.run(r, root, found)
   root = trim_sep(root)
   found = found or M.find_projects(r, root)
   local report = { root = root, projects = {}, found = #found.projects, backups = found.backups,
-                   zips = found.zips, summary = root .. export.sep(r) .. M.SUMMARY_NAME }
+                   zips = found.zips, deep = found.deep, empty = found.empty,
+                   summary = root .. export.sep(r) .. M.SUMMARY_NAME }
   local function save()
     local ok, err = write_file(report.summary, M.report_text(report))
     report.summary_error = not ok and tostring(err) or nil
   end
 
   -- Two projects in one folder must not overwrite each other's figures.
-  local in_folder = {}
-  for _, item in ipairs(found.projects) do in_folder[item.folder] = (in_folder[item.folder] or 0) + 1 end
+  local names = folder_names(found.projects)
+  local unsaved = unsaved_paths(r)
 
   for _, item in ipairs(found.projects) do
-    local base = export.FOLDER
-    if in_folder[item.folder] > 1 then
-      base = base .. ' - ' .. export.safe_name((item.file:gsub('%.[Rr][Pp][Pp]$', '')))
-    end
+    local base = names[item.path]
     local ran, out, stop = pcall(export_one, r, item, base)
     if not ran then
       out = { rel = item.rel, ok = false, figures = 0, results = {}, notes = {}, errors = { tostring(out) } }
+    end
+    if unsaved[item.path] then
+      table.insert(out.notes, 1, 'This project is open in REAPER with unsaved changes. The figures come from the saved file.')
     end
     report.projects[#report.projects + 1] = out
     if stop then report.stopped = out.errors[#out.errors] end
