@@ -1066,11 +1066,12 @@ end
 
 -- Rough bounding box of a text shape, using the same width estimate the layouts use.
 local function text_box(t)
-  local w = shapes.text_width(t.text, t.size)
+  local w = shapes.block_width(t.text, t.size)
   local x = t.anchor == 'middle' and t.x - w / 2 or (t.anchor == 'end' and t.x - w or t.x)
   local shift = ({ middle = 0.35, top = 0.8, bottom = -0.22 })[t.baseline or 'alphabetic'] or 0
-  local base = t.y + shift * t.size
-  return { x = x, y = base - 0.75 * t.size, w = w, h = t.size }
+  local block = select(2, t.text:gsub('\n', '')) * t.size * 1.2
+  local base = t.y + shift * t.size - (t.baseline == 'middle' and block / 2 or 0)
+  return { x = x, y = base - 0.75 * t.size, w = w, h = t.size + block }
 end
 
 local function overlaps(a, b, eps)
@@ -1228,17 +1229,81 @@ test('holistic stage notes sources missing only one value, and builds one figure
   assert(has_text(quiet, 'No source plays in this section yet. Mark spans on the Space tab.'))
 end)
 
-test('holistic stage keeps a long name inside the front edge and in draw.io', function()
-  local values, unset = attrs.normalize({ pan_l = 40, pan_r = 44, distance = 1 })
-  local name = 'A very long source name ' .. string.rep('that keeps going ', 8)
-  local doc = layout_holistic.build({ sources = { { name = name, states = { { start = 0, finish = 5, attrs = values,
-    unset = unset } } } } })
+test('holistic stage keeps long names by their boxes, wrapped or cut with the full name below', function()
+  local function src(name, l, r, d)
+    local values, unset = attrs.normalize({ pan_l = l, pan_r = r, distance = d or 1 })
+    return { name = name, states = { { start = 0, finish = 5, attrs = values, unset = unset } } }
+  end
+  local short = 'Open High hat'
+  local two = 'Backing vocals, double tracked and wide'
+  local wide = 'A very long name for the string pad that fills the whole stage'
+  local pad = 'A very long source name that goes on and on and on about the synthesizer pad in the back'
+  local lead = pad:gsub('back$', 'front')
+  local word = ('Supercalifragilistic'):rep(4)
+  local doc = layout_holistic.build({ sources = { src(short, -6, -3), src(two, 3, 6), src(wide, -45, 45, 5),
+    src(pad, 40, 44), src(lead, -44, -40), src(word, -2, 2, 3) } })
   assert(shapes.validate(doc))
-  local walls = stage_walls(doc)
-  local label = find_all(doc, function(s) return s.kind == 'text' and s.text:sub(1, 6) == 'A very' end)[1]
-  assert(label and label.text ~= name and label.text:sub(-3) == '…', 'long name is shortened')
-  local box = text_box(label)
-  assert(box.x >= wall_x(walls.left, label.y) and box.x + box.w <= wall_x(walls.right, label.y), 'label inside the stage')
+  -- Names on the stage have an anchor; the full names listed under it don't.
+  local function label(start)
+    return find_all(doc, function(s) return s.kind == 'text' and s.anchor and s.text:sub(1, #start) == start end)[1]
+  end
+  local function lines(t) return select(2, t.text:gsub('\n', '')) + 1 end
+  local max = layout_holistic.DEFAULTS.max_label_w
+  -- A short name is as it always was: one line at 12 px, beside its narrow box.
+  local t = label('Open High hat')
+  assert(t.text == short and t.size == 12 and t.anchor == 'end', 'short name changed')
+  -- A longer one takes two lines, whole, no wider than the cap.
+  t = label('Backing')
+  assert(lines(t) == 2 and t.text:gsub('\n', ' ') == two and shapes.block_width(t.text, t.size) <= max, t.text)
+  -- A wide box holds its long name as before.
+  t = label('A very long name for')
+  assert(t.text == wide and t.size == 12 and not t.halo, 'the wide box lost its one-line name')
+  -- Too long for two lines: cut, numbered, and given in full under the stage. Names that
+  -- are cut to the same words are told apart by the numbers.
+  local cut = find_all(doc, function(s) return s.kind == 'text' and s.text:find('…', 1, true) end)
+  assert(#cut == 3, #cut .. ' labels cut')
+  for i, c in ipairs(cut) do
+    assert(lines(c) == 2 and c.text:sub(-4) == (' [%d]'):format(i), c.text)
+    assert(shapes.block_width(c.text, c.size) <= max, c.text .. ' is too wide')
+  end
+  local below = {}
+  for _, s in ipairs(doc.shapes) do
+    if s.kind == 'text' and s.size == 11 and not s.anchor then below[#below + 1] = s.text end
+  end
+  local notes = table.concat(below)
+  for i, name in ipairs({ pad, lead, word }) do
+    local want = (('[%d] %s'):format(i, name):gsub(' ', ''))
+    assert(notes:gsub(' ', ''):find(want, 1, true), 'no full name for ' .. name .. ': ' .. notes)
+  end
+  -- Nothing covers a neighbor, and every name is on the page.
+  local boxes, names = boxes_of(doc), {}
+  for _, s in ipairs(doc.shapes) do
+    for name in pairs(boxes) do
+      if s.kind == 'text' and s.anchor and name:sub(1, 5) == s.text:sub(1, 5) then
+        names[#names + 1] = { r = text_box(s), text = s.text }
+        break
+      end
+    end
+  end
+  assert(#names >= 6, 'only ' .. #names .. ' names found')
+  for _, n in ipairs(names) do
+    assert(n.r.x >= 0 and n.r.x + n.r.w <= doc.width, n.text .. ' runs off the page')
+  end
+  for i, s in ipairs(cut) do
+    local r = text_box(s)
+    for name, b in pairs(boxes) do
+      if name:sub(1, 5) ~= s.text:sub(1, 5) then assert(not overlaps(r, b), s.text .. ' covers ' .. name) end
+    end
+    for j = i + 1, #cut do assert(not overlaps(r, text_box(cut[j])), 'cut names overlap') end
+  end
+  write_svg(doc, 'holistic-long-names.svg')
+  write_file('holistic-long-names.drawio', drawio.render(doc))
+  -- In draw.io a two-line name inside its box is that box's text, on two lines.
+  local inside = layout_holistic.build({ sources = { src(two, -20, 20) } })
+  local held = find_all(inside, function(s) return s.kind == 'text' and s.text:find('Backing', 1, true) end)[1]
+  if held.text:find('\n', 1, true) then
+    assert(drawio.render(inside):find('value="Backing vocals, double tracked&lt;br&gt;', 1, true))
+  end
   -- In draw.io a fitting name becomes its box's text; one beside it stays its own cell.
   local xml = drawio.render(layout_holistic.build(space_project(), { section = 3 }))
   assert(xml:find('value="String Synth"', 1, true) and xml:find('id="c', 1, true))
