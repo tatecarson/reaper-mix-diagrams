@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- For instructors: two projects in one folder whose long names start alike no longer share a figures folder, where the second replaced the first one's figures.
+- For instructors: the export summary now lists folders with no project, folders too deep to search, `.rar` and `.7z` files, contours that look undrawn or lack an RDL, and projects open with unsaved changes.
+
 ## 0.0.4 (2026-12-23)
 
 - Dynamic contour: **Show measured loudness (LUFS)** now reads reversed audio, and items that play only a section of their file, as you hear them. Before, the dotted line could follow the file from its start and in its forward order.

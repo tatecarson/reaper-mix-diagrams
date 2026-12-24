@@ -4578,6 +4578,66 @@ test('batch export reports a locked Diagrams folder once and leaves the lock', f
   assert(export.clear_lock(real, diagrams, lock.token))
 end)
 
+test('batch export keeps long names apart and says what it did not export', function()
+  local sep = export.sep(real)
+  local root = tmpdir .. 'batch-messy-' .. os.time()
+  local function at(path) return root .. sep .. path:gsub('/', sep) end
+  local function add(path, text)
+    real.RecursiveCreateDirectory(at(path):match('^(.*)[/\\]'), 0)
+    write_bytes(at(path), text)
+  end
+  local rpp = student_rpp(root .. '-reference')
+  -- Their Diagrams folder names are cut to the same 60 characters.
+  local long = 'Final analysis of the song for the mixing assignment, MUS 109, '
+  add('Ann/' .. long .. 'draft 1.rpp', rpp)
+  add('Ann/' .. long .. 'DRAFT 2.rpp', rpp)
+  add('Ben/essay.docx', 'PK')
+  add('Ben/Ben.rar', 'Rar!')
+  add('Cy/Cy.7z', '7z')
+  add('Cy/a/b/c/d/e/f/Deep.rpp', rpp)
+  real.RecursiveCreateDirectory(at('Dee/Diagrams'), 0)
+  -- A contour track nobody drew on.
+  local proj, before = open_scratch('undrawn')
+  local _, path = real.EnumProjects(-1)
+  local ok, err = pcall(function()
+    model.add_source(real, proj, 'Vocals')
+    assert(actions.create_contour(real, proj))
+  end)
+  local close_err = close_scratch(proj, before)
+  assert(ok and not close_err, err or close_err)
+  add('Eli/Undrawn.rpp', file_text(path))
+
+  local found = batch.find_projects(real, root)
+  assert(table.concat(found.empty, ',') == 'Ben' .. sep .. ',Dee' .. sep, table.concat(found.empty, ','))
+  assert(#found.deep == 1 and #found.zips == 2, #found.deep .. ' deep, ' .. #found.zips .. ' zips')
+
+  -- One of them is open, with a change that isn't saved.
+  local tab, previous = open_scratch('open-student')
+  local _, open_path = real.EnumProjects(-1)
+  real.MarkProjectDirty(tab)
+  add('Fay/Fay.rpp', rpp)
+  local report = batch.run(fake({ EnumProjects = function(i)
+    local p, name = real.EnumProjects(i)
+    if p == tab and i >= 0 then name = at('Fay/Fay.rpp') end
+    return p, name
+  end }), root)
+  real.Main_SaveProject(tab, false)
+  assert(not close_scratch(tab, previous))
+  local summary = file_text(report.summary) or ''
+
+  local folders = {}
+  for _, p in ipairs(report.projects) do
+    if p.rel:find('^Ann') then folders[#folders + 1] = p.diagrams; assert(p.ok, summary) end
+  end
+  assert(#folders == 2 and folders[1]:lower() ~= folders[2]:lower(), 'one folder for both:\n' .. summary)
+  for _, folder in ipairs(folders) do assert(file_text(at(folder .. '/Form chart.svg')), folder) end
+  for _, want in ipairs({ 'Folders with no REAPER project in them:', 'Folders too deeply nested', 'Ben.rar', 'Cy.7z',
+      'it is a flat line that may never have been drawn', 'open in REAPER with unsaved changes' }) do
+    assert(summary:find(want, 1, true), 'summary lacks ' .. want .. '\n' .. summary)
+  end
+  assert(select(2, summary:gsub('unsaved changes', '')) == 1, summary)
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
