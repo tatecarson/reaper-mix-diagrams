@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On Windows, **Open Diagrams folder** and **Open report** now tell you when a path is too long for Windows to open (over 259 characters), and how to fix it. Before, they opened your Documents folder.
 - For instructors: two projects in one folder whose long names start alike no longer share a figures folder, where the second replaced the first one's figures.
 - For instructors: the export summary now lists folders with no project, folders too deep to search, `.rar` and `.7z` files, contours that look undrawn or lack an RDL, and projects open with unsaved changes.
 

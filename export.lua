@@ -398,13 +398,37 @@ function M.write_report(r, dir, title)
   return path, #figures
 end
 
+-- The longest path File Explorer, and most Windows programs, open: MAX_PATH less its
+-- closing byte. Handed a longer one, Explorer opens Documents instead.
+M.WINDOWS_PATH = 259
+
+-- A path's length as Windows counts it, in UTF-16 units: a character outside the Basic
+-- Multilingual Plane (four bytes in UTF-8) counts twice.
+function M.path_length(path)
+  local _, pairs_of_units = path:gsub('[\240-\244]', '')
+  return (utf8.len(path) or #path) + pairs_of_units
+end
+
+function M.too_long_to_open(r, path)
+  return M.is_windows(r) and M.path_length(path) > M.WINDOWS_PATH
+end
+
 -- Open a folder in Finder or File Explorer, or a file in its usual app, without waiting.
-function M.open_path(r, path)
+-- Returns true. A path too long for Windows isn't opened: returns false and what to tell
+-- the student, naming path as what ('the report').
+function M.open_path(r, path, what)
+  if M.too_long_to_open(r, path) then
+    return false, ('Windows can\'t open %s: its path is %d characters long, and Windows opens %d at most. '
+      .. 'Close REAPER, move the project folder higher up (into Documents, for example) or give the folders '
+      .. 'it is in shorter names, then open the project from its new place.')
+      :format(what, M.path_length(path), M.WINDOWS_PATH)
+  end
   if M.is_windows(r) then
     r.ExecProcess('explorer "' .. path:gsub('/', '\\') .. '"', -1)
   else
     r.ExecProcess('/usr/bin/open "' .. path .. '"', -1)
   end
+  return true
 end
 
 return M
