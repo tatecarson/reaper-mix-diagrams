@@ -4638,6 +4638,75 @@ test('batch export keeps long names apart and says what it did not export', func
   assert(select(2, summary:gsub('unsaved changes', '')) == 1, summary)
 end)
 
+-- REAPER on Windows creates no folder whose path is 248 to 255 characters, though files in
+-- one are fine (mix-7sr), so the lengths here run through that gap and past 260.
+test('export and batch export write every figure into very long paths', function()
+  local sep = export.sep(real)
+  -- Not in the job folder on Windows: run_windows.sh can't zip paths this long back out.
+  local base = export.is_windows(real) and os.getenv('TEMP') .. sep or tmpdir
+  local root = (base .. 'batch-long-' .. os.time()):gsub('[/\\]+', sep)
+  -- A folder under root/name whose whole path is n bytes long, at most three levels down.
+  local function deep(name, n)
+    local path = root .. sep .. name
+    while #path < n do
+      local room = n - #path - 1
+      path = path .. (room > 0 and sep .. ('d'):rep(math.min(room, 120)) or 'd')
+    end
+    assert(#path == n, ('%s: %d, not %d; the checkout is too deep for this test'):format(name, #path, n))
+    return path
+  end
+  local rpp = student_rpp(root .. '-reference')
+  local students = {} -- {folder, file}
+  local function add(folder, file)
+    assert(export.make_dir(real, folder), 'could not make a folder ' .. #folder .. ' long')
+    write_bytes(folder .. sep .. file, rpp)
+    students[#students + 1] = { folder = folder, file = file }
+  end
+  -- "\Diagrams" adds 9: these put Diagrams at 247 (the last REAPER makes), 248, 255 and 256.
+  for _, n in ipairs({ 238, 239, 246, 247 }) do add(deep('a' .. n, n), 'Fire.rpp') end
+  -- The project's own folder in the gap, then one below it, then paths past 260.
+  for _, n in ipairs({ 248, 255, 270, 420 }) do add(deep('b' .. n, n), 'Fire.rpp') end
+  add(deep('c', 251) .. sep .. 'Zoë Canción d’été', 'Canción.rpp')
+  add(root .. sep .. 'e', ('n'):rep(246) .. '.rpp')
+
+  local report = batch.run(real, root)
+  local summary = file_text(report.summary) or ''
+  assert(#report.projects == #students and not report.stopped, summary:sub(1, 2000))
+  local by = {}
+  for _, p in ipairs(report.projects) do by[root .. sep .. p.rel] = p end
+  local long = 0
+  for _, s in ipairs(students) do
+    local p = by[s.folder .. sep .. s.file]
+    local where = #s.folder .. ': '
+    assert(p and p.ok and #p.errors == 0, where .. tostring(p and p.errors[1]))
+    assert(file_text(s.folder .. sep .. s.file) == rpp, where .. 'the project was changed')
+    local dir = root .. sep .. p.diagrams
+    for _, name in ipairs({ 'Form chart.svg', 'Form chart.drawio', 'Frequency over time - whole song.drawio',
+                            'Stereo location 02 Verse.svg', 'index.html', batch.MARKER }) do
+      assert(file_text(dir .. sep .. name), where .. 'no ' .. name)
+    end
+    -- Windows alone: say which figures its own programs can't open.
+    local warned = table.concat(p.notes, ' '):find('longer than 259', 1, true) ~= nil
+    local longest = utf8.len(dir .. sep .. 'Frequency over time - whole song.drawio')
+    if export.is_windows(real) and longest > 259 then long = long + 1; assert(warned, where .. 'no note about the long path') end
+    if not export.is_windows(real) then assert(not warned, where .. 'a Windows note on this system') end
+  end
+  assert(long > 0 or not export.is_windows(real), 'no case was long enough to warn about')
+end)
+
+test('a Diagrams folder that cannot be made is reported', function()
+  local sep = export.sep(real)
+  local file = (tmpdir .. 'a-file-' .. os.time()):gsub('[/\\]+', sep)
+  write_bytes(file, 'not a folder')
+  assert(not export.make_dir(real, file .. sep .. 'Diagrams'))
+  local before = export.out_dir
+  export.out_dir = file .. sep .. 'Diagrams'
+  local ran, dir, msg = pcall(export.diagram_dir, real, nil)
+  export.out_dir = before
+  assert(ran, dir)
+  assert(not dir and msg:find('Could not make the folder', 1, true) and msg:find('shorter path', 1, true), tostring(msg))
+end)
+
 local function finish()
   local f = assert(io.open(testdir .. 'results.txt', 'w'))
   f:write(('REAPER %s, ReaImGui %s, %s\n'):format(real.GetAppVersion(),
