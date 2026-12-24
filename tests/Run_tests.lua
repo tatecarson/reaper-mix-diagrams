@@ -2097,6 +2097,15 @@ test('measured loudness places 3 s windows on the song and in the file', functio
   assert(#loudness.merge({ a, b }) == 2)
   b.offset, b.key = 6, 'b'
   assert(#loudness.merge({ a, b }) == 2)
+  -- A split reversed section runs down from 10 to 4 in the file.
+  a = { start = 0, finish = 2, offset = 10, rate = -1, low = 4, high = 10, key = 'a' }
+  b = { start = 2, finish = 9, offset = 8, rate = -1, low = 4, high = 10, key = 'a' }
+  merged = loudness.merge({ a, b })
+  w = loudness.windows(0, 9)
+  assert(#merged == 1 and loudness.source_start(merged[1], w[1]) == 7)
+  assert(loudness.source_start(merged[1], w[2]) == 4 and not loudness.source_start(merged[1], w[3]))
+  b.low = 1
+  assert(#loudness.merge({ a, b }) == 2, 'different section limits')
 end)
 
 test('measured loudness steps are cut at a section\'s edges and break at gaps', function()
@@ -3705,6 +3714,81 @@ in_scratch_project('measured loudness reads the song outside ANALYSIS, and its p
   local saved, message, info = actions.export_contour(r, proj, { cover = 'song' })
   assert(saved and info.figures == 1 and message:find('no audio to measure', 1, true), message)
   assert(#model.read_measured(fake({}, { '^CalculateNormalization$' }), proj) == 0, 'a REAPER without the function')
+end)
+
+in_scratch_project('measured loudness follows sections and reversals when their file is replaced', function(proj)
+  local r = real
+  local wav = testdir .. 'tmp' .. export.sep(r) .. 'sections.wav'
+  local function song(path, change)
+    write_tone(path, 12, function(s) return -30 + 6 * (s // 3) + change end)
+  end
+  song(wav, 0)
+  r.InsertTrackAtIndex(0, true)
+  local track = r.GetTrack(proj, 0)
+  local item = r.AddMediaItemToTrack(track)
+  local function section_source(mode, start, length)
+    return table.concat({
+      '<SOURCE SECTION', 'LENGTH ' .. length, 'STARTPOS ' .. start, 'OVERLAP 0', 'MODE ' .. mode,
+      '<SOURCE WAVE', 'FILE "' .. wav .. '"', '>', '>', ''
+    }, '\n')
+  end
+  local function section(target, at, mode, start, length, second_take)
+    -- Leave the item longer than the 6 s section. Only the first pass has readings.
+    local first = second_take and section_source(2, 0, 12) .. 'TAKE SEL\n' or ''
+    local chunk = '<ITEM\nPOSITION ' .. at .. '\nLENGTH 12\n' .. first .. section_source(mode, start, length) .. '>\n'
+    assert(r.SetItemStateChunk(target, chunk, false))
+    local source = r.GetMediaItemTake_Source(r.GetActiveTake(target))
+    assert(r.GetMediaSourceType(source) == 'SECTION')
+    if second_take then assert(r.GetActiveTake(target) == r.GetTake(target, 1), 'expected second take') end
+  end
+  model.set_setting(r, proj, 'contour_measured', 'on')
+  local calls = 0
+  local counting = fake({ CalculateNormalization = function(...)
+    calls = calls + 1
+    return r.CalculateNormalization(...)
+  end })
+  local function check(want)
+    local p = model.read(counting, proj)
+    local out = {}
+    for _, m in ipairs(p.measured) do out[#out + 1] = ('%g:%.0f'):format(m.start, m.lufs) end
+    local got = table.concat(out, ' ')
+    assert(got == want, 'expected ' .. want .. ', got ' .. got)
+    return p
+  end
+  section(item, 0, 0, 3, 6) -- forward section
+  check('0:-24 3:-18')
+  section(item, 0, 2, 3, 6) -- reverse section
+  check('0:-18 3:-24')
+  section(item, 0, 3, 0, 12) -- Toggle take reverse
+  local shown = check('0:-12 3:-18 6:-24 9:-30')
+  assert(calls == 4, 'expected one reading per file window, got ' .. calls)
+
+  local windows = r.GetOS():match('^Win')
+  song(wav .. '.new', 4)
+  if windows then
+    r.Main_OnCommand(40100, 0) -- Offline releases the open file on Windows.
+    assert(os.remove(wav))
+  end
+  assert(os.rename(wav .. '.new', wav))
+  local seen = {}
+  assert(not model.measured_changed(shown, seen) and model.measured_changed(shown, seen), 'file was not watched')
+  check('0:-8 3:-14 6:-20 9:-26')
+  if windows then r.Main_OnCommand(40101, 0) end
+  section(item, 0, 2, 3, 6)
+  check('0:-14 3:-20')
+  assert(calls == 8, 'replacement readings were not cached')
+
+  -- A whole-file reversal follows the new end. A fixed 12 s reverse section
+  -- still starts at 12 s, so its first two windows now fall outside the file.
+  section(item, 0, 3, 0, 12, true)
+  section(r.AddMediaItemToTrack(track), 12, 2, 0, 12)
+  write_tone(wav .. '.new', 6, function(s) return s < 3 and -16 or -10 end)
+  if windows then
+    r.Main_OnCommand(40100, 0)
+    assert(os.remove(wav))
+  end
+  assert(os.rename(wav .. '.new', wav))
+  check('0:-10 3:-16 18:-10 21:-16')
 end)
 
 in_scratch_project('measured loudness reads a song replaced in place, and retries a failed call', function(proj)
