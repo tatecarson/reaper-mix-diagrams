@@ -175,7 +175,7 @@ Then click the export button on that row. It says how many figures you will get,
 
 ### Holistic environment
 
-On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts.
+On the **Space** tab, under **3. Export**, use the **Holistic environment** row. It saves one sound stage for each section. Each source is a box: left to right from its **Stereo** value, near to far from its **Distance** value. If a value changes during a section, the figure shows the one that lasts longest. If a source's stereo position moves during a span, the figure uses where it starts. A long source name goes on two lines. One too long for that is cut off and numbered, with the full name under the stage.
 
 Next to **Includes N of M sources**, click **Choose…** and uncheck the sources you want to leave out. Check the preview, then click the export button.
 

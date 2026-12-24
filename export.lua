@@ -50,6 +50,35 @@ function M.project_dir(r, proj)
   end
 end
 
+-- Whether anything is at path. A rename to itself checks the directory entry for files
+-- and folders alike; Windows may refuse it with EEXIST (see preserve). Anything but
+-- ENOENT, or ENOTDIR (a path through a file), counts as there, so an unreadable lock is
+-- never taken for a missing one.
+local function exists(path)
+  local ok, _, code = os.rename(path, path)
+  return ok ~= nil or (code ~= 2 and code ~= 20)
+end
+
+-- Longer than any path REAPER on Windows fails to create (see make_dir).
+local LONG_PATH = 270
+
+-- Create the folder at dir and any folders above it. Returns whether it is there.
+-- REAPER on Windows (7.86) creates no folder whose full path is 248 to 255 characters,
+-- though shorter and longer ones work, and so do the files in it. So make one with a longer
+-- name beside it and rename that into place.
+function M.make_dir(r, dir)
+  r.RecursiveCreateDirectory(dir, 0)
+  if exists(dir) then return true end
+  if not M.is_windows(r) then return false end
+  local parent = dir:match('^(.*)[/\\][^/\\]+$')
+  if not parent or not M.make_dir(r, parent) then return false end
+  local temp = parent .. '\\mus109-new-folder-' .. r.genGuid()
+  temp = temp .. ('_'):rep(LONG_PATH - (utf8.len(temp) or #temp))
+  r.RecursiveCreateDirectory(temp, 0)
+  os.rename(temp, dir)
+  return exists(dir)
+end
+
 -- While set, every export writes here instead of next to the project. actions.export_all
 -- sets it for the instructor's batch export, which opens a copy of each project but saves
 -- the figures next to the student's own file.
@@ -57,16 +86,18 @@ M.out_dir = nil
 
 -- Returns the Diagrams folder (created if needed), or nil and a message for the student.
 function M.diagram_dir(r, proj)
-  if M.out_dir then
-    r.RecursiveCreateDirectory(M.out_dir, 0)
-    return M.out_dir
+  local dir = M.out_dir
+  if not dir then
+    local base = M.project_dir(r, proj)
+    if not base then
+      return nil, 'Save the project first. Diagrams are saved next to it, in a Diagrams folder.'
+    end
+    dir = base .. M.sep(r) .. M.FOLDER
   end
-  local base = M.project_dir(r, proj)
-  if not base then
-    return nil, 'Save the project first. Diagrams are saved next to it, in a Diagrams folder.'
+  if not M.make_dir(r, dir) then
+    return nil, 'Could not make the folder ' .. dir .. '. Check that you can save files there, '
+      .. 'or move the project to a folder with a shorter path.'
   end
-  local dir = base .. M.sep(r) .. M.FOLDER
-  r.RecursiveCreateDirectory(dir, 0)
   return dir
 end
 
@@ -159,14 +190,6 @@ local function read_marker(r, path)
   local fields = {}
   for key, value in (text or ''):gmatch('(%w+)=([^\n]*)') do fields[key] = value end
   return fields
-end
-
--- Whether anything is at path. A rename to itself checks the directory entry for files
--- and folders alike; Windows may refuse it with EEXIST (see preserve). Anything but
--- ENOENT counts as there, so an unreadable lock is never taken for a missing one.
-local function exists(path)
-  local ok, _, code = os.rename(path, path)
-  return ok ~= nil or code ~= 2
 end
 
 -- The lock on dir, or nil if there is none: {token, session, time (os.time, or nil for a

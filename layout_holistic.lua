@@ -15,6 +15,10 @@
 -- widens toward the back, so x is scaled by the stage's width at each box's depth: a
 -- source panned hard left touches the left edge in every row.
 --
+-- A long name stays close to its box: one that neither fits inside nor within max_label_w
+-- is set on two lines, and one too long for that is cut, with a number keyed to the full
+-- name under the stage.
+--
 -- Sources at the same distance whose boxes (or names) would overlap are stacked in lanes
 -- inside that distance's row, as Tate stacked High hat and Open High hat. Nothing overlaps,
 -- so every source is told apart by its own label and position, never by color alone, and
@@ -38,7 +42,8 @@ M.DEFAULTS = {
   lane_gap = 8,       -- between stacked boxes in one distance row
   row_pad = 10,       -- above and below the boxes in a row
   label_size = 12,
-  min_label_size = 9,
+  two_line_size = 11, -- both lines of a two-line name fit the box height
+  max_label_w = 150,  -- px; the widest a name gets unless its box is wider
   min_box_w = 8,      -- px; narrower images still get a visible box
   label_gap = 6,      -- px kept clear between neighbors in a lane (boxes or names beside them)
   name_gap = 5,       -- px between a box and a name set beside it
@@ -52,6 +57,41 @@ local function placed(st)
   return not (u.pan_l and u.pan_r), not u.distance
 end
 
+-- figure.wrap, but a word wider than the line is broken between characters.
+local function wrap(text, width, size)
+  local out = {}
+  for _, line in ipairs(figure.wrap(text, width, size)) do
+    while shapes.text_width(line, size) > width do
+      local head, rest = '', line
+      for ch in line:gmatch(utf8.charpattern) do
+        if head ~= '' and shapes.text_width(head .. ch, size) > width then break end
+        head, rest = head .. ch, rest:sub(#ch + 1)
+      end
+      if rest == '' then break end
+      out[#out + 1], line = head, rest
+    end
+    out[#out + 1] = line
+  end
+  return out
+end
+
+-- The label for a box box_w px wide: the text (one or two lines), its size, and whether
+-- any of the name was cut, in which case the label ends in an ellipsis and mark.
+local function name_label(name, box_w, o, mark)
+  local room = math.max(o.max_label_w, box_w - 8)
+  if shapes.text_width(name, o.label_size) <= room then return name, o.label_size, false end
+  local size = o.two_line_size
+  local lines = wrap(name, room, size)
+  if #lines <= 2 then return table.concat(lines, '\n'), size, false end
+  local rest = name:gsub('%s+', ' '):gsub('^ ', ''):sub(#lines[1] + 1):gsub('^ ', '')
+  local head = ''
+  for ch in rest:gmatch(utf8.charpattern) do
+    if shapes.text_width(head .. ch .. '…' .. mark, size) > room then break end
+    head = head .. ch
+  end
+  return lines[1] .. '\n' .. head:gsub(' $', '') .. '…' .. mark, size, true
+end
+
 -- Where an entry's box and name go, in units of the stage half-width (-1 = hard left)
 -- at half-width `half` px. The name sits 'inside' its box when it fits; otherwise beside
 -- it, on the side away from the center line first ('left' or 'right'), so the dotted line
@@ -63,7 +103,7 @@ local function footprint(e, half, o, side)
   local uc = (ul + ur) / 2
   local min_u = o.min_box_w / half
   if ur - ul < min_u then ul, ur = uc - min_u / 2, uc + min_u / 2 end
-  local tu = shapes.text_width(e.text, e.size) / half
+  local tu = shapes.block_width(e.text, e.size) / half
   local gap, inset = o.name_gap / half, 4 / half
   local function fits(s)
     if s == 'inside' then return tu + 8 / half <= ur - ul end
@@ -120,13 +160,17 @@ function M.build(project, opts)
 
   -- Gather what sounds in this section and where it sits.
   local entries, missing, no_pan, no_dist = {}, {}, {}, {}
+  local cut = {} -- full names of the labels that were cut, in the order of their marks
   for i, src in ipairs(project.sources or {}) do
     local st = not src[M.HIDDEN] and snapshot.state_in(src.states, t0, t1)
     if st then
       local has_pan, has_dist = placed(st)
       if has_pan and has_dist then
         local fill, stroke = palette.for_source(src, i)
-        local text, size = timeline.fit_label(src.name, 2 * front_half - 24, o.label_size, o.min_label_size)
+        local box_w = (st.attrs.pan_r - st.attrs.pan_l) / geom.PAN_MAX * front_half
+        local mark = (' [%d]'):format(#cut + 1)
+        local text, size, shortened = name_label(src.name, box_w, o, mark)
+        if shortened then cut[#cut + 1] = mark:sub(2) .. ' ' .. src.name end
         entries[#entries + 1] = { name = src.name, pan_l = st.attrs.pan_l, pan_r = st.attrs.pan_r,
                                   distance = st.attrs.distance, fill = fill, stroke = stroke, text = text, size = size }
       else
@@ -224,7 +268,9 @@ function M.build(project, opts)
           -- No room beside the box: centered over it, haloed in the floor's color. Set on
           -- its alphabetic baseline (the same spot as 'middle' in svg.lua) so draw.io keeps
           -- it a separate text cell instead of wrapping it inside the box.
-          name.anchor, name.baseline, name.y, name.halo = 'middle', nil, my + 0.35 * e.size, band_fill(d)
+          local _, breaks = e.text:gsub('\n', '')
+          name.anchor, name.baseline, name.halo = 'middle', nil, band_fill(d)
+          name.y = my + (0.35 - 0.6 * breaks) * e.size -- two lines straddle the middle
         else
           -- Beside the box. The halo matches the floor, so it only shows where the name
           -- crosses the dotted center line.
@@ -265,9 +311,15 @@ function M.build(project, opts)
   -- Names last, over every box and line.
   for _, l in ipairs(labels) do add(l) end
 
-  -- Notes for sources that play here but can't be placed yet.
+  -- The full names of cut labels, then notes for sources that can't be placed yet.
   local ny = listener_y + 46
   local note_w = width - 2 * o.margin
+  for _, full in ipairs(cut) do
+    for _, line in ipairs(wrap(full, note_w, 11)) do
+      add({ kind = 'text', x = o.margin, y = ny, text = line, size = 11, color = palette.MUTED })
+      ny = ny + 15
+    end
+  end
   ny = figure.missing_note(add, 'No stereo position set for: ', no_pan, o.margin, ny, note_w)
   ny = figure.missing_note(add, 'No distance set for: ', no_dist, o.margin, ny, note_w)
 

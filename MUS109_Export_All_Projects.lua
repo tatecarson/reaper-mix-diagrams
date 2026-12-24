@@ -14,14 +14,22 @@ local OK, CANCEL, YES = 1, 2, 6
 
 local function parent_of(path) return path:match('^(.*[^/\\:])[/\\]+[^/\\]+$') end
 
+-- macOS shows no title on either chooser, so say what to pick before one opens. Returns
+-- false if the instructor cancels.
+local function told(what) return r.MB(what, TITLE, 1) == OK end
+
 -- The folder of submissions, or nil if cancelled. JS_ReaScriptAPI (from ReaPack) has a
 -- folder chooser; without it, pick any project and walk up to the right folder.
 local function pick_folder()
   if r.JS_Dialog_BrowseForFolder then
+    if not told('Next, choose the folder that holds the students\' submissions, unzipped.\n\n' ..
+      'Every REAPER project in it, and in the folders inside it, will be exported.') then return nil end
     local ok, folder = r.JS_Dialog_BrowseForFolder(TITLE .. ': choose the folder of submissions', '')
     if ok == 1 and folder ~= '' then return folder end
     if ok == 0 then return nil end
   end
+  if not told('Next, pick any REAPER project (.rpp) inside the folder of students\' submissions.\n\n' ..
+    'You can then move up from its folder to the one that holds all the submissions.') then return nil end
   local ok, file = r.GetUserFileNameForRead('', TITLE .. ': pick any .rpp in the folder of submissions', '.rpp')
   local folder = ok and file:match('^(.*)[/\\]')
   while folder do

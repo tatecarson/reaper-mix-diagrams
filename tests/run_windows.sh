@@ -10,7 +10,7 @@
 #
 # reaper-vm's Windows scripts start Windows from its clean copy, wait their turn and shut it
 # down (source: ~/Developer/reaper-vm, windows/). MIX_TEST_* settings are passed on. Also:
-# SHOTS=1 (a screenshot every few seconds), LIMIT (seconds, 300), REAPER_VM_WAIT, REAPER_VM_ROOT.
+# SHOTS=1 (a screenshot every few seconds), LIMIT (seconds, 900), REAPER_VM_WAIT, REAPER_VM_ROOT.
 set -eu
 CHECKOUT="$(cd "${1:-$PWD}" && pwd -P)"
 OUT="${2:-$(mktemp -d "${TMPDIR:-/tmp}/mix-tests-windows.XXXXXX")}"
@@ -23,7 +23,8 @@ rsync -a --exclude=/.git --exclude=/.beads --exclude=/dist \
   --exclude=/tests/tmp --exclude=/tests/results.txt "$CHECKOUT/" "$J/checkout/"
 # cmd.exe lines: set "NAME=value" for each setting.
 ENV_CMD="set MIX_TEST_QUIT=1$(env | sed -n 's/^\(MIX_TEST_[A-Z]*=.*\)/ \& set "\1"/p' | tr -d '\n')"
-export ENV_CMD LABEL="Mix Diagrams tests on Windows ($CHECKOUT)"
+# The suite takes about 5 minutes here, past run-script.sh's own limit of 300 s.
+export ENV_CMD LABEL="Mix Diagrams tests on Windows ($CHECKOUT)" LIMIT="${LIMIT:-900}"
 status=0
 "$RUN" "$J" checkout/tests/Run_tests.lua checkout/tests/results.txt "$OUT" || status=$?
 R="$OUT/checkout/tests/results.txt"

@@ -1066,11 +1066,12 @@ end
 
 -- Rough bounding box of a text shape, using the same width estimate the layouts use.
 local function text_box(t)
-  local w = shapes.text_width(t.text, t.size)
+  local w = shapes.block_width(t.text, t.size)
   local x = t.anchor == 'middle' and t.x - w / 2 or (t.anchor == 'end' and t.x - w or t.x)
   local shift = ({ middle = 0.35, top = 0.8, bottom = -0.22 })[t.baseline or 'alphabetic'] or 0
-  local base = t.y + shift * t.size
-  return { x = x, y = base - 0.75 * t.size, w = w, h = t.size }
+  local block = select(2, t.text:gsub('\n', '')) * t.size * 1.2
+  local base = t.y + shift * t.size - (t.baseline == 'middle' and block / 2 or 0)
+  return { x = x, y = base - 0.75 * t.size, w = w, h = t.size + block }
 end
 
 local function overlaps(a, b, eps)
@@ -1228,17 +1229,81 @@ test('holistic stage notes sources missing only one value, and builds one figure
   assert(has_text(quiet, 'No source plays in this section yet. Mark spans on the Space tab.'))
 end)
 
-test('holistic stage keeps a long name inside the front edge and in draw.io', function()
-  local values, unset = attrs.normalize({ pan_l = 40, pan_r = 44, distance = 1 })
-  local name = 'A very long source name ' .. string.rep('that keeps going ', 8)
-  local doc = layout_holistic.build({ sources = { { name = name, states = { { start = 0, finish = 5, attrs = values,
-    unset = unset } } } } })
+test('holistic stage keeps long names by their boxes, wrapped or cut with the full name below', function()
+  local function src(name, l, r, d)
+    local values, unset = attrs.normalize({ pan_l = l, pan_r = r, distance = d or 1 })
+    return { name = name, states = { { start = 0, finish = 5, attrs = values, unset = unset } } }
+  end
+  local short = 'Open High hat'
+  local two = 'Backing vocals, double tracked and wide'
+  local wide = 'A very long name for the string pad that fills the whole stage'
+  local pad = 'A very long source name that goes on and on and on about the synthesizer pad in the back'
+  local lead = pad:gsub('back$', 'front')
+  local word = ('Supercalifragilistic'):rep(4)
+  local doc = layout_holistic.build({ sources = { src(short, -6, -3), src(two, 3, 6), src(wide, -45, 45, 5),
+    src(pad, 40, 44), src(lead, -44, -40), src(word, -2, 2, 3) } })
   assert(shapes.validate(doc))
-  local walls = stage_walls(doc)
-  local label = find_all(doc, function(s) return s.kind == 'text' and s.text:sub(1, 6) == 'A very' end)[1]
-  assert(label and label.text ~= name and label.text:sub(-3) == '…', 'long name is shortened')
-  local box = text_box(label)
-  assert(box.x >= wall_x(walls.left, label.y) and box.x + box.w <= wall_x(walls.right, label.y), 'label inside the stage')
+  -- Names on the stage have an anchor; the full names listed under it don't.
+  local function label(start)
+    return find_all(doc, function(s) return s.kind == 'text' and s.anchor and s.text:sub(1, #start) == start end)[1]
+  end
+  local function lines(t) return select(2, t.text:gsub('\n', '')) + 1 end
+  local max = layout_holistic.DEFAULTS.max_label_w
+  -- A short name is as it always was: one line at 12 px, beside its narrow box.
+  local t = label('Open High hat')
+  assert(t.text == short and t.size == 12 and t.anchor == 'end', 'short name changed')
+  -- A longer one takes two lines, whole, no wider than the cap.
+  t = label('Backing')
+  assert(lines(t) == 2 and t.text:gsub('\n', ' ') == two and shapes.block_width(t.text, t.size) <= max, t.text)
+  -- A wide box holds its long name as before.
+  t = label('A very long name for')
+  assert(t.text == wide and t.size == 12 and not t.halo, 'the wide box lost its one-line name')
+  -- Too long for two lines: cut, numbered, and given in full under the stage. Names that
+  -- are cut to the same words are told apart by the numbers.
+  local cut = find_all(doc, function(s) return s.kind == 'text' and s.text:find('…', 1, true) end)
+  assert(#cut == 3, #cut .. ' labels cut')
+  for i, c in ipairs(cut) do
+    assert(lines(c) == 2 and c.text:sub(-4) == (' [%d]'):format(i), c.text)
+    assert(shapes.block_width(c.text, c.size) <= max, c.text .. ' is too wide')
+  end
+  local below = {}
+  for _, s in ipairs(doc.shapes) do
+    if s.kind == 'text' and s.size == 11 and not s.anchor then below[#below + 1] = s.text end
+  end
+  local notes = table.concat(below)
+  for i, name in ipairs({ pad, lead, word }) do
+    local want = (('[%d] %s'):format(i, name):gsub(' ', ''))
+    assert(notes:gsub(' ', ''):find(want, 1, true), 'no full name for ' .. name .. ': ' .. notes)
+  end
+  -- Nothing covers a neighbor, and every name is on the page.
+  local boxes, names = boxes_of(doc), {}
+  for _, s in ipairs(doc.shapes) do
+    for name in pairs(boxes) do
+      if s.kind == 'text' and s.anchor and name:sub(1, 5) == s.text:sub(1, 5) then
+        names[#names + 1] = { r = text_box(s), text = s.text }
+        break
+      end
+    end
+  end
+  assert(#names >= 6, 'only ' .. #names .. ' names found')
+  for _, n in ipairs(names) do
+    assert(n.r.x >= 0 and n.r.x + n.r.w <= doc.width, n.text .. ' runs off the page')
+  end
+  for i, s in ipairs(cut) do
+    local r = text_box(s)
+    for name, b in pairs(boxes) do
+      if name:sub(1, 5) ~= s.text:sub(1, 5) then assert(not overlaps(r, b), s.text .. ' covers ' .. name) end
+    end
+    for j = i + 1, #cut do assert(not overlaps(r, text_box(cut[j])), 'cut names overlap') end
+  end
+  write_svg(doc, 'holistic-long-names.svg')
+  write_file('holistic-long-names.drawio', drawio.render(doc))
+  -- In draw.io a two-line name inside its box is that box's text, on two lines.
+  local inside = layout_holistic.build({ sources = { src(two, -20, 20) } })
+  local held = find_all(inside, function(s) return s.kind == 'text' and s.text:find('Backing', 1, true) end)[1]
+  if held.text:find('\n', 1, true) then
+    assert(drawio.render(inside):find('value="Backing vocals, double tracked&lt;br&gt;', 1, true))
+  end
   -- In draw.io a fitting name becomes its box's text; one beside it stays its own cell.
   local xml = drawio.render(layout_holistic.build(space_project(), { section = 3 }))
   assert(xml:find('value="String Synth"', 1, true) and xml:find('id="c', 1, true))
@@ -4401,21 +4466,38 @@ test('batch export regenerates every submission without touching the students\' 
     return report
   end
 
-  -- Without a folder chooser: pick a project, go up a folder, accept, then cancel.
-  local asked, answers = {}, { 7, 6, 2 }
+  -- Without a folder chooser: pick a project, go up a folder, accept, then cancel. Each
+  -- chooser is announced first, because macOS shows no title on it.
+  local asked, answers = {}, { 1, 7, 6, 2 }
   local report = run_script(fake({
-    GetUserFileNameForRead = function() return true, at('Alice/Fire.rpp') end,
+    GetUserFileNameForRead = function()
+      asked[#asked + 1] = 'file chooser'
+      return true, at('Alice/Fire.rpp')
+    end,
     MB = function(text) asked[#asked + 1] = text; return table.remove(answers, 1) end,
   }, { '^JS_Dialog' }))
-  assert(report == nil and #asked == 3, 'cancel should export nothing')
-  assert(asked[2]:find(root, 1, true) and not asked[2]:find(sep .. 'Alice', 1, true), asked[2])
-  assert(asked[3]:find('Found 6 projects', 1, true), asked[3])
+  assert(report == nil and #asked == 5, 'cancel should export nothing')
+  assert(asked[1]:find('pick any REAPER project (.rpp)', 1, true) and asked[2] == 'file chooser', asked[1])
+  assert(asked[4]:find(root, 1, true) and not asked[4]:find(sep .. 'Alice', 1, true), asked[4])
+  assert(asked[5]:find('Found 6 projects', 1, true), asked[5])
   assert(not file_text(at(batch.SUMMARY_NAME)))
+
+  -- With the folder chooser, and cancelling the message before it.
+  asked = {}
+  report = run_script(fake({
+    JS_Dialog_BrowseForFolder = function() asked[#asked + 1] = 'folder chooser'; return 1, root end,
+    MB = function(text) asked[#asked + 1] = text; return 2 end,
+  }))
+  assert(report == nil and #asked == 1, 'cancelling the message should open no chooser')
+  assert(asked[1]:find('choose the folder', 1, true), asked[1])
 
   local tabs, current = open_tabs(), real.EnumProjects(-1)
   local said = {}
   local chooser = fake({
-    JS_Dialog_BrowseForFolder = function() return 1, root end,
+    JS_Dialog_BrowseForFolder = function()
+      assert(said[#said] and said[#said]:find('choose the folder', 1, true), 'the chooser opened unannounced')
+      return 1, root
+    end,
     MB = function(text) said[#said + 1] = text; return 1 end,
   })
   report = run_script(chooser)
@@ -4636,6 +4718,75 @@ test('batch export keeps long names apart and says what it did not export', func
     assert(summary:find(want, 1, true), 'summary lacks ' .. want .. '\n' .. summary)
   end
   assert(select(2, summary:gsub('unsaved changes', '')) == 1, summary)
+end)
+
+-- REAPER on Windows creates no folder whose path is 248 to 255 characters, though files in
+-- one are fine (mix-7sr), so the lengths here run through that gap and past 260.
+test('export and batch export write every figure into very long paths', function()
+  local sep = export.sep(real)
+  -- Not in the job folder on Windows: run_windows.sh can't zip paths this long back out.
+  local base = export.is_windows(real) and os.getenv('TEMP') .. sep or tmpdir
+  local root = (base .. 'batch-long-' .. os.time()):gsub('[/\\]+', sep)
+  -- A folder under root/name whose whole path is n bytes long, at most three levels down.
+  local function deep(name, n)
+    local path = root .. sep .. name
+    while #path < n do
+      local room = n - #path - 1
+      path = path .. (room > 0 and sep .. ('d'):rep(math.min(room, 120)) or 'd')
+    end
+    assert(#path == n, ('%s: %d, not %d; the checkout is too deep for this test'):format(name, #path, n))
+    return path
+  end
+  local rpp = student_rpp(root .. '-reference')
+  local students = {} -- {folder, file}
+  local function add(folder, file)
+    assert(export.make_dir(real, folder), 'could not make a folder ' .. #folder .. ' long')
+    write_bytes(folder .. sep .. file, rpp)
+    students[#students + 1] = { folder = folder, file = file }
+  end
+  -- "\Diagrams" adds 9: these put Diagrams at 247 (the last REAPER makes), 248, 255 and 256.
+  for _, n in ipairs({ 238, 239, 246, 247 }) do add(deep('a' .. n, n), 'Fire.rpp') end
+  -- The project's own folder in the gap, then one below it, then paths past 260.
+  for _, n in ipairs({ 248, 255, 270, 420 }) do add(deep('b' .. n, n), 'Fire.rpp') end
+  add(deep('c', 251) .. sep .. 'Zoë Canción d’été', 'Canción.rpp')
+  add(root .. sep .. 'e', ('n'):rep(246) .. '.rpp')
+
+  local report = batch.run(real, root)
+  local summary = file_text(report.summary) or ''
+  assert(#report.projects == #students and not report.stopped, summary:sub(1, 2000))
+  local by = {}
+  for _, p in ipairs(report.projects) do by[root .. sep .. p.rel] = p end
+  local long = 0
+  for _, s in ipairs(students) do
+    local p = by[s.folder .. sep .. s.file]
+    local where = #s.folder .. ': '
+    assert(p and p.ok and #p.errors == 0, where .. tostring(p and p.errors[1]))
+    assert(file_text(s.folder .. sep .. s.file) == rpp, where .. 'the project was changed')
+    local dir = root .. sep .. p.diagrams
+    for _, name in ipairs({ 'Form chart.svg', 'Form chart.drawio', 'Frequency over time - whole song.drawio',
+                            'Stereo location 02 Verse.svg', 'index.html', batch.MARKER }) do
+      assert(file_text(dir .. sep .. name), where .. 'no ' .. name)
+    end
+    -- Windows alone: say which figures its own programs can't open.
+    local warned = table.concat(p.notes, ' '):find('longer than 259', 1, true) ~= nil
+    local longest = utf8.len(dir .. sep .. 'Frequency over time - whole song.drawio')
+    if export.is_windows(real) and longest > 259 then long = long + 1; assert(warned, where .. 'no note about the long path') end
+    if not export.is_windows(real) then assert(not warned, where .. 'a Windows note on this system') end
+  end
+  assert(long > 0 or not export.is_windows(real), 'no case was long enough to warn about')
+end)
+
+test('a Diagrams folder that cannot be made is reported', function()
+  local sep = export.sep(real)
+  local file = (tmpdir .. 'a-file-' .. os.time()):gsub('[/\\]+', sep)
+  write_bytes(file, 'not a folder')
+  assert(not export.make_dir(real, file .. sep .. 'Diagrams'))
+  local before = export.out_dir
+  export.out_dir = file .. sep .. 'Diagrams'
+  local ran, dir, msg = pcall(export.diagram_dir, real, nil)
+  export.out_dir = before
+  assert(ran, dir)
+  assert(not dir and msg:find('Could not make the folder', 1, true) and msg:find('shorter path', 1, true), tostring(msg))
 end)
 
 local function finish()
