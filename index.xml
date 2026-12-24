@@ -3,43 +3,43 @@
 <index version="1" name="MUS109">
   <category name="Mix Diagrams">
     <reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">
-      <version name="0.0.4" author="Tate Carson" time="2026-12-24T03:59:15Z">
-        <source main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/MUS109_Mix_Diagrams.lua</source>
-        <source file="MUS109_Check_Setup.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/MUS109_Check_Setup.lua</source>
-        <source file="MUS109_Export_All_Projects.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/MUS109_Export_All_Projects.lua</source>
-        <source file="actions.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/actions.lua</source>
-        <source file="attrs.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/attrs.lua</source>
-        <source file="batch_export.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/batch_export.lua</source>
-        <source file="carry.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/carry.lua</source>
-        <source file="contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/contour.lua</source>
-        <source file="drawio.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/drawio.lua</source>
-        <source file="dynamic_axis.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/dynamic_axis.lua</source>
-        <source file="editor_geom.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/editor_geom.lua</source>
-        <source file="export.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/export.lua</source>
-        <source file="figure.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/figure.lua</source>
-        <source file="freq_axis.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/freq_axis.lua</source>
-        <source file="imgui_draw.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/imgui_draw.lua</source>
-        <source file="layout_dynamic_contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_dynamic_contour.lua</source>
-        <source file="layout_form.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_form.lua</source>
-        <source file="layout_freq_snapshot.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_freq_snapshot.lua</source>
-        <source file="layout_freq_time.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_freq_time.lua</source>
-        <source file="layout_holistic.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_holistic.lua</source>
-        <source file="layout_loudness_balance.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_loudness_balance.lua</source>
-        <source file="layout_stereo_time.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/layout_stereo_time.lua</source>
-        <source file="loudness.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/loudness.lua</source>
-        <source file="model.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/model.lua</source>
-        <source file="palette.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/palette.lua</source>
-        <source file="report.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/report.lua</source>
-        <source file="setup_check.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/setup_check.lua</source>
-        <source file="shapes.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/shapes.lua</source>
-        <source file="svg.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/svg.lua</source>
-        <source file="timeline.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/timeline.lua</source>
-        <source file="ui.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/ui.lua</source>
-        <source file="ui_contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/ui_contour.lua</source>
-        <source file="ui_preview.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/ui_preview.lua</source>
-        <source file="ui_spans.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/ui_spans.lua</source>
-        <source file="mus109_dynamic_contour.jsfx">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.4/mus109_dynamic_contour.jsfx</source>
-        <changelog><![CDATA[MUS 109 Mix Diagrams 0.0.4. See CHANGELOG.md in the repository.]]></changelog>
+      <version name="0.0.5" author="Tate Carson" time="2026-12-24T23:26:59Z">
+        <source main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/MUS109_Mix_Diagrams.lua</source>
+        <source file="MUS109_Check_Setup.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/MUS109_Check_Setup.lua</source>
+        <source file="MUS109_Export_All_Projects.lua" main="main">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/MUS109_Export_All_Projects.lua</source>
+        <source file="actions.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/actions.lua</source>
+        <source file="attrs.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/attrs.lua</source>
+        <source file="batch_export.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/batch_export.lua</source>
+        <source file="carry.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/carry.lua</source>
+        <source file="contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/contour.lua</source>
+        <source file="drawio.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/drawio.lua</source>
+        <source file="dynamic_axis.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/dynamic_axis.lua</source>
+        <source file="editor_geom.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/editor_geom.lua</source>
+        <source file="export.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/export.lua</source>
+        <source file="figure.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/figure.lua</source>
+        <source file="freq_axis.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/freq_axis.lua</source>
+        <source file="imgui_draw.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/imgui_draw.lua</source>
+        <source file="layout_dynamic_contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_dynamic_contour.lua</source>
+        <source file="layout_form.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_form.lua</source>
+        <source file="layout_freq_snapshot.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_freq_snapshot.lua</source>
+        <source file="layout_freq_time.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_freq_time.lua</source>
+        <source file="layout_holistic.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_holistic.lua</source>
+        <source file="layout_loudness_balance.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_loudness_balance.lua</source>
+        <source file="layout_stereo_time.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/layout_stereo_time.lua</source>
+        <source file="loudness.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/loudness.lua</source>
+        <source file="model.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/model.lua</source>
+        <source file="palette.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/palette.lua</source>
+        <source file="report.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/report.lua</source>
+        <source file="setup_check.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/setup_check.lua</source>
+        <source file="shapes.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/shapes.lua</source>
+        <source file="svg.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/svg.lua</source>
+        <source file="timeline.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/timeline.lua</source>
+        <source file="ui.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/ui.lua</source>
+        <source file="ui_contour.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/ui_contour.lua</source>
+        <source file="ui_preview.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/ui_preview.lua</source>
+        <source file="ui_spans.lua">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/ui_spans.lua</source>
+        <source file="mus109_dynamic_contour.jsfx">https://github.com/tatecarson/reaper-mix-diagrams/raw/v0.0.5/mus109_dynamic_contour.jsfx</source>
+        <changelog><![CDATA[MUS 109 Mix Diagrams 0.0.5. See CHANGELOG.md in the repository.]]></changelog>
       </version>
       <metadata>
         <link rel="website">https://github.com/tatecarson/reaper-mix-diagrams</link>
