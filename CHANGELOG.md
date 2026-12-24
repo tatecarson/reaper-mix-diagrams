@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.4 (2026-12-23)
+
+- Dynamic contour: **Show measured loudness (LUFS)** now reads reversed audio, and items that play only a section of their file, as you hear them. Before, the dotted line could follow the file from its start and in its forward order.
+- Dynamic contour, on a Mac: when you replace the audio file with a new mix of a different length, the dotted line now uses the new length.
+- Dynamic contour: the small picture beside the export button now shows a line that slides between levels, like the figure, not stair steps.
+- **Check Setup**, on Windows: the steps for copying the report now work. Right-click inside the **ReaScript console output** window, choose **Select All**, then press **Ctrl+C**.
+- Install guide: added help for Windows laptops with ARM processors, including which ReaPack file to download.
+- The tool's automated tests now pass on Windows (in a virtual machine) as well as on a Mac.
+
 ## 0.0.3 (2026-12-22)
 
 - Dynamic contour: **Show measured loudness (LUFS)** measures again when you replace the audio file with a new mix of the same name. Before, the dotted line could keep showing the old mix's loudness. With the panel open, the line updates a few seconds after the new file is saved.
