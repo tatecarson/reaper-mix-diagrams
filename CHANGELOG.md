@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.0.5 (2026-12-24)
 
-- On Windows, **Open Diagrams folder** and **Open report** now tell you when a path is too long for Windows to open (over 259 characters), and how to fix it. Before, they opened your Documents folder.
+- On Windows, you can now export from a project saved very deep in folders. Before, when the folder path came to about 250 characters, no figures were saved.
+- On Windows, **Open Diagrams folder** and **Open report** now tell you when a path is too long for Windows to open (over 259 characters), and how to fix it. Before, they opened your Documents folder or the wrong folder instead.
+- Holistic environment: a long source name now goes on two lines. One too long for that is cut off and numbered, with the full name under the stage.
+- For instructors: `MUS109_Export_All_Projects.lua` now says what to pick before the folder or file window opens. On a Mac, those windows have no title.
 - For instructors: two projects in one folder whose long names start alike no longer share a figures folder, where the second replaced the first one's figures.
-- For instructors: the export summary now lists folders with no project, folders too deep to search, `.rar` and `.7z` files, contours that look undrawn or lack an RDL, and projects open with unsaved changes.
+- For instructors: the export summary now lists folders with no project, folders too deep to search, `.rar` and `.7z` files, contours that look undrawn or lack an RDL, and projects open with unsaved changes. On Windows, it also notes figures whose paths are too long for File Explorer or Word to open.
 
 ## 0.0.4 (2026-12-23)
 

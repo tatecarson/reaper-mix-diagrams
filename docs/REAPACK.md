@@ -93,7 +93,7 @@ The trial itself uses ReaPack's ReaScript API (`ReaPack_AddSetRepository`) with 
 
 Not yet tried by hand: Check Setup's Reinstall hint in a ReaPack install, **Synchronize packages**, and Windows.
 
-Tags `v0.0.1` through `v0.0.4` are pushed. `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
+Tags `v0.0.1` through `v0.0.5` are pushed. `MIX_TRIAL_INDEX_URL=https://raw.githubusercontent.com/tatecarson/reaper-mix-diagrams/main/index.xml tools/reapack_trial.sh` checks the published index; then run the GUI import/install once (and on Windows if possible) before students are told to use step 4.
 
 ## Releasing an update
 
