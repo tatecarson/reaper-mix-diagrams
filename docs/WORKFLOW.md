@@ -221,6 +221,8 @@ At the bottom of the panel, once the project is saved, there are two buttons on 
 
 ![Report page with the form chart and its Download PNG button](images/report-page.png)
 
+On Windows, a project saved very deep in folders can have a path too long for Windows to open: more than 259 characters. The buttons then say **Windows can't open the Diagrams folder** (or **the report**) instead of opening it. Your exported figures are still there. Close REAPER, move the project folder higher up (into Documents, for example) or give the folders it is in shorter names, then open the project from its new place.
+
 ### Exporting again, and figures you edited
 
 You can save your edits to an `.svg` or `.drawio` file under its original name. For example, if you edit `Form chart.drawio` and export the form chart again, the tool renames your version `Form chart (edited).drawio` and writes the new figure as `Form chart.drawio`. If the first name is taken, it tries `Form chart (edited 2).drawio`, then `Form chart (edited 3).drawio`, until it finds a free name.

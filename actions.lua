@@ -290,6 +290,14 @@ local function with_report(r, proj, dir, msg)
   return msg .. ' Could not update the report: ' .. tostring(err)
 end
 
+-- Open the Diagrams folder, made first if needed. Not an undo step.
+function M.open_folder(r, proj)
+  local dir, err = export.diagram_dir(r, proj)
+  if not dir then return false, err end
+  local ok, msg = export.open_path(r, dir, 'the Diagrams folder')
+  return ok, msg or ''
+end
+
 -- Open the report page, rebuilt first so it matches the folder. Not an undo step.
 function M.open_report(r, proj)
   local dir, err = export.diagram_dir(r, proj)
@@ -298,8 +306,8 @@ function M.open_report(r, proj)
   if held and held.lock then return false, n, held end
   if not path then return false, 'Could not save the report: ' .. tostring(n) end
   if n == 0 then return false, 'Export a diagram first. The report shows your exported figures.' end
-  export.open_path(r, path)
-  return true, ''
+  local ok, msg = export.open_path(r, path, 'the report')
+  return ok, msg or ''
 end
 
 local function with_kept(msg, kept)

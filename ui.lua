@@ -124,10 +124,7 @@ function M.new(r, ImGui, ctx, opts)
       ImGui.TextDisabled(ctx, 'Save the project to export diagrams.')
       return
     end
-    if ImGui.SmallButton(ctx, 'Open Diagrams folder') then
-      local dir, err = export.diagram_dir(r, proj)
-      if dir then export.open_path(r, dir) else report(false, err) end
-    end
+    if ImGui.SmallButton(ctx, 'Open Diagrams folder') then report(actions.open_folder(r, proj)) end
     ImGui.SetItemTooltip(ctx, 'Exported figures are saved here, next to the project file.')
     ImGui.SameLine(ctx)
     if ImGui.SmallButton(ctx, 'Open report') then report(actions.open_report(r, proj)) end

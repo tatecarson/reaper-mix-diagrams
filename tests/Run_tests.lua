@@ -4720,6 +4720,18 @@ test('batch export keeps long names apart and says what it did not export', func
   assert(select(2, summary:gsub('unsaved changes', '')) == 1, summary)
 end)
 
+-- The path of a folder below `from` whose whole path is n bytes long, in folder names of at
+-- most 120.
+local function deep_folder(from, n)
+  local sep, path = export.sep(real), from
+  while #path < n do
+    local room = n - #path - 1
+    path = path .. (room > 0 and sep .. ('d'):rep(math.min(room, 120)) or 'd')
+  end
+  assert(#path == n, ('%d, not %d; the checkout is too deep for this test'):format(#path, n))
+  return path
+end
+
 -- REAPER on Windows creates no folder whose path is 248 to 255 characters, though files in
 -- one are fine (mix-7sr), so the lengths here run through that gap and past 260.
 test('export and batch export write every figure into very long paths', function()
@@ -4727,16 +4739,7 @@ test('export and batch export write every figure into very long paths', function
   -- Not in the job folder on Windows: run_windows.sh can't zip paths this long back out.
   local base = export.is_windows(real) and os.getenv('TEMP') .. sep or tmpdir
   local root = (base .. 'batch-long-' .. os.time()):gsub('[/\\]+', sep)
-  -- A folder under root/name whose whole path is n bytes long, at most three levels down.
-  local function deep(name, n)
-    local path = root .. sep .. name
-    while #path < n do
-      local room = n - #path - 1
-      path = path .. (room > 0 and sep .. ('d'):rep(math.min(room, 120)) or 'd')
-    end
-    assert(#path == n, ('%s: %d, not %d; the checkout is too deep for this test'):format(name, #path, n))
-    return path
-  end
+  local function deep(name, n) return deep_folder(root .. sep .. name, n) end
   local rpp = student_rpp(root .. '-reference')
   local students = {} -- {folder, file}
   local function add(folder, file)
@@ -4774,6 +4777,79 @@ test('export and batch export write every figure into very long paths', function
     if not export.is_windows(real) then assert(not warned, where .. 'a Windows note on this system') end
   end
   assert(long > 0 or not export.is_windows(real), 'no case was long enough to warn about')
+end)
+
+test('Windows paths over 259 characters are not handed to File Explorer', function()
+  local ran
+  local function on(os_name)
+    return fake({ GetOS = function() return os_name end, ExecProcess = function(cmd) ran = cmd end })
+  end
+  local function open(os_name, path)
+    ran = nil
+    local ok, msg = export.open_path(on(os_name), path, 'the Diagrams folder')
+    assert(ok == (ran ~= nil), 'ran and ok disagree')
+    return ok, msg
+  end
+  local function path(n) return 'C:\\' .. ('d'):rep(n - 3) end
+  assert(open('Win64', path(259)) and ran == 'explorer "' .. path(259) .. '"', ran)
+  local ok, msg = open('Win64', path(260))
+  assert(not ok)
+  for _, want in ipairs({ "can't open the Diagrams folder", '260 characters', '259 at most',
+      'move the project folder', 'shorter names' }) do
+    assert(msg:find(want, 1, true), 'no "' .. want .. '" in: ' .. msg)
+  end
+  -- Characters, not bytes, and one outside the BMP is two UTF-16 units.
+  assert(open('Win64', path(258) .. 'é'))
+  assert(not open('Win64', path(259) .. 'é'))
+  assert(open('Win64', path(257) .. '🎵'))
+  assert(not open('Win64', path(258) .. '🎵'))
+  for _, os_name in ipairs({ 'macOS-arm64', 'OSX64' }) do
+    assert(open(os_name, '/' .. ('d'):rep(600)))
+  end
+end)
+
+-- The panel's two footer buttons on projects whose Diagrams folder is <project folder> + 9
+-- characters and report page + 20, so each crosses 259 at a different depth. Real folders:
+-- on Windows the refusal is real, elsewhere both always open.
+in_scratch_project('open folder and open report say why a Windows path is too long to open', function(proj)
+  local sep = export.sep(real)
+  local windows = export.is_windows(real)
+  -- Not in the job folder on Windows: run_windows.sh can't zip paths this long back out.
+  local root = ((windows and os.getenv('TEMP') .. sep or tmpdir) .. 'open-long-' .. os.time()):gsub('[/\\]+', sep)
+  for _, case in ipairs({
+    { n = 239, folder = true, report = true },  -- 248 and 259
+    { n = 240, folder = true, report = false }, -- 249 and 260
+    { n = 250, folder = true, report = false }, -- 259 and 270
+    { n = 251, folder = false, report = false }, -- 260 and 271
+  }) do
+    local dir = deep_folder(root .. sep .. 'p' .. case.n, case.n)
+    assert(export.make_dir(real, dir .. sep .. export.FOLDER))
+    write_bytes(dir .. sep .. export.FOLDER .. sep .. 'Form chart.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>')
+    local ran = {}
+    local r = fake({
+      EnumProjects = function(i) if i == 0 then return proj, dir .. sep .. 'Fire.rpp' end end,
+      ExecProcess = function(cmd) ran[#ran + 1] = cmd end,
+    })
+    local where = case.n .. ': '
+
+    local ok, msg = actions.open_folder(r, proj)
+    if case.folder or not windows then
+      assert(ok and msg == '' and #ran == 1 and ran[1]:find(export.FOLDER .. '"', 1, true), where .. tostring(msg))
+    else
+      assert(not ok and #ran == 0 and msg:find("can't open the Diagrams folder", 1, true), where .. tostring(msg))
+    end
+
+    ran = {}
+    ok, msg = actions.open_report(r, proj)
+    if case.report or not windows then
+      assert(ok and msg == '' and #ran == 1 and ran[1]:find('index.html"', 1, true), where .. tostring(msg))
+    else
+      assert(not ok and #ran == 0 and msg:find("can't open the report", 1, true), where .. tostring(msg))
+    end
+    -- The page is rebuilt either way.
+    assert(file_text(dir .. sep .. export.FOLDER .. sep .. 'index.html'), where .. 'no report page')
+  end
 end)
 
 test('a Diagrams folder that cannot be made is reported', function()
