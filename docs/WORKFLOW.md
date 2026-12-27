@@ -119,6 +119,25 @@ The Space, Frequency and Loudness tabs show a **Preview** of your figure as you 
 
 ![Space tab with the holistic environment preview beside the controls](images/panel-space.png)
 
+### Listen to your track in parts
+
+You can hear your own track one octave band at a time, or as only its **Mid**, **Side**, **Left** or **Right** signal. Use it as evidence for what you mark on the **Space** and **Frequency** tabs.
+
+1. At the bottom of the panel, click **Listen in parts**. A small window opens.
+2. Drag across the ruler to select a short part, turn on repeat in REAPER's transport bar, and press play.
+3. Click a band, a signal, or one of each. **500 Hz** with **Side** plays only the side signal between 355 and 710 Hz.
+4. When you are done, click **Back to normal**.
+
+![Listen in parts window with the 250 Hz band and Side chosen](images/listen-in-parts.png)
+
+- **It changes only what you hear.** It sits in REAPER's **Monitoring FX**, so it is never saved in your project and never changes a render.
+- **It stays on** when you close its window, close the panel or open another project. While it is filtering, the bottom of the panel says **FILTERED** and has a **Back to normal** button. REAPER also shows a **MONITOR FX** button at the top right. Restarting REAPER goes back to the whole mix.
+- **Bands** are one octave wide. **31.5 Hz** is everything below 44 Hz, and **16 kHz** is everything above 11.3 kHz. They aren't level matched, so a band with little in it sounds quiet, and that is part of what you hear. If you turn your headphones up for a quiet band, turn them down again before you go back to normal.
+- **Mid** is what left and right share. **Side** is where they differ. Mid, Side, Left and Right play in both ears.
+- **A mono recording** has no side signal, so **Side** is silent. The window says when what you are playing sounds mono.
+
+Keep the plugin out of your tracks. If you add **MUS 109 Listen in parts** to a track yourself, it does change your render, and its window warns you.
+
 ### Space tab (stereo and distance)
 
 - **Stereo.** Drag across the arc to mark where you hear the sound, and how wide it is. L and R mark the speakers, at 30 degrees. The arc goes to 45 degrees for sounds that seem to come from outside the speakers. You can also type numbers in **Left edge** and **Right edge**. Minus means left.
@@ -132,7 +151,7 @@ In the demo, the first vocal span sits in the center, from 4° L to 4° R, at di
 - **Frequency.** Drag across the **Low**, **Mid** and **High** bands where most of the sound's energy is. A single click marks a narrow range. You can also type numbers in **Low** and **High**, in Hz.
 - **Density.** Choose from **1 Sparse** to **5 Very dense**.
 
-To help your ears, loop a short part and filter it in REAPER, as we did in class.
+To help your ears, loop a short part and [listen to it in parts](#listen-to-your-track-in-parts).
 
 In the demo, the first vocal span runs from 250 Hz to 5 kHz with density **3**.
 

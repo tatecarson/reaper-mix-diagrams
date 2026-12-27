@@ -92,7 +92,7 @@ With ReaPack, the tool is already in the action list; skip to step 4. With the Z
 
 1. In REAPER, choose **Actions > Show action list...**.
 2. Click **New action...**, then **Load ReaScript...**.
-3. Select `MUS109_Mix_Diagrams.lua`. Keep it in the same folder as the other `.lua` files and `mus109_dynamic_contour.jsfx`.
+3. Select `MUS109_Mix_Diagrams.lua`. Keep it in the same folder as the other `.lua` files and the two `.jsfx` files.
 4. Type `MUS109` in the **Filter** box, select **Script: MUS109_Mix_Diagrams.lua** and click **Run**.
 
 You only load it once. After that, type `MUS109` in the action list's **Filter** box and run it.
@@ -105,8 +105,9 @@ Read [docs/WORKFLOW.md](docs/WORKFLOW.md). It goes from opening your song to put
 
 To try the tool first, open `demo/Fire demo.rpp`. It is a sample analysis of Waxahatchee's "Fire". It has no audio, and its values are only examples.
 
-Three things in the panel save time:
+Four things in the panel save time:
 
+- **Listen in parts.** At the bottom of the panel, hear your track one octave band at a time, or as mid, side, left or right. It goes in REAPER's Monitoring FX, so it is never saved in your project or rendered. See [Listen to your track in parts](docs/WORKFLOW.md#listen-to-your-track-in-parts).
 - **Preview.** The Space, Frequency and Loudness tabs show your figure as you work, so you can see a change before you export.
 - **Carry into the next section.** In step 1 on the Space, Frequency and Loudness tabs, a button such as **Carry Verse 1 into Verse 2** copies what is still playing at the end of one section into the next, so you only change what is different.
 - **Open report.** At the bottom of the panel, **Open report** opens a web page of your exported figures. Each has a **Download PNG** button, for pasting into Google Docs.

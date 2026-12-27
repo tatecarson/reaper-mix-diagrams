@@ -8,6 +8,7 @@ local palette = dofile(here .. 'palette.lua')
 local ui_spans = dofile(here .. 'ui_spans.lua')
 local ui_contour = dofile(here .. 'ui_contour.lua')
 local export = dofile(here .. 'export.lua')
+local listen = dofile(here .. 'listen.lua')
 
 local M = {}
 
@@ -118,18 +119,33 @@ function M.new(r, ImGui, ctx, opts)
   end
 
   -- Footer: open the project's Diagrams folder or report page from any tab, creating them
-  -- if needed.
-  local function draw_folder_buttons()
+  -- if needed, and "Listen in parts". While that is filtering, the footer says what is
+  -- heard in place of the version numbers, so the footer never gets taller.
+  local heard
+  local function draw_footer()
     if not export.project_dir(r, proj) then
       ImGui.TextDisabled(ctx, 'Save the project to export diagrams.')
-      return
+    else
+      if ImGui.SmallButton(ctx, 'Open Diagrams folder') then report(actions.open_folder(r, proj)) end
+      ImGui.SetItemTooltip(ctx, 'Exported figures are saved here, next to the project file.')
+      ImGui.SameLine(ctx)
+      if ImGui.SmallButton(ctx, 'Open report') then report(actions.open_report(r, proj)) end
+      ImGui.SetItemTooltip(ctx, 'A web page of your exported figures, with PNG downloads for Google Docs.')
+      ImGui.SameLine(ctx)
     end
-    if ImGui.SmallButton(ctx, 'Open Diagrams folder') then report(actions.open_folder(r, proj)) end
-    ImGui.SetItemTooltip(ctx, 'Exported figures are saved here, next to the project file.')
+    if ImGui.SmallButton(ctx, 'Listen in parts') then report(listen.open(r)) end
+    ImGui.SetItemTooltip(ctx, 'Hear one octave band, or the mid, side, left or right signal. It goes in '
+      .. 'Monitoring FX, so it is never saved in your project or your renders.')
     ImGui.SameLine(ctx)
-    if ImGui.SmallButton(ctx, 'Open report') then report(actions.open_report(r, proj)) end
-    ImGui.SetItemTooltip(ctx, 'A web page of your exported figures, with PNG downloads for Google Docs.')
-    ImGui.SameLine(ctx)
+    heard = listen.filtering(r)
+    if heard then
+      if ImGui.SmallButton(ctx, 'Back to normal') then report(listen.normal(r)) end
+      ImGui.SameLine(ctx)
+      ImGui.TextColored(ctx, 0xF29A4AFF, 'FILTERED: ' .. heard)
+    else
+      ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
+        opts.status.reaper_version, opts.status.imgui_version))
+    end
   end
 
   -- A color swatch that commits once the mouse is released.
@@ -486,9 +502,7 @@ function M.new(r, ImGui, ctx, opts)
         ImGui.PopTextWrapPos(ctx)
       end
       draw_lock_button()
-      draw_folder_buttons()
-      ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
-        opts.status.reaper_version, opts.status.imgui_version))
+      draw_footer()
       ImGui.End(ctx)
     end
     return open
@@ -498,6 +512,9 @@ function M.new(r, ImGui, ctx, opts)
   -- offers to clear (nil when it offers none).
   function ui.report(ok, msg, info) report(ok, msg, info) end
   function ui.lock_offer() return held_lock end
+
+  -- For tests: what the footer last said "Listen in parts" was filtering, or nil.
+  function ui.heard() return heard end
 
   -- For tests: the project table the panel is currently showing.
   function ui.project() refresh(false); return project end

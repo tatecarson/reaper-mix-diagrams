@@ -8,6 +8,8 @@ How the tool ships through ReaPack (decision from bead mix-hy9.9; index and tria
 
 That needs no Lua change, keeps the effect's name in saved projects as it is (`JS:MUS109/mus109_dynamic_contour.jsfx`), and the ZIP install and the ReaPack install behave the same. The cost: ReaPack doesn't manage the copy in `Effects/MUS109/`. It appears when the panel first opens, and it stays behind if the package is uninstalled, which is what saved projects want.
 
+A second effect, `mus109_listen_in_parts.jsfx` ("Listen in parts", in Monitoring FX), ships and installs the same way (`model.install_fx`). It is copied when the panel's **Listen in parts** button is clicked, not when the panel opens.
+
 ## How it works today
 
 - `model.install_contour_fx` reads `mus109_dynamic_contour.jsfx` from the script's own folder and writes it to `<resource>/Effects/MUS109/` when that file is missing or different. It runs when the panel opens (`ui_contour.new`) and when the contour track is made (`ensure_contour`).
@@ -56,7 +58,7 @@ Option 2 could keep today's exact path with `file="../mus109_dynamic_contour.jsf
 
 `tools/make_index.sh` builds the index for this repo:
 
-- `index.xml` at the repo root is the generated index, committed with the scripts. A test checks that it lists every root `.lua` file and the JSFX once, with the right `main` attributes and version.
+- `index.xml` at the repo root is the generated index, committed with the scripts. A test checks that it lists every root `.lua` and `.jsfx` file once, with the right `main` attributes and version. Files added since the released version stay out until the next release (the test lists them for that version).
 - The package is one `<reapack name="MUS109_Mix_Diagrams.lua" type="script" desc="MUS 109 Mix Diagrams">` in category `Mix Diagrams`, index name `MUS109`. The three entry scripts (`MUS109_Mix_Diagrams.lua`, `MUS109_Check_Setup.lua`, `MUS109_Export_All_Projects.lua`) have `<source main="main">`; every other `.lua` file and `mus109_dynamic_contour.jsfx` are plain sources with `file="..."`, no type and no main. The JSFX therefore lands next to the scripts in `Scripts/MUS109/Mix Diagrams/`.
 - By default each source URL is `https://github.com/tatecarson/reaper-mix-diagrams/raw/v<version>/<file>`: the release tag, so a release's files stay put. `tools/make_index.sh <base-url>` overrides the base, and `tools/reapack_trial.sh` passes `file://<checkout>` to install from the local checkout.
 - To release a new version, follow "Releasing an update" below.

@@ -9,7 +9,8 @@
 --   4. MUS109_Check_Setup.lua passes when it runs from the installed folder;
 --   5. making a contour track installs the effect into Effects/MUS109/ under the name
 --      saved projects use (JS:MUS109/mus109_dynamic_contour.jsfx);
---   6. the panel opens from the installed folder.
+--   6. "Listen in parts" puts its effect into Monitoring FX from the installed folder;
+--   7. the panel opens from the installed folder.
 -- It writes PASS/FAIL/INFO lines to MIX_TRIAL_OUT, then MIX_TRIAL_DONE if set, and quits REAPER. Nothing here may
 -- raise inside a deferred callback (REAPER would show a blocking error dialog), so every
 -- step runs under pcall and a failure ends the trial.
@@ -228,7 +229,16 @@ local function verify()
     check('REAPER loaded the effect (not offline)', false, 'no effect on the contour track')
   end
 
-  -- 6. The panel opens from the installed folder, for a few frames, as the window test
+  -- 6. Listen in parts, as the panel's button does it, but without opening its window.
+  local listen = dofile(INSTALLED .. 'listen.lua')
+  local fx, master = listen.add(r)
+  check('"Listen in parts" goes into Monitoring FX from the installed folder', fx and #listen.instances(r) == 1
+    and not r.TrackFX_GetOffline(master, fx), fx and '' or tostring(master))
+  check('the listen effect in Effects/MUS109/ matches the one in the package',
+    read(join(RES, 'Effects', 'MUS109', listen.FX_FILE)) == read(join(REPO, listen.FX_FILE)))
+  if fx then r.TrackFX_Delete(master, fx) end
+
+  -- 7. The panel opens from the installed folder, for a few frames, as the window test
   --    does. When its frames are over, the script below ends the trial.
   MIX_DIAGRAMS_SMOKE = { frames = 20, done = end_trial('the trial after the panel test', function(report)
     say('INFO panel test: shown=' .. tostring(report.shown) .. ', frames=' .. tostring(report.frames)

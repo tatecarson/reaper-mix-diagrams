@@ -233,13 +233,17 @@ test('index.xml lists every package file once with the right Action List entries
   assert(ver == version and author == 'Tate Carson', tostring(ver) .. ' by ' .. tostring(author))
   assert(time and #time == 20 and time:match('^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$'), tostring(time))
 
+  -- Files added since a version was tagged stay out of the index until the next release:
+  -- the tag doesn't have them, so listing them would break installs (docs/REAPACK.md).
+  -- This entry stops applying as soon as VERSION changes.
+  local unreleased = ({ ['0.0.5'] = { ['listen.lua'] = true, ['mus109_listen_in_parts.jsfx'] = true } })[version] or {}
   local want = {}
   real.EnumerateFiles(bundle, -1)
   local i = 0
   while true do
     local name = real.EnumerateFiles(bundle, i)
     if not name then break end
-    if name:match('%.lua$') or name == 'mus109_dynamic_contour.jsfx' then want[name] = true end
+    if (name:match('%.lua$') or name:match('%.jsfx$')) and not unreleased[name] then want[name] = true end
     i = i + 1
   end
   local mains = { ['MUS109_Mix_Diagrams.lua'] = true, ['MUS109_Check_Setup.lua'] = true,
@@ -263,12 +267,13 @@ test('index.xml lists every package file once with the right Action List entries
     ('%d files, %d entry scripts'):format(total, main_count))
 end)
 
-test('check setup reports a missing or empty contour effect', function()
-  local FX = 'mus109_dynamic_contour.jsfx'
-  assert(FX == dofile(bundle .. 'contour.lua').FX_FILE, 'Check Setup looks for the wrong effect file')
+test('check setup reports a missing or empty contour or listen effect', function()
+  local CONTOUR, LISTEN = 'mus109_dynamic_contour.jsfx', 'mus109_listen_in_parts.jsfx'
+  assert(CONTOUR == dofile(bundle .. 'contour.lua').FX_FILE, 'Check Setup looks for the wrong effect file')
+  assert(LISTEN == dofile(bundle .. 'listen.lua').FX_FILE, 'Check Setup looks for the wrong effect file')
   local copy = check_dir .. 'bundle/'
   real.RecursiveCreateDirectory(copy, 0)
-  local names = { FX }
+  local names = { CONTOUR, LISTEN }
   real.EnumerateFiles(bundle, -1)
   local i = 0
   while true do
@@ -283,16 +288,19 @@ test('check setup reports a missing or empty contour effect', function()
   local c = by['Mix Diagrams files']
   assert(report.ok and c.status == 'PASS', report.text)
 
-  os.remove(copy .. FX)
-  report, by = run_check({ dir = copy })
-  c = by['Mix Diagrams files']
-  assert(not report.ok and report.failures == 1 and c.status == 'FAIL', report.text)
-  assert(c.detail:find('missing: ' .. FX .. ' (looked in', 1, true), c.detail)
-  assert(c.fix:find('unzip', 1, true) and report.box:find(FX, 1, true))
+  for _, FX in ipairs({ CONTOUR, LISTEN }) do
+    os.remove(copy .. FX)
+    report, by = run_check({ dir = copy })
+    c = by['Mix Diagrams files']
+    assert(not report.ok and report.failures == 1 and c.status == 'FAIL', report.text)
+    assert(c.detail:find('missing: ' .. FX .. ' (looked in', 1, true), c.detail)
+    assert(c.fix:find('unzip', 1, true) and report.box:find(FX, 1, true))
 
-  put_file(copy .. FX, '')
-  report, by = run_check({ dir = copy })
-  assert(by['Mix Diagrams files'].detail:find('damaged: ' .. FX, 1, true), report.text)
+    put_file(copy .. FX, '')
+    report, by = run_check({ dir = copy })
+    assert(by['Mix Diagrams files'].detail:find('damaged: ' .. FX, 1, true), report.text)
+    put_file(copy .. FX, read_file(bundle .. FX))
+  end
   for _, name in ipairs(names) do os.remove(copy .. name) end
 end)
 
@@ -3944,6 +3952,9 @@ in_scratch_project('measured loudness reads a song replaced in place, and retrie
   assert(later() == fresh, 'the panel re-read it twice')
 end)
 
+dofile(testdir .. 'listen_tests.lua')(test, bundle, { tmpdir = tmpdir, in_scratch_project = in_scratch_project,
+  note = function(line) result[#result + 1] = 'INFO ' .. line end })
+
 -- ---------------------------------------------------------------- instructor batch export
 
 local function open_tabs()
@@ -4945,6 +4956,8 @@ local smoke_previews = {} -- figure key -> ops drawn, or the preview's error
 local smoke_places = {}   -- each frame's figure position in the side column, and where the steps ended
 local smoke_layouts = {}  -- 'beside' / 'below' -> true once a preview was drawn that way
 local smoke_lock = {}     -- {dir, offer = ui.lock_offer(), cleared}
+local listen = dofile(bundle .. 'listen.lua')
+local smoke_listen = {}   -- what the footer said while filtering, and after
 local removed_at         -- the frame whose start removes the rows beside the Space preview
 -- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
 -- between a wide window (preview beside the steps) and a narrow one (preview below).
@@ -4983,6 +4996,21 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
         { pan_l_end = false, pan_r_end = false })
     end
     if not fixed_width then smoke_size[1] = n % 4 < 2 and 1200 or 680 end
+    -- Listen in parts filtering: the footer says so, until it is back to normal.
+    -- MIX_TEST_LISTEN=1 keeps it filtering for screenshots. Without its window, which
+    -- would cover the panel.
+    if n == 10 then
+      local fx, master = listen.add(real)
+      if fx then
+        real.TrackFX_SetParam(master, fx, listen.BAND_PARAM, 5)
+        real.TrackFX_SetParam(master, fx, listen.SIGNAL_PARAM, 2)
+      end
+    elseif n == 14 then
+      smoke_listen.on = ui.heard()
+      if not os.getenv('MIX_TEST_LISTEN') then listen.normal(real) end
+    elseif n == 17 then
+      smoke_listen.off = ui.heard() == nil
+    end
     -- An export finds a lock left by a crash: the status line offers to clear it, and the
     -- button draws for a few frames. MIX_TEST_LOCK=1 keeps it for screenshots.
     if n == 3 then
@@ -4999,6 +5027,13 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
   end,
   done = function(rep)
   MIX_DIAGRAMS_SMOKE = nil
+  local heard_ok = smoke_listen.on == '500 Hz band, side only'
+    and (smoke_listen.off or os.getenv('MIX_TEST_LISTEN') ~= nil)
+  result[#result + 1] = (heard_ok and 'PASS ' or 'FAIL ') .. 'panel says when Listen in parts is filtering'
+    .. (heard_ok and '' or (' (' .. tostring(smoke_listen.on) .. ', ' .. tostring(smoke_listen.off) .. ')'))
+  pcall(function()
+    for _, fx in ipairs(listen.instances(real)) do real.TrackFX_Delete(real.GetMasterTrack(0), fx) end
+  end)
   local offered = smoke_lock.offer and smoke_lock.offer.lock and not smoke_lock.offer.lock.mine
   local lock_ok = offered and (smoke_lock.cleared or os.getenv('MIX_TEST_LOCK') ~= nil)
   if smoke_lock.dir then

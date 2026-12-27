@@ -481,37 +481,36 @@ function M.contour_fx(r, tr)
   end
 end
 
--- Where REAPER looks for the contour JSFX.
-function M.contour_fx_path(r)
+-- Where REAPER looks for one of the tool's JSFX.
+function M.fx_path(r, file)
   local sep = (r.GetOS() or ''):match('^Win') and '\\' or '/'
-  return table.concat({ r.GetResourcePath(), 'Effects', contour.FX_DIR, contour.FX_FILE }, sep),
+  return table.concat({ r.GetResourcePath(), 'Effects', contour.FX_DIR, file }, sep),
     table.concat({ r.GetResourcePath(), 'Effects', contour.FX_DIR }, sep)
 end
 
--- Copy the contour JSFX that ships next to this script into REAPER's Effects folder, so
--- a computer that never had it can load it. Writes only when the file is missing or
--- different. If the script folder has no JSFX but the effect is already installed (a
--- student copied only the .lua files), keep the installed copy. Returns true, or nil
--- and an error.
-function M.install_contour_fx(r)
-  local src = io.open(here .. contour.FX_FILE, 'rb')
+-- Copy a JSFX that ships next to this script into REAPER's Effects folder, so a computer
+-- that never had it can load it. Writes only when the file is missing or different. If
+-- the script folder has no JSFX but the effect is already installed (a student copied
+-- only the .lua files), keep the installed copy. Returns true, or nil and an error.
+function M.install_fx(r, file)
+  local src = io.open(here .. file, 'rb')
   local text
   if src then
     text = src:read('a')
     src:close()
   end
-  local path, dir = M.contour_fx_path(r)
+  local path, dir = M.fx_path(r, file)
   local cur = io.open(path, 'rb')
   if cur then
     local have = cur:read('a')
     cur:close()
     if not src then
       if have ~= '' then return true end
-      return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder and the installed copy is empty'
+      return nil, 'the file ' .. file .. ' is missing from the script folder and the installed copy is empty'
     end
     if have == text then return true end
   elseif not src then
-    return nil, 'the file ' .. contour.FX_FILE .. ' is missing from the script folder'
+    return nil, 'the file ' .. file .. ' is missing from the script folder'
   end
   r.RecursiveCreateDirectory(dir, 0)
   local out, err = io.open(path, 'wb')
@@ -520,6 +519,9 @@ function M.install_contour_fx(r)
   out:close()
   return true
 end
+
+function M.contour_fx_path(r) return M.fx_path(r, contour.FX_FILE) end
+function M.install_contour_fx(r) return M.install_fx(r, contour.FX_FILE) end
 
 M.CONTOUR_START = 6 -- mf, the JSFX slider's default
 

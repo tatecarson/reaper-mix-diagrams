@@ -11,8 +11,9 @@ local r = opts.reaper or reaper
 local TITLE = 'MUS 109 Check Setup'
 local VERSION = '0.0.5'
 local MAIN = 'MUS109_Mix_Diagrams.lua'
--- Bundled files that no dofile line names: the effect behind the dynamic contour track.
-local OTHER_FILES = { 'mus109_dynamic_contour.jsfx' }
+-- Bundled files that no dofile line names: the effects behind the dynamic contour track
+-- and "Listen in parts".
+local OTHER_FILES = { 'mus109_dynamic_contour.jsfx', 'mus109_listen_in_parts.jsfx' }
 local dir = opts.dir or debug.getinfo(1, 'S').source:sub(2):match('^(.*[/\\])')
 
 local loaded, setup = pcall(dofile, dir .. 'setup_check.lua')
