@@ -123,7 +123,7 @@ The Space, Frequency and Loudness tabs show a **Preview** of your figure as you 
 
 You can hear your own track one octave band at a time, or as only its **Mid**, **Side**, **Left** or **Right** signal. Use it as evidence for what you mark on the **Space** and **Frequency** tabs.
 
-1. At the bottom of the panel, click **Listen in parts**. A small window opens.
+1. At the top of the panel, click **Listen in parts**. A small window opens.
 2. Drag across the ruler to select a short part, turn on repeat in REAPER's transport bar, and press play.
 3. Click a band, a signal, or one of each. **500 Hz** with **Side** plays only the side signal between 355 and 710 Hz.
 4. When you are done, click **Back to normal**.
@@ -133,7 +133,9 @@ You can hear your own track one octave band at a time, or as only its **Mid**, *
 - **The window looks like your figures.** The bands are on the frequency axis, with high sounds at the top, and the signal you chose is filled in on the sound stage.
 - **The bars** show how much of the song is in each band as it plays, so you can see where to listen. With **Side** chosen, they show the side signal only. They are a guide: mark what you hear.
 - **It changes only what you hear.** It sits in REAPER's **Monitoring FX**, so it is never saved in your project and never changes a render.
-- **It stays on** when you close its window, close the panel or open another project. While it is filtering, the bottom of the panel says **FILTERED** and has a **Back to normal** button. REAPER also shows a **MONITOR FX** button at the top right. Restarting REAPER goes back to the whole mix.
+- **It stays on** when you close its window, close the panel or open another project. While it is filtering, the top of the panel says **FILTERED** and has a **Back to normal** button. REAPER also shows a **MONITOR FX** button at the top right. Restarting REAPER goes back to the whole mix.
+- **If you had switched Monitoring FX off** with that **MONITOR FX** button, **Listen in parts** switches it back on, along with anything else in it.
+- **If the panel says FILTERED by 2 copies**, you have added the plugin twice. Open **View > Monitoring FX** and delete one.
 - **Bands** are one octave wide. **31.5 Hz** is everything below 44 Hz, and **16 kHz** is everything above 11.3 kHz. They aren't level matched, so a band with little in it sounds quiet, and that is part of what you hear. If you turn your headphones up for a quiet band, turn them down again before you go back to normal.
 - **Mid** is what left and right share. **Side** is where they differ. Mid, Side, Left and Right play in both ears. The stage shades its outer parts for **Side**, but Side isn't only the sounds at the edges: a sound a little off center is in both Mid and Side.
 - **A mono recording** has no side signal, so **Side** is silent. The window says when what you are playing sounds mono.

@@ -118,10 +118,37 @@ function M.new(r, ImGui, ctx, opts)
     if tooltip then ImGui.SetItemTooltip(ctx, tooltip) end
   end
 
-  -- Footer: open the project's Diagrams folder or report page from any tab, creating them
-  -- if needed, and "Listen in parts". While that is filtering, the footer says what is
-  -- heard in place of the version numbers, so the footer never gets taller.
+  -- "Listen in parts", in its own row above the tabs, in a color of its own so it isn't
+  -- missed. While it is filtering, the row says what is heard and has "Back to normal".
+  -- The row is the same height either way, so nothing below it moves.
   local heard
+  local function draw_listen()
+    ImGui.PushStyleVar(ctx, ImGui.StyleVar_FramePadding, 14, 7)
+    ImGui.PushStyleColor(ctx, ImGui.Col_Button, 0x7B4FB5FF)
+    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonHovered, 0x9165CCFF)
+    ImGui.PushStyleColor(ctx, ImGui.Col_ButtonActive, 0x613A96FF)
+    ImGui.PushStyleColor(ctx, ImGui.Col_Text, 0xFFFFFFFF)
+    if ImGui.Button(ctx, 'Listen in parts') then report(listen.open(r)) end
+    ImGui.PopStyleColor(ctx, 4)
+    ImGui.SetItemTooltip(ctx, 'Hear one octave band, or the mid, side, left or right signal. It goes in '
+      .. 'Monitoring FX, so it is never saved in your project or your renders.')
+    ImGui.SameLine(ctx)
+    heard = listen.filtering(r)
+    if heard then
+      if ImGui.Button(ctx, 'Back to normal') then report(listen.normal(r)) end
+      ImGui.SameLine(ctx)
+      ImGui.AlignTextToFramePadding(ctx)
+      ImGui.TextColored(ctx, 0xF29A4AFF, 'FILTERED: ' .. heard)
+    else
+      ImGui.AlignTextToFramePadding(ctx)
+      ImGui.TextDisabled(ctx, 'Hear one octave band, or mid, side, left or right.')
+    end
+    ImGui.PopStyleVar(ctx)
+    ImGui.Spacing(ctx)
+  end
+
+  -- Footer: open the project's Diagrams folder or report page from any tab, creating them
+  -- if needed, and the version numbers.
   local function draw_footer()
     if not export.project_dir(r, proj) then
       ImGui.TextDisabled(ctx, 'Save the project to export diagrams.')
@@ -133,19 +160,8 @@ function M.new(r, ImGui, ctx, opts)
       ImGui.SetItemTooltip(ctx, 'A web page of your exported figures, with PNG downloads for Google Docs.')
       ImGui.SameLine(ctx)
     end
-    if ImGui.SmallButton(ctx, 'Listen in parts') then report(listen.open(r)) end
-    ImGui.SetItemTooltip(ctx, 'Hear one octave band, or the mid, side, left or right signal. It goes in '
-      .. 'Monitoring FX, so it is never saved in your project or your renders.')
-    ImGui.SameLine(ctx)
-    heard = listen.filtering(r)
-    if heard then
-      if ImGui.SmallButton(ctx, 'Back to normal') then report(listen.normal(r)) end
-      ImGui.SameLine(ctx)
-      ImGui.TextColored(ctx, 0xF29A4AFF, 'FILTERED: ' .. heard)
-    else
-      ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
-        opts.status.reaper_version, opts.status.imgui_version))
-    end
+    ImGui.TextDisabled(ctx, ('v%s  |  REAPER %s  |  ReaImGui %s'):format(opts.version,
+      opts.status.reaper_version, opts.status.imgui_version))
   end
 
   -- A color swatch that commits once the mouse is released.
@@ -483,6 +499,7 @@ function M.new(r, ImGui, ctx, opts)
     end
     local visible, open = ImGui.Begin(ctx, opts.title, true)
     if visible then
+      draw_listen()
       if ImGui.BeginTabBar(ctx, 'tabs') then
         -- In the order a student works: sections, then sources, then what each one does.
         tab('Sections', draw_sections_tab)
@@ -513,7 +530,7 @@ function M.new(r, ImGui, ctx, opts)
   function ui.report(ok, msg, info) report(ok, msg, info) end
   function ui.lock_offer() return held_lock end
 
-  -- For tests: what the footer last said "Listen in parts" was filtering, or nil.
+  -- For tests: what the panel last said "Listen in parts" was filtering, or nil.
   function ui.heard() return heard end
 
   -- For tests: the project table the panel is currently showing.

@@ -107,7 +107,7 @@ To try the tool first, open `demo/Fire demo.rpp`. It is a sample analysis of Wax
 
 Four things in the panel save time:
 
-- **Listen in parts.** At the bottom of the panel, hear your track one octave band at a time, or as mid, side, left or right. It goes in REAPER's Monitoring FX, so it is never saved in your project or rendered. See [Listen to your track in parts](docs/WORKFLOW.md#listen-to-your-track-in-parts).
+- **Listen in parts.** At the top of the panel, hear your track one octave band at a time, or as mid, side, left or right. It goes in REAPER's Monitoring FX, so it is never saved in your project or rendered. See [Listen to your track in parts](docs/WORKFLOW.md#listen-to-your-track-in-parts).
 - **Preview.** The Space, Frequency and Loudness tabs show your figure as you work, so you can see a change before you export.
 - **Carry into the next section.** In step 1 on the Space, Frequency and Loudness tabs, a button such as **Carry Verse 1 into Verse 2** copies what is still playing at the end of one section into the next, so you only change what is different.
 - **Open report.** At the bottom of the panel, **Open report** opens a web page of your exported figures. Each has a **Download PNG** button, for pasting into Google Docs.

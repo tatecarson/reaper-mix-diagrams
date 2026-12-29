@@ -4957,7 +4957,7 @@ local smoke_places = {}   -- each frame's figure position in the side column, an
 local smoke_layouts = {}  -- 'beside' / 'below' -> true once a preview was drawn that way
 local smoke_lock = {}     -- {dir, offer = ui.lock_offer(), cleared}
 local listen = dofile(bundle .. 'listen.lua')
-local smoke_listen = {}   -- what the footer said while filtering, and after
+local smoke_listen = {}   -- what the panel said while filtering, and after
 local removed_at         -- the frame whose start removes the rows beside the Space preview
 -- MIX_TEST_WIDTH=<px> holds one window width for screenshots; otherwise it alternates
 -- between a wide window (preview beside the steps) and a narrow one (preview below).
@@ -4996,7 +4996,7 @@ MIX_DIAGRAMS_SMOKE = { frames = total_frames, previews = smoke_previews, layouts
         { pan_l_end = false, pan_r_end = false })
     end
     if not fixed_width then smoke_size[1] = n % 4 < 2 and 1200 or 680 end
-    -- Listen in parts filtering: the footer says so, until it is back to normal.
+    -- Listen in parts filtering: the panel says so, until it is back to normal.
     -- MIX_TEST_LISTEN=1 keeps it filtering for screenshots. Without its window, which
     -- would cover the panel.
     if n == 10 then

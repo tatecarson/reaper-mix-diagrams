@@ -144,7 +144,7 @@ On the stereo location graph every source shown gets its name on the figure wher
 
 ## Mix Diagrams Listen in parts
 
-`mus109_listen_in_parts.jsfx` goes into REAPER's Monitoring FX (`listen.lua`, the footer's **Listen in parts** button), so students hear one octave band, mid, side, left or right. It is never saved in the `.rpp` or applied to renders, makes no undo step, and its `@serialize` returns it to the whole mix whenever REAPER restores it. Keep its sliders in step with `listen.lua`. Its window is drawn like the figures, with a bar in each band that follows the chosen signal. `tests/listen_tests.lua` measures bands, signals, bar levels, switching and the ceiling; see CLAUDE.md, Architecture Overview. It ships like the contour JSFX (`OTHER_FILES`, a plain file in the ReaPack package).
+`mus109_listen_in_parts.jsfx` goes into REAPER's Monitoring FX (`listen.lua`, the **Listen in parts** button above the panel's tabs), so students hear one octave band, mid, side, left or right. It is never saved in the `.rpp` or applied to renders, makes no undo step, and its `@serialize` returns it to the whole mix whenever REAPER restores it. Keep its sliders in step with `listen.lua`. Its window is drawn like the figures, with a bar in each band that follows the chosen signal. `tests/listen_tests.lua` measures bands, signals, bar levels, switching and the ceiling; see CLAUDE.md, Architecture Overview. It ships like the contour JSFX (`OTHER_FILES`, a plain file in the ReaPack package).
 
 ## Mix Diagrams ReaPack
 
