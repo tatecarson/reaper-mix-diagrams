@@ -49,10 +49,12 @@ for file in $(ls -1 *.lua | sort); do
   printf '        <source file="%s">%s/%s</source>\n' "$file" "$base" "$file"
 done
 
-# The dynamic contour's effect ships as a plain file next to the scripts (no type,
-# no main). The script copies it into <resource>/Effects/MUS109/, so saved projects
-# keep JS:MUS109/mus109_dynamic_contour.jsfx. See docs/REAPACK.md.
-printf '        <source file="mus109_dynamic_contour.jsfx">%s/mus109_dynamic_contour.jsfx</source>\n' "$base"
+# The effects (the dynamic contour's and "Listen in parts") ship as plain files next to
+# the scripts (no type, no main). The script copies each into <resource>/Effects/MUS109/,
+# so saved projects keep JS:MUS109/mus109_dynamic_contour.jsfx. See docs/REAPACK.md.
+for file in $(ls -1 *.jsfx | sort); do
+  printf '        <source file="%s">%s/%s</source>\n' "$file" "$base" "$file"
+done
 
 cat <<XML
         <changelog><![CDATA[MUS 109 Mix Diagrams $version. See CHANGELOG.md in the repository.]]></changelog>
