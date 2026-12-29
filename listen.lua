@@ -46,17 +46,21 @@ function M.instances(r)
 end
 
 -- What is being filtered out right now, described, or nil when the whole mix is heard.
+-- When more than one copy filters, their choices add up to something neither one's name
+-- says, so say how many there are.
 function M.filtering(r)
   if chain_bypassed(r) then return nil end
   local found, master = M.instances(r)
+  local heard = {}
   for _, fx in ipairs(found) do
     if r.TrackFX_GetEnabled(master, fx) and not r.TrackFX_GetOffline(master, fx) then
       local text = M.describe(r.TrackFX_GetParam(master, fx, M.BAND_PARAM),
         r.TrackFX_GetParam(master, fx, M.SIGNAL_PARAM))
-      if text then return text end
+      if text then heard[#heard + 1] = text end
     end
   end
-  return nil
+  if #heard > 1 then return ('by %d copies'):format(#heard) end
+  return heard[1]
 end
 
 -- Back to the whole mix.
@@ -69,8 +73,8 @@ function M.normal(r)
   return true, 'You are hearing the whole mix again.'
 end
 
--- Put the effect in Monitoring FX, once, switched on. Returns its FX index and the
--- master track, or nil and why not.
+-- Put the effect in Monitoring FX, once, switched on. Returns its FX index, the master
+-- track and whether the chain was bypassed until now, or nil and why not.
 function M.add(r)
   local ok, err = model.install_fx(r, M.FX_FILE)
   if not ok then return nil, 'Could not install Listen in parts: ' .. tostring(err) end
@@ -83,16 +87,21 @@ function M.add(r)
   end
   r.TrackFX_SetOffline(master, fx, false)
   r.TrackFX_SetEnabled(master, fx, true)
-  if chain_bypassed(r) then r.Main_OnCommand(M.BYPASS_ACTION, 0) end
-  return fx, master
+  local lifted = chain_bypassed(r)
+  if lifted then r.Main_OnCommand(M.BYPASS_ACTION, 0) end
+  return fx, master, lifted
 end
 
 -- The panel's button: add the effect if needed and show its window.
 function M.open(r)
-  local fx, master = M.add(r)
+  local fx, master, lifted = M.add(r)
   if not fx then return false, master end
   r.TrackFX_Show(master, fx, 3) -- its own floating window
-  return true, 'Listen in parts is on: pick a band or a signal in its window. It changes only what you hear.'
+  local msg = 'Listen in parts is on: pick a band or a signal in its window. It changes only what you hear.'
+  if lifted then
+    msg = msg .. ' Monitoring FX was bypassed, so this switched all of it back on. MONITOR FX bypasses it again.'
+  end
+  return true, msg
 end
 
 return M

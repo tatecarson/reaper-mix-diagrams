@@ -406,6 +406,33 @@ return function(test, bundle, fixtures)
       ('came back as band %g, signal %g'):format(r.TrackFX_GetParam(tr, 0, 0), r.TrackFX_GetParam(tr, 0, 1)))
   end)
 
+  -- ------------------------------------------------------------ installing
+
+  test('a listen effect that cannot be written whole is not installed', function()
+    -- A resource folder of its own, so the installed effect is left alone.
+    local fake = setmetatable({ GetResourcePath = function() return tmpdir .. 'listen-full-disk' end },
+      { __index = r })
+    local path = model.fx_path(fake, listen.FX_FILE)
+    local real_open = io.open
+    local function open_fails(write_ok, close_ok)
+      local closed = false
+      io.open = function(p, mode)
+        if p ~= path or mode ~= 'wb' then return real_open(p, mode) end
+        return {
+          write = function(file) if write_ok then return file end return nil, 'No space left on device' end,
+          close = function() closed = true if close_ok then return true end return nil, 'No space left on device' end,
+        }
+      end
+      local ran, ok, err = pcall(model.install_fx, fake, listen.FX_FILE)
+      io.open = real_open
+      assert(ran, ok)
+      assert(not ok and tostring(err):find('No space', 1, true), 'reported as installed: ' .. tostring(err))
+      assert(closed, 'the file was left open')
+    end
+    open_fails(false, true)
+    open_fails(true, false)
+  end)
+
   -- ------------------------------------------------------------ Monitoring FX
 
   in_scratch_project('listen goes into Monitoring FX, out of the project and the render', function(proj)
@@ -440,11 +467,27 @@ return function(test, bundle, fixtures)
       r.Main_OnCommand(listen.BYPASS_ACTION, 0)
       assert(r.GetToggleCommandState(listen.BYPASS_ACTION) == 1 and listen.filtering(r) == nil,
         'a bypassed Monitoring FX chain filters nothing')
-      listen.add(r)
+      local opened_bypassed, said = listen.open(r)
+      assert(opened_bypassed and said:find('was bypassed', 1, true), 'the button does not say: ' .. tostring(said))
       assert(r.GetToggleCommandState(listen.BYPASS_ACTION) == 0 and listen.filtering(r), 'the button lifts the bypass')
+      -- A second copy, added by hand: with both filtering, say so rather than name one.
+      local other = r.TrackFX_AddByName(master, listen.FX_NAME, true, -1)
+      other = other & 0x1000000 ~= 0 and other or 0x1000000 + other
+      assert(#listen.instances(r) == 2, 'no second copy')
+      assert(listen.filtering(r) == '500 Hz band, side only', 'one copy filters: ' .. tostring(listen.filtering(r)))
+      r.TrackFX_SetParam(master, other, listen.SIGNAL_PARAM, 3)
+      assert(listen.filtering(r) == 'by 2 copies', 'two copies filter: ' .. tostring(listen.filtering(r)))
+      r.TrackFX_SetParam(master, fx, listen.BAND_PARAM, 0)
+      r.TrackFX_SetParam(master, fx, listen.SIGNAL_PARAM, 0)
+      assert(listen.filtering(r) == 'left only', 'the second copy alone: ' .. tostring(listen.filtering(r)))
+      r.TrackFX_SetParam(master, fx, listen.BAND_PARAM, 5)
+      assert(listen.normal(r) and listen.filtering(r) == nil, 'back to normal resets every copy')
+      r.TrackFX_Delete(master, other)
+      r.TrackFX_SetParam(master, fx, listen.BAND_PARAM, 5)
       assert(listen.normal(r) and listen.filtering(r) == nil, 'back to normal')
       local opened, msg = listen.open(r)
       assert(opened and r.TrackFX_GetFloatingWindow(master, fx), tostring(msg))
+      assert(not msg:find('bypassed', 1, true), 'speaks of a bypass that was not there')
       r.TrackFX_Show(master, fx, 2)
       -- None of that is an edit of the project.
       assert(r.GetProjectStateChangeCount(proj) == changes and r.Undo_CanUndo2(proj) == undo

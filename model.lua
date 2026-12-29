@@ -515,8 +515,10 @@ function M.install_fx(r, file)
   r.RecursiveCreateDirectory(dir, 0)
   local out, err = io.open(path, 'wb')
   if not out then return nil, err end
-  out:write(text)
-  out:close()
+  local wrote, write_err = out:write(text)
+  -- Lua buffers writes, so a full disk may only show when the file is closed.
+  local closed, close_err = out:close()
+  if not wrote or not closed then return nil, write_err or close_err end
   return true
 end
 
