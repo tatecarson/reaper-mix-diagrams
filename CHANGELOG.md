@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Listen in parts**, at the bottom of the panel: hear your track one octave band at a time, or as mid, side, left or right. It goes in REAPER's Monitoring FX, so it changes only what you hear: it is never saved in your project and never changes a render. **Back to normal** returns to the whole mix, and so does restarting REAPER.
+- **Listen in parts**, at the bottom of the panel: hear your track one octave band at a time, or as mid, side, left or right. Its window shows the bands on the figures' frequency axis, with a bar that follows the song in each, and the signal on the sound stage. It goes in REAPER's Monitoring FX, so it changes only what you hear: it is never saved in your project and never changes a render. **Back to normal** returns to the whole mix, and so does restarting REAPER.
 
 ## 0.0.5 (2026-12-24)
 

@@ -12,13 +12,17 @@ desc:MUS 109 Listen in parts
 // level matched. Mid, side, left and right play in both ears. Nothing comes out above
 // 0 dBFS while it is filtering; on "Full range" and "Stereo" the sound passes untouched.
 //
+// The window draws the bands on the frequency axis of the Mix Diagrams figures and the
+// signal on the sound stage of the holistic environment. A bar in each band follows how
+// much of the chosen signal the song has there, whichever band you're listening to.
+//
 // It starts on the whole mix again every time REAPER loads it, so a choice left on
 // can't surprise anyone the next day.
 //
 // The script copies this file to <REAPER resource folder>/Effects/MUS109/ by itself.
 // Keep the two sliders in step with listen.lua (a test checks this).
 
-options:no_meter
+options:no_meter gmem=MUS109ListenInParts
 
 in_pin:left
 in_pin:right
@@ -36,6 +40,12 @@ FADE = 0.03;          // seconds of crossfade
 CEILING = 1;          // 0 dBFS
 VOICE = 128;          // memory for one band's filters: up to 8 sections of 9 slots
 COUNT = 512;          // sections in use, one slot per voice
+LEVEL = 1024;         // dB in each of the ten bands, for the bars
+SHOWN = 1040;         // bar lengths as drawn, 0 to 1
+FFT = 131072;         // the meter's FFT buffer, up to 32768 complex samples
+RING = 196608;        // the last samples of the chosen signal, in pairs
+RING_PAIRS = 32768;
+ring_at = since_look = looks = 0;
 last_srate = 0;
 
 // One second-order section of an 8th-order Butterworth filter (RBJ cookbook biquad).
@@ -55,6 +65,44 @@ function section(m, highpass, freq, q) local(w, c, alpha, a0, b0, b1)
 );
 
 function centre(b) ( b == 1 ? 31.5 : b == 2 ? 63 : 125 * 2 ^ (b - 3); );
+
+// The level of each band in the chosen signal, for the bars: 0 dB is a full-scale sine.
+// For the tests, gmem keeps the loudest each band has been since they last reset it
+// (bands 0-9, then a count of looks): an offline pass ends on silence.
+function analyse() local(n, i, j, w, b, k, top, sum)
+(
+  n = srate > 100000 ? 32768 : srate > 50000 ? 16384 : 8192;
+  j = ring_at - n;
+  j < 0 ? j += RING_PAIRS;
+  i = 0;
+  loop(n,
+    w = 0.5 - 0.5 * cos(2 * $pi * i / n);
+    FFT[2 * i] = RING[2 * j] * w;
+    FFT[2 * i + 1] = RING[2 * j + 1] * w;
+    j += 1;
+    j >= RING_PAIRS ? j = 0;
+    i += 1;
+  );
+  // Left as the real part and right as the imaginary part: each frequency's two halves
+  // together hold the power of both.
+  fft(FFT, n);
+  fft_permute(FFT, n);
+  k = 1;
+  b = 0;
+  loop(10,
+    top = b == 9 ? n / 2 : min(n / 2, ceil(centre(b + 1) * sqrt(2) * n / srate));
+    sum = 0;
+    loop(top - k,
+      sum += sqr(FFT[2 * k]) + sqr(FFT[2 * k + 1]) + sqr(FFT[2 * (n - k)]) + sqr(FFT[2 * (n - k) + 1]);
+      k += 1;
+    );
+    LEVEL[b] = 10 * log10(sum / (n * n * 0.375) + 0.000000000001);
+    gmem[b] = max(gmem[b], LEVEL[b]);
+    b += 1;
+  );
+  looks += 1;
+  gmem[10] = looks;
+);
 
 // Set up voice v (0 or 1) for band b, its filters starting from silence.
 function load_voice(v, b) local(m, n, k, q)
@@ -133,6 +181,11 @@ phase != 2 && band != (phase == 1 ? next_band : cur_band) ? (
     phase = 1;
   );
 );
+// Twenty looks a second are enough for the bars.
+since_look >= srate / 20 ? (
+  since_look = 0;
+  analyse();
+);
 
 @sample
 // Mono check, on the sound as it comes in: over each second with something to hear.
@@ -151,6 +204,13 @@ blend < 1 ? (
   mrl = frl + (trl - frl) * blend;
   mrr = frr + (trr - frr) * blend;
 );
+
+// Keep the chosen signal, before any band, for the bars.
+RING[2 * ring_at] = mll * spl0 + mlr * spl1;
+RING[2 * ring_at + 1] = mrl * spl0 + mrr * spl1;
+ring_at += 1;
+ring_at >= RING_PAIRS ? ring_at = 0;
+since_look += 1;
 
 // Full range and stereo, settled: leave the sound alone.
 phase == 0 && cur_band == 0 && cur_signal == 0 && blend >= 1 && lim > 0.9999 ? (
@@ -188,28 +248,57 @@ saved = 1;
 file_var(0, saved);
 file_avail(0) >= 0 ? ( band = 0; signal = 0; );
 
-@gfx 640 330
-function color(r, g, b) ( gfx_r = r / 255; gfx_g = g / 255; gfx_b = b / 255; gfx_a = 1; );
-function text(x, y, str) ( gfx_x = x; gfx_y = y; gfx_drawstr(str); );
-function centred(x, y, w, str) local(tw, th) ( gfx_measurestr(str, tw, th); text(x + (w - tw) / 2, y, str); );
-
-// A choice button with an optional second line. Returns true when clicked.
-function button(x, y, w, h, on, name, note) local(over)
+@gfx 640 440
+// Everything is laid out on a 640 x 440 page and scaled to the window.
+function color(rgb, a) ( gfx_r = floor(rgb / 65536) / 255; gfx_g = (floor(rgb / 256) % 256) / 255;
+  gfx_b = (rgb % 256) / 255; gfx_a = a; );
+function ink(rgb) ( color(rgb, 1); );
+function box(x, y, w, h) ( gfx_rect(ox + x * k, y * k, w * k, h * k, 1); );
+function frame(x, y, w, h, t) ( box(x, y, w, t); box(x, y + h - t, w, t); box(x, y, t, h); box(x + w - t, y, t, h); );
+function line(x1, y1, x2, y2, t) local(j, across)
 (
-  over = mouse_x >= x && mouse_x < x + w && mouse_y >= y && mouse_y < y + h;
-  on ? color(242, 193, 78) : over ? color(78, 82, 90) : color(58, 61, 68);
-  gfx_rect(x, y, w, h, 1);
-  on ? color(20, 20, 20) : color(238, 238, 238);
-  gfx_setfont(1, "Arial", 14 * s, 'b');
-  strlen(note) == 0 ? (
-    centred(x, y + (h - 14 * s) / 2, w, name);
-  ) : (
-    centred(x, y + 5 * s, w, name);
-    on ? color(60, 50, 20) : color(170, 174, 182);
-    gfx_setfont(2, "Arial", 11 * s);
-    centred(x, y + 23 * s, w, note);
+  across = abs(x2 - x1) >= abs(y2 - y1);
+  j = 0;
+  loop(max(1, floor(t * k + 0.5)),
+    across && abs(y2 - y1) < 0.5 * abs(x2 - x1) ?
+      gfx_line(ox + x1 * k, y1 * k + j, ox + x2 * k, y2 * k + j) :
+      gfx_line(ox + x1 * k + j, y1 * k, ox + x2 * k + j, y2 * k);
+    j += 1;
   );
-  over && click;
+);
+function dashes(x1, y1, x2, y2, on, off, t) local(len, at, a, b)
+(
+  len = sqrt(sqr(x2 - x1) + sqr(y2 - y1));
+  at = 0;
+  loop(ceil(len / (on + off)),
+    a = at / len;
+    b = min(at + on, len) / len;
+    line(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b, t);
+    at += on + off;
+  );
+);
+// Fonts: 1 title, 2 small bold, 3 text, 4 small, 5 buttons, 6 buttons bold.
+function words(x, y, str, align) local(tw, th)
+(
+  gfx_measurestr(str, tw, th);
+  gfx_x = ox + x * k - (align == 1 ? tw / 2 : align == 2 ? tw : 0);
+  gfx_y = y * k - th / 2;
+  gfx_drawstr(str);
+);
+function over(x, y, w, h) ( mx >= x && mx < x + w && my >= y && my < y + h; );
+
+// A choice: a pale box with an outline, thick and in bold when chosen. True when clicked.
+function choice(x, y, w, h, on, name, fill, edge) local(o)
+(
+  o = over(x, y, w, h);
+  ink(on ? fill : o ? $xE6E6E6 : $xF5F5F5);
+  box(x, y, w, h);
+  ink(on ? edge : $x999999);
+  frame(x, y, w, h, on ? 3 : 1);
+  ink(0);
+  gfx_setfont(on ? 6 : 5);
+  words(x + w / 2, y + h / 2, name, 1);
+  o && click;
 );
 
 function band_name(b)
@@ -219,92 +308,229 @@ function band_name(b)
 );
 function band_range(b)
 (
-  b == 0 ? "everything" : b == 1 ? "below 44 Hz" : b == 2 ? "44-88 Hz" : b == 3 ? "88-177 Hz" :
-  b == 4 ? "177-355 Hz" : b == 5 ? "355-710 Hz" : b == 6 ? "710 Hz-1.4 kHz" : b == 7 ? "1.4-2.8 kHz" :
-  b == 8 ? "2.8-5.7 kHz" : b == 9 ? "5.7-11.3 kHz" : "above 11.3 kHz";
+  b == 1 ? "below 44 Hz" : b == 2 ? "44-88 Hz" : b == 3 ? "88-177 Hz" : b == 4 ? "177-355 Hz" :
+  b == 5 ? "355-710 Hz" : b == 6 ? "710 Hz-1.4 kHz" : b == 7 ? "1.4-2.8 kHz" : b == 8 ? "2.8-5.7 kHz" :
+  b == 9 ? "5.7-11.3 kHz" : "above 11.3 kHz";
 );
 function signal_name(n)
 (
   n == 0 ? "Stereo" : n == 1 ? "Mid" : n == 2 ? "Side" : n == 3 ? "Left" : "Right";
 );
 
-s = gfx_ext_retina > 0 ? gfx_ext_retina : 1;
+// The frequency axis: ten octaves, high at the top, as in the figures.
+AXIS_X = 88;
+AXIS_W = 132;
+AXIS_TOP = 66;
+ROW = 32;
+AXIS_BOTTOM = AXIS_TOP + 10 * ROW;
+function axis_y(f) ( AXIS_BOTTOM - log(f / 22.1) / log(2) * ROW; );
+
+// The sound stage of the holistic environment, wider at the back. u: -1 left to 1 right.
+CX = 436;
+BACK = 80;
+FRONT = 292;
+function stage_x(u, y) ( CX + u * (140 + 48 * (FRONT - y) / (FRONT - BACK)); );
+
+// The part of the stage from a to b: filled and, if only part of the sound is heard,
+// hatched along x + y = c and outlined.
+function zone(a, b, hatched) local(al, ar, bl, br, sl, sr, c, y0, y1)
+(
+  al = stage_x(a, BACK);
+  ar = stage_x(b, BACK);
+  bl = stage_x(a, FRONT);
+  br = stage_x(b, FRONT);
+  ink($xE1D5E7);
+  gfx_triangle(ox + al * k, BACK * k, ox + ar * k, BACK * k, ox + br * k, FRONT * k, ox + bl * k, FRONT * k);
+  hatched ? (
+    sl = (bl - al) / (FRONT - BACK);
+    sr = (br - ar) / (FRONT - BACK);
+    color($x9673A6, 0.5);
+    c = al + BACK + 4;
+    loop(ceil((br + FRONT - al - BACK) / 8),
+      y0 = max(BACK, BACK + (c - ar - BACK) / (sr + 1));
+      y1 = min(FRONT, BACK + (c - al - BACK) / (sl + 1));
+      y0 < y1 ? line(c - y0, y0, c - y1, y1, 1);
+      c += 8;
+    );
+    ink($x9673A6);
+    line(al, BACK, bl, FRONT, 2);
+    line(ar, BACK, br, FRONT, 2);
+  );
+);
+
+// Text is drawn with fonts sized for the window; set them up again only when it changes.
+k = min(gfx_w / 640, gfx_h / 440);
+ox = floor((gfx_w - 640 * k) / 2);
+k != font_k ? (
+  font_k = k;
+  gfx_setfont(1, "Arial", 19 * k, 'b');
+  gfx_setfont(2, "Arial", 12 * k, 'b');
+  gfx_setfont(3, "Arial", 12 * k);
+  gfx_setfont(4, "Arial", 11 * k);
+  gfx_setfont(5, "Arial", 14 * k);
+  gfx_setfont(6, "Arial", 14 * k, 'b');
+);
+mx = (mouse_x - ox) / k;
+my = mouse_y / k;
 click = (mouse_cap & 1) && !(last_cap & 1);
 last_cap = mouse_cap;
-color(35, 37, 41);
-gfx_rect(0, 0, gfx_w, gfx_h, 1);
-pad = 10 * s;
-gap = 6 * s;
-width = gfx_w - 2 * pad;
 
-// The banner: what is heard now.
+// The bars rise at once and fall slowly. With no audio running they drop to nothing.
+now = time_precise();
+since = min(0.2, max(0, now - drawn_at));
+drawn_at = now;
+looks != seen_looks ? ( seen_looks = looks; seen_at = now; );
+b = 0;
+loop(10,
+  target = now - seen_at > 0.5 ? 0 : max(0, min(1, (LEVEL[b] + 60) / 48));
+  SHOWN[b] = max(target, SHOWN[b] - since * 1.5);
+  b += 1;
+);
+
+ink($xFFFFFF);
+gfx_rect(0, 0, gfx_w, gfx_h, 1);
+
+// The top: what is heard now.
 filtering = band != 0 || signal != 0;
-filtering ? color(176, 74, 36) : color(46, 92, 62);
-gfx_rect(pad, pad, width, 46 * s, 1);
-color(255, 255, 255);
-gfx_setfont(3, "Arial", 17 * s, 'b');
+ink(0);
+gfx_setfont(1);
+words(320, 22, filtering ? "Filtered" : "Whole mix", 1);
 filtering ? (
-  band == 0 ? sprintf(#heard_now, "FILTERED: %s only", signal_name(signal)) :
-  signal == 0 ? sprintf(#heard_now, "FILTERED: %s (%s)", band_name(band), band_range(band)) :
-    sprintf(#heard_now, "FILTERED: %s (%s), %s", band_name(band), band_range(band), signal_name(signal));
-  text(pad + 12 * s, pad + 15 * s, #heard_now);
-  button(pad + width - 134 * s, pad + 8 * s, 126 * s, 30 * s, 0, "Back to normal", "") ? (
+  band == 0 ? sprintf(#heard_now, "%s only", signal_name(signal)) :
+  signal == 0 ? sprintf(#heard_now, "%s (%s)", band_name(band), band_range(band)) :
+    sprintf(#heard_now, "%s (%s), %s", band_name(band), band_range(band), signal_name(signal));
+  ink($xB04A24);
+  gfx_setfont(2);
+  words(320, 44, #heard_now, 1);
+  // An orange edge all round, so a filter left on is hard to miss.
+  gfx_rect(0, 0, gfx_w, 4 * k, 1);
+  gfx_rect(0, gfx_h - 4 * k, gfx_w, 4 * k, 1);
+  gfx_rect(0, 0, 4 * k, gfx_h, 1);
+  gfx_rect(gfx_w - 4 * k, 0, 4 * k, gfx_h, 1);
+  box(512, 14, 114, 30);
+  ink($xFFFFFF);
+  words(569, 29, "Back to normal", 1);
+  over(512, 14, 114, 30) && click ? (
     band = 0;
     signal = 0;
     slider_automate(band);
     slider_automate(signal);
   );
 ) : (
-  text(pad + 12 * s, pad + 15 * s, "Normal: you are hearing the whole mix.");
+  ink($x666666);
+  gfx_setfont(3);
+  words(320, 44, "Nothing is taken out", 1);
 );
 
-y = pad + 58 * s;
-color(170, 174, 182);
-gfx_setfont(4, "Arial", 12 * s);
-text(pad, y, "Frequency band");
-y += 18 * s;
-w = (width - 5 * gap) / 6;
-b = 0;
-loop(11,
-  button(pad + (b % 6) * (w + gap), y + floor(b / 6) * (44 * s + gap), w, 44 * s, band == b,
-         band_name(b), band_range(b)) ? (
-    band = b;
+// The frequency axis: Low, Mid and High, then a row for each band.
+ink($x999999);
+dashes(10, axis_y(200), AXIS_X + AXIS_W, axis_y(200), 3, 3, 1);
+dashes(10, axis_y(1300), AXIS_X + AXIS_W, axis_y(1300), 3, 3, 1);
+i = 0;
+loop(10,
+  y = AXIS_BOTTOM - (i + 1) * ROW;
+  pale = i < 3 ? $xFFE6CC : i < 6 ? $xD5E8D4 : $xDAE8FC;
+  edge = i < 3 ? $xD79B00 : i < 6 ? $x82B366 : $x6C8EBF;
+  lit = band == 0 || band == i + 1;
+  hover = over(AXIS_X, y, AXIS_W, ROW);
+  ink(lit ? pale : hover ? $xE6E6E6 : $xF5F5F5);
+  box(AXIS_X + 4, y + 2, AXIS_W - 8, ROW - 4);
+  // The bar: how much of the song is in this band.
+  color(lit ? edge : $x999999, lit ? 0.6 : 0.4);
+  box(AXIS_X + 4, y + 2, (AXIS_W - 8) * SHOWN[i], ROW - 4);
+  ink(lit ? edge : $xCCCCCC);
+  frame(AXIS_X + 4, y + 2, AXIS_W - 8, ROW - 4, band == i + 1 ? 3 : 1);
+  ink(lit ? 0 : $x555555);
+  gfx_setfont(band == i + 1 ? 6 : 5);
+  words(AXIS_X + AXIS_W / 2, y + ROW / 2, band_name(i + 1), 1);
+  hover && click ? (
+    band = i + 1;
     slider_automate(band);
   );
-  b += 1;
+  i += 1;
+);
+ink(0);
+line(AXIS_X, AXIS_TOP, AXIS_X, AXIS_BOTTOM, 1);
+line(AXIS_X, AXIS_BOTTOM, AXIS_X + AXIS_W, AXIS_BOTTOM, 1);
+high_y = (AXIS_TOP + axis_y(1300)) / 2;
+mid_y = (axis_y(1300) + axis_y(200)) / 2;
+low_y = (axis_y(200) + AXIS_BOTTOM) / 2;
+gfx_setfont(3);
+words(80, high_y - 7, "High", 2);
+words(80, mid_y - 7, "Mid", 2);
+words(80, low_y - 7, "Low", 2);
+gfx_setfont(4);
+words(80, high_y + 7, "1.3-20 kHz", 2);
+words(80, mid_y + 7, "200 Hz-1.3 kHz", 2);
+words(80, low_y + 7, "20-200 Hz", 2);
+choice(AXIS_X, 396, AXIS_W, 28, band == 0, "Full range", $xFFF2CC, $xD6B656) ? (
+  band = 0;
+  slider_automate(band);
 );
 
-y += 2 * 44 * s + gap + 12 * s;
-color(170, 174, 182);
-gfx_setfont(4, "Arial", 12 * s);
-text(pad, y, "Signal");
-y += 18 * s;
-w = (width - 4 * gap) / 5;
+// The stage, with the part you hear filled in.
+ink($xF2F2F2);
+gfx_triangle(ox + stage_x(-1, BACK) * k, BACK * k, ox + stage_x(1, BACK) * k, BACK * k,
+             ox + stage_x(1, FRONT) * k, FRONT * k, ox + stage_x(-1, FRONT) * k, FRONT * k);
+signal == 0 ? zone(-1, 1, 0) :
+signal == 1 ? zone(-0.34, 0.34, 1) :
+signal == 2 ? ( zone(-1, -0.34, 1); zone(0.34, 1, 1); ) :
+signal == 3 ? zone(-1, 0, 1) : zone(0, 1, 1);
+ink($x999999);
+dashes(stage_x(-0.667, BACK), BACK, stage_x(-0.667, FRONT), FRONT, 3, 4, 1);
+dashes(stage_x(0.667, BACK), BACK, stage_x(0.667, FRONT), FRONT, 3, 4, 1);
+ink(0);
+dashes(CX, BACK, CX, FRONT + 30, 2, 3, 1.5);
+line(stage_x(-1, BACK), BACK, stage_x(1, BACK), BACK, 1);
+line(stage_x(-1, FRONT), FRONT, stage_x(1, FRONT), FRONT, 1);
+line(stage_x(-1, BACK), BACK, stage_x(-1, FRONT), FRONT, 1);
+line(stage_x(1, BACK), BACK, stage_x(1, FRONT), FRONT, 1);
+gfx_circle(ox + CX * k, (FRONT + 34) * k, 5 * k, 1, 1);
+ink($x666666);
+gfx_setfont(4);
+words(CX + 12, FRONT + 34, "Listener", 0);
+
+strcpy(#heard_part, signal == 0 ? "Left and right" : signal == 1 ? "What both sides share" :
+  signal == 2 ? "Where the sides differ" : signal == 3 ? "Left only" : "Right only");
+gfx_setfont(6);
+gfx_measurestr(#heard_part, part_w, part_h);
+part_w = part_w / k + 16;
+middle = (BACK + FRONT) / 2;
+ink($xFFFFFF);
+box(CX - part_w / 2, middle - 12, part_w, 24);
+ink($x9673A6);
+frame(CX - part_w / 2, middle - 12, part_w, 24, 1);
+ink(0);
+words(CX, middle, #heard_part, 1);
+
 n = 0;
 loop(5,
-  button(pad + n * (w + gap), y, w, 32 * s, signal == n, signal_name(n), "") ? (
+  choice(246 + n * 77, 348, 71, 32, signal == n, signal_name(n), $xE1D5E7, $x9673A6) ? (
     signal = n;
     slider_automate(signal);
   );
   n += 1;
 );
 
-y += 42 * s;
-gfx_setfont(4, "Arial", 12 * s);
+gfx_setfont(4);
 mono ? (
-  color(242, 193, 78);
-  text(pad, y, "This sounds mono: left and right are the same, so Side is silent.");
-  y += 17 * s;
+  ink($xB04A24);
+  words(246, 398, "This sounds mono: left and right are the same, so Side is silent.", 0);
+) : (
+  ink($x666666);
+  words(246, 398, signal == 0 ? "The bars show how much of the song is in each band." :
+    signal == 1 ? "The bars show how much mid signal each band has." :
+    signal == 2 ? "The bars show how much side signal each band has." :
+    signal == 3 ? "The bars show how much each band has on the left." :
+      "The bars show how much each band has on the right.", 0);
 );
-color(170, 174, 182);
-text(pad, y, "Mid is what left and right share. Side is where they differ.");
-y += 17 * s;
-text(pad, y, "Mid, Side, Left and Right play in both ears. A quiet band sounds quiet.");
-y += 17 * s;
+ink($x666666);
+words(246, 413, "Mid, Side, Left and Right play in both ears.", 0);
 // -2 is Monitoring FX. Anywhere else, the filtering would end up in the render.
 get_host_placement() != -2 ? (
-  color(255, 120, 100);
-  text(pad, y, "This is on a track, so it changes your render. Move it to Monitoring FX.");
+  ink($xC00000);
+  gfx_setfont(2);
+  words(246, 428, "On a track, this changes your render. Move it to Monitoring FX.", 0);
 ) : (
-  text(pad, y, "Only what you hear changes: your project and renders stay as they are.");
+  words(246, 428, "Only what you hear changes, not your project or renders.", 0);
 );

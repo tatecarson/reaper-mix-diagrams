@@ -130,10 +130,12 @@ You can hear your own track one octave band at a time, or as only its **Mid**, *
 
 ![Listen in parts window with the 250 Hz band and Side chosen](images/listen-in-parts.png)
 
+- **The window looks like your figures.** The bands are on the frequency axis, with high sounds at the top, and the signal you chose is filled in on the sound stage.
+- **The bars** show how much of the song is in each band as it plays, so you can see where to listen. With **Side** chosen, they show the side signal only. They are a guide: mark what you hear.
 - **It changes only what you hear.** It sits in REAPER's **Monitoring FX**, so it is never saved in your project and never changes a render.
 - **It stays on** when you close its window, close the panel or open another project. While it is filtering, the bottom of the panel says **FILTERED** and has a **Back to normal** button. REAPER also shows a **MONITOR FX** button at the top right. Restarting REAPER goes back to the whole mix.
 - **Bands** are one octave wide. **31.5 Hz** is everything below 44 Hz, and **16 kHz** is everything above 11.3 kHz. They aren't level matched, so a band with little in it sounds quiet, and that is part of what you hear. If you turn your headphones up for a quiet band, turn them down again before you go back to normal.
-- **Mid** is what left and right share. **Side** is where they differ. Mid, Side, Left and Right play in both ears.
+- **Mid** is what left and right share. **Side** is where they differ. Mid, Side, Left and Right play in both ears. The stage shades its outer parts for **Side**, but Side isn't only the sounds at the edges: a sound a little off center is in both Mid and Side.
 - **A mono recording** has no side signal, so **Side** is silent. The window says when what you are playing sounds mono.
 
 Keep the plugin out of your tracks. If you add **MUS 109 Listen in parts** to a track yourself, it does change your render, and its window warns you.

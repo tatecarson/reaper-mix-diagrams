@@ -283,6 +283,50 @@ return function(test, bundle, fixtures)
     os.remove(path)
   end)
 
+  -- ------------------------------------------------------------ the bars in the window
+
+  in_scratch_project('listen measures each band of the chosen signal for its bars', function(proj)
+    local path = input('meter')
+    -- 32 and 500 Hz in the middle, 4000 and 16000 Hz only in the side. The tones fade in
+    -- and out, because a sudden start or stop spreads into every band.
+    local function faded(fn)
+      return function(t) return fn(t) * math.min(1, t / 0.2, (2 - t) / 0.2) end
+    end
+    write_wav(path, 2, faded(sum(sine(32, 0.2), sine(500, 0.25), sine(4000, 0.25), sine(16000, 0.1))),
+      faded(sum(sine(32, 0.2), sine(500, 0.25), sine(4000, -0.25), sine(16000, -0.1))))
+    r.gmem_attach('MUS109ListenInParts')
+    -- The dB each bar should show: {band row, amplitude of its tone}.
+    local middle = { [1] = 0.2, [5] = 0.25 }
+    local side = { [8] = 0.25, [10] = 0.1 }
+    local all = { [1] = 0.2, [5] = 0.25, [8] = 0.25, [10] = 0.1 }
+    for _, case in ipairs({ { 'stereo', 0, 0, all }, { 'mid', 0, 1, middle }, { 'side', 0, 2, side },
+                            -- Listening to one band still shows the others.
+                            { 'stereo on the 500 Hz band', 5, 0, all } }) do
+      local name, band, signal, want = table.unpack(case)
+      for i = 0, 9 do r.gmem_write(i, -200) end
+      r.gmem_write(10, 0)
+      through(proj, path, 2, choose(band, signal))
+      assert(r.gmem_read(10) >= 20, 'looked ' .. r.gmem_read(10) .. ' times')
+      local got = {}
+      for row = 1, 10 do
+        local db = r.gmem_read(row - 1)
+        got[#got + 1] = ('%.0f'):format(db)
+        if want[row] then
+          local expect = 20 * math.log(want[row], 10)
+          assert(math.abs(db - expect) < 1, ('%s, %s bar: %.1f dB, expected %.1f'):format(name,
+            listen.BANDS[row], db, expect))
+        else
+          -- The 63 Hz bar hears a little of a 32 Hz tone: the two bands are a few
+          -- frequency steps apart.
+          assert(db < (row == 2 and -40 or -55), ('%s, %s bar: %.1f dB for no tone'):format(name,
+            listen.BANDS[row], db))
+        end
+      end
+      note(('bars, %s: %s dB'):format(name, table.concat(got, ' ')))
+    end
+    os.remove(path)
+  end)
+
   -- ------------------------------------------------------------ switching and ceiling
 
   in_scratch_project('switching what listen plays neither clicks nor bursts', function(proj)
